@@ -21,6 +21,13 @@ After writing, the zip is read back: every file must match its source, every
 patch must name a sample that is in the zip, and the MOTE.psyn taken out of
 the zip is loaded and played in the emulator once more. What gets verified is
 the artifact that ships, not the build directory.
+
+Nothing appears under its final name until those checks have passed. The
+bundle and the zip are built as `Mote-<version>.part/` and
+`Mote-<version>.zip.part`; a previous bundle and zip of the same version are
+removed first. If a check fails, or anything raises, the .part files are
+deleted and dist/ holds no Mote-<version> at all, so a zip in dist/ is
+always one that passed. tools/test_release.py proves this.
 """
 
 import argparse
@@ -59,14 +66,42 @@ def main():
     sys.path.insert(0, here)
     import patch_codec
 
-    code_name = os.path.splitext(os.path.basename(args.psyn))[0]
     name = "Mote-%s" % args.version
-    bundle = os.path.join(args.dist, name)
-    zip_path = os.path.join(args.dist, name + ".zip")
-    if os.path.isdir(bundle):
-        shutil.rmtree(bundle)
-    if os.path.exists(zip_path):
-        os.remove(zip_path)
+    final_bundle = os.path.join(args.dist, name)
+    final_zip = os.path.join(args.dist, name + ".zip")
+    bundle = final_bundle + ".part"
+    zip_path = final_zip + ".part"
+
+    def discard(path):
+        if os.path.isdir(path):
+            shutil.rmtree(path)
+        elif os.path.exists(path):
+            os.remove(path)
+
+    # Whatever is there under the final names belongs to an earlier build.
+    for path in (final_bundle, final_zip, bundle, zip_path):
+        discard(path)
+    os.makedirs(args.dist, exist_ok=True)
+
+    passed = False
+    try:
+        passed = build_and_verify(args, patch_codec, name, bundle, zip_path,
+                                  final_bundle, final_zip)
+    finally:
+        if not passed:
+            # A failed check or an exception: leave nothing that looks like
+            # a release.
+            discard(bundle)
+            discard(zip_path)
+    if not passed:
+        print("\nRELEASE CHECKS FAILED: nothing was written to %s" % args.dist)
+        return 1
+    print("\nRELEASE CHECKS PASSED")
+    return 0
+
+
+def build_and_verify(args, patch_codec, name, bundle, zip_path, final_bundle, final_zip):
+    code_name = os.path.splitext(os.path.basename(args.psyn))[0]
 
     plan = []   # (source, path inside the bundle)
     plan.append((args.psyn, "System/Synths/%s.psyn" % code_name))
@@ -80,8 +115,8 @@ def main():
     plan.append((args.license, "LICENSE.txt"))
     if not (2 <= len(samples) <= 3):
         raise SystemExit("expected 2-3 demo samples, found %d" % len(samples))
-    if not (3 <= len(patches) <= 5):
-        raise SystemExit("expected 3-5 factory patches, found %d" % len(patches))
+    if not (5 <= len(patches) <= 8):
+        raise SystemExit("expected 5-8 factory patches, found %d" % len(patches))
 
     for source, relative in plan:
         target = os.path.join(bundle, relative)
@@ -145,18 +180,21 @@ def main():
         finally:
             shutil.rmtree(tmp, ignore_errors=True)
 
-    print("\n%s/" % bundle)
-    for rel in entries:
-        print("  %-52s %8d bytes" % (rel, os.path.getsize(os.path.join(bundle, rel))))
-    print("\n%s" % zip_path)
-    print("  %d bytes, %d entries, sha256 %s" % (os.path.getsize(zip_path), len(entries), sha256(zip_path)))
     if problems:
         for p in problems:
             print("  FAIL  " + p)
-        print("\nRELEASE CHECKS FAILED")
-        return 1
-    print("\nRELEASE CHECKS PASSED")
-    return 0
+        return False
+
+    # Verified: only now do the bundle and the zip get their real names.
+    os.replace(bundle, final_bundle)
+    os.replace(zip_path, final_zip)
+    print("\n%s/" % final_bundle)
+    for rel in entries:
+        print("  %-52s %8d bytes" % (rel, os.path.getsize(os.path.join(final_bundle, rel))))
+    print("\n%s" % final_zip)
+    print("  %d bytes, %d entries, sha256 %s"
+          % (os.path.getsize(final_zip), len(entries), sha256(final_zip)))
+    return True
 
 
 if __name__ == "__main__":
