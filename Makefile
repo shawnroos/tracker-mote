@@ -125,7 +125,7 @@ $(BUILD)/host/test_engine: $(ROOT)/host/test_engine.cpp $(HOST_DEPS)
 	@mkdir -p $(BUILD)/host
 	$(HOST_CXX) $(HOST_CXXFLAGS) $(HOST_SAN) -o $@ $<
 
-$(BUILD)/host/test_mod: $(ROOT)/host/test_mod.cpp $(HOST_DEPS)
+$(BUILD)/host/test_mod: $(ROOT)/host/test_mod.cpp $(HOST_DEPS) $(wildcard $(ROOT)/host/mod/*.h)
 	@mkdir -p $(BUILD)/host
 	$(HOST_CXX) $(HOST_CXXFLAGS) $(HOST_SAN) -o $@ $<
 
@@ -229,7 +229,8 @@ $(BUILD)/host/ref_scene_mod.f32: $(BUILD)/host/ref_render $(BUILD)/samples/.read
 LEGACY_PATCHES := $(ROOT)/patches/0.1.0
 
 # 1. static checks  2. run the binary like the device would  3. patches
-$(BUILD)/emu.json: $(BUILD)/MOTE.psyn $(BUILD)/sdk/OXIDE.psyn $(VENV)/.ready \
+EMU_MODULES := $(wildcard $(ROOT)/tools/emu/*.py $(ROOT)/tools/emu/checks/*.py) $(ROOT)/tools/psyn_common.py
+$(BUILD)/emu.json: $(EMU_MODULES) $(BUILD)/MOTE.psyn $(BUILD)/sdk/OXIDE.psyn $(VENV)/.ready \
                    $(BUILD)/host/ref_scene.f32 $(BUILD)/host/ref_scene_mod.f32 \
                    $(ROOT)/tools/psyn_check.py $(ROOT)/tools/psyn_emu.py \
                    $(ROOT)/tools/mote_params.py $(ROOT)/tools/patch_codec.py \
@@ -319,6 +320,11 @@ mutants: check
 
 verify: release
 	@echo "All builds, tests and checks passed. Bundle: $(DIST)/Mote-$(VERSION).zip"
+
+.PHONY: same-behaviour
+same-behaviour: test render patches
+	@test -n "$(BASE)" || { echo 'Specify BASE=<trusted commit>'; exit 1; }
+	$(VENV_PY) $(ROOT)/tools/same_behaviour.py "$(BASE)"
 
 clean:
 	rm -rf $(BUILD) $(ROOT)/host/out

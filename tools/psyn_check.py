@@ -31,8 +31,7 @@ import struct
 import subprocess
 import sys
 
-HEADER_FORMAT = "<IHHHH8s24s16sBBBBIIIIIIII8I"
-HEADER_SIZE = 128
+from psyn_common import HEADER_SIZE, Header
 
 SHT_PROGBITS, SHT_SYMTAB, SHT_NOBITS, SHT_REL, SHT_INIT_ARRAY = 1, 2, 8, 9, 14
 SHT_RELA = 4
@@ -51,52 +50,15 @@ LOADER_APPLIED = {2, 38, 47, 48}
 # Position independent inside one image: psyn_builder.py drops them.
 PC_RELATIVE = {0, 3, 10, 30, 40, 42, 51}
 
-failures = 0
+from psyn_common import Report
 
-
-def ok(text):
-    print("  ok    " + text)
-
-
-def info(text):
-    print("        " + text)
-
-
-def fail(text):
-    global failures
-    failures += 1
-    print("  FAIL  " + text)
-
-
-def check(condition, text, detail=""):
-    if condition:
-        ok(text)
-    else:
-        fail(text + (": " + detail if detail else ""))
-    return bool(condition)
+report = Report()
+check = report.check
+ok, info, fail = report.ok, report.info, report.fail
 
 
 def cstr(raw):
     return raw.split(b"\0")[0].decode("ascii", "replace")
-
-
-class Header:
-    def __init__(self, blob):
-        f = struct.unpack_from(HEADER_FORMAT, blob, 0)
-        (self.magic, self.api_version, self.flags, self.type_id_wave,
-         self.type_id_play_tracker) = f[0:5]
-        self.raw_code_name, self.raw_display_name, self.raw_patch_folder = f[5:8]
-        self.code_name = cstr(f[5])
-        self.display_name = cstr(f[6])
-        self.patch_folder = cstr(f[7])
-        (self.default_voices, self.max_voices, self.output_channels,
-         self.renders_aux_sends) = f[8:12]
-        (self.code_size, self.rodata_size, self.data_size, self.bss_size,
-         self.entry_offset, self.init_array_offset, self.init_array_count,
-         self.reloc_count) = f[12:20]
-        self.reserved = f[20:28]
-        self.loaded = self.code_size + self.rodata_size + self.data_size
-        self.total = self.loaded + self.bss_size
 
 
 class Elf:
@@ -288,20 +250,20 @@ def main():
     sizes = (h.code_size, h.rodata_size, h.data_size, h.bss_size)
     check(all(s % 8 == 0 for s in sizes) and h.code_size > 0,
           "section sizes code=%d rodata=%d data=%d bss=%d, all multiples of 8" % sizes)
-    check(h.total <= arena, "RAM footprint %d bytes = %.1f %% of the %d-byte arena"
-          % (h.total, 100.0 * h.total / arena, arena))
-    check(h.total <= preload, "fits the boot preload budget (%d of %d bytes), so it can be "
-          "resident from boot when the other engines leave room" % (h.total, preload))
+    check(h.total_mem_size <= arena, "RAM footprint %d bytes = %.1f %% of the %d-byte arena"
+          % (h.total_mem_size, 100.0 * h.total_mem_size / arena, arena))
+    check(h.total_mem_size <= preload, "fits the boot preload budget (%d of %d bytes), so it can be "
+          "resident from boot when the other engines leave room" % (h.total_mem_size, preload))
     check(h.entry_offset & 1 and (h.entry_offset & ~1) < h.code_size,
           "entry_offset 0x%x has the Thumb bit and lies in .text" % h.entry_offset)
     check(h.init_array_count == 0 or
           (h.code_size + h.rodata_size <= h.init_array_offset and
-           h.init_array_offset + 4 * h.init_array_count <= h.loaded and
+           h.init_array_offset + 4 * h.init_array_count <= h.loaded_size and
            h.init_array_offset % 4 == 0),
           ".init_array: %d slot(s) at 0x%x, inside the loaded image" % (h.init_array_count, h.init_array_offset))
-    expected_size = HEADER_SIZE + h.loaded + 4 * h.reloc_count
+    expected_size = HEADER_SIZE + h.loaded_size + 4 * h.reloc_count
     check(len(blob) == expected_size, "file size %d = 128 + image %d + 4 x %d relocation words"
-          % (len(blob), h.loaded, h.reloc_count), "expected %d" % expected_size)
+          % (len(blob), h.loaded_size, h.reloc_count), "expected %d" % expected_size)
 
     print("\n[C] ELF %s against the linker script and the loader" % os.path.basename(args.elf))
     check(elf.e_machine == 40 and elf.e_flags & 0xFF000000 == 0x05000000 and elf.e_flags & 0x400,
@@ -333,12 +295,12 @@ def main():
     bss_end = align8(sec[".bss"]["addr"] + sec[".bss"]["size"]) if sec[".bss"] and sec[".bss"]["size"] else data_end
     check((code_size, rodata_end - code_size, data_end - rodata_end, bss_end - data_end) == sizes,
           "header sizes equal the ELF layout")
-    image = bytearray(h.loaded)
+    image = bytearray(h.loaded_size)
     for s in alloc:
         if s["type"] in (SHT_PROGBITS, SHT_INIT_ARRAY):
             image[s["addr"]:s["addr"] + s["size"]] = elf.blob[s["offset"]:s["offset"] + s["size"]]
-    check(bytes(image) == blob[HEADER_SIZE:HEADER_SIZE + h.loaded],
-          "the %d image bytes in the .psyn are identical to the ELF sections" % h.loaded)
+    check(bytes(image) == blob[HEADER_SIZE:HEADER_SIZE + h.loaded_size],
+          "the %d image bytes in the .psyn are identical to the ELF sections" % h.loaded_size)
     check(sec[".bss"] is None or sec[".bss"]["type"] == SHT_NOBITS, ".bss is NOBITS (zeroed by the loader)")
 
     entry = [s for s in elf.symbols if s["name"] == "psyn_plugin_entry"]
@@ -363,7 +325,7 @@ def main():
     unsupported = [t for t in by_type if t not in LOADER_APPLIED and t not in PC_RELATIVE]
     check(not unsupported, "relocation types in the ELF: " + listing,
           "not handled by the loader: %s" % [RELOC_NAMES.get(t, t) for t in unsupported])
-    words = list(struct.unpack_from("<%dI" % h.reloc_count, blob, HEADER_SIZE + h.loaded))
+    words = list(struct.unpack_from("<%dI" % h.reloc_count, blob, HEADER_SIZE + h.loaded_size))
     table_abs, table_mov, i = set(), [], 0
     bad_tag = False
     while i < len(words):
@@ -393,16 +355,16 @@ def main():
     outside = []
     unaligned = 0
     for offset in sorted(table_abs):
-        if offset + 4 > h.loaded:
+        if offset + 4 > h.loaded_size:
             outside.append((offset, None))
             continue
         target = struct.unpack_from("<I", image, offset)[0] & ~1
-        if target > h.total:
+        if target > h.total_mem_size:
             outside.append((offset, target))
         if offset % 4:
             unaligned += 1
     check(not outside, "every relocated word lies in the loaded image and points inside the "
-          "image (0..%d)" % h.total, str(outside[:4]))
+          "image (0..%d)" % h.total_mem_size, str(outside[:4]))
     info("%d relocated words are not 4-byte aligned (the loader patches with memcpy, so "
          "alignment is not required)" % unaligned)
     init = []
@@ -475,12 +437,12 @@ def main():
           "same entry_offset (0x%x: psyn_plugin_entry is the first function of .text)" % h.entry_offset)
     check(all(o.init_array_count == h.init_array_count for o in others),
           "same .init_array slot count (%d)" % h.init_array_count)
-    check(all(size == HEADER_SIZE + fh.loaded + 4 * fh.reloc_count for _, fh, size in rows),
+    check(all(size == HEADER_SIZE + fh.loaded_size + 4 * fh.reloc_count for _, fh, size in rows),
           "the size rule 128 + image + 4 x relocs holds for every one of them, so the "
           "factory engines also use only one-word (ABS32) relocation entries")
-    check(max(o.total for o in others) >= h.total >= min(o.total for o in others) // 2,
+    check(max(o.total_mem_size for o in others) >= h.total_mem_size >= min(o.total_mem_size for o in others) // 2,
           "RAM footprint %d is within the range of the others (%d..%d)"
-          % (h.total, min(o.total for o in others), max(o.total for o in others)))
+          % (h.total_mem_size, min(o.total_mem_size for o in others), max(o.total_mem_size for o in others)))
 
     if args.factory_patches:
         print("\n[F] Other engines' patches cannot load into this engine")
@@ -529,6 +491,7 @@ def main():
               % (mote_params.PARAM_COUNT_WITH_VOICE_SLEEP,
                  mote_params.V010_PARAM_COUNT_WITH_VOICE_SLEEP))
 
+    failures = report.failures
     print("\n%s (%d failure%s)" % ("STATIC CHECKS FAILED" if failures else "STATIC CHECKS PASSED",
                                   failures, "" if failures == 1 else "s"))
     return 1 if failures else 0

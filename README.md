@@ -192,6 +192,10 @@ parameter list as a contract:
 > a default that leaves an old patch sounding as it did. Which tile a
 > parameter is shown on may change freely.
 
+The first row appended in each version must turn **both** stored Voice
+Sleep values (0 and 1) into its default. The next such row is id 52.
+Record the new end in `tools/mote_params.py` without deleting older ends.
+
 Ids 0 to 21 are 0.1.0; ids 22 to 51 were appended in 0.2.0. The contract is
 written at the enum in `src/mote.cpp` and enforced by `make verify`: the
 golden `(id, name, min, max, default)` table in `tools/mote_params.py` is

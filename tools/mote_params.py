@@ -7,6 +7,9 @@ position only. The firmware loads them by index (PatchImpl::deserialize), so
 the meaning of an index must never change once a version has shipped.
 
 THE RULE: this table is append-only.
+  * At each version boundary the first appended row must absorb either
+    stored Voice Sleep value (0 or 1) as its default. Record each new end
+    in VOICE_SLEEP_BOUNDARIES, keeping all previous ends.
   * Rows are never renumbered, reordered, removed or renamed.
   * min, max and default of a shipped row do not change.
   * New parameters go at the end, with a default that leaves an old patch
@@ -22,6 +25,7 @@ Ids 0-21 shipped in Mote 0.1.0. Ids 22-51 were added in 0.2.0.
 """
 
 V010_PARAM_COUNT = 22
+VOICE_SLEEP_BOUNDARIES = (V010_PARAM_COUNT, 52)
 
 GOLDEN_PARAMS = [
     # id, display name,     min,     max,     default

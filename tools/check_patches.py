@@ -36,17 +36,10 @@ import patch_codec as codec  # noqa: E402
 import mote_params  # noqa: E402
 import presets as preset_data  # noqa: E402
 
-failures = 0
+from psyn_common import Report
 
-
-def check(condition, text, detail=""):
-    global failures
-    if condition:
-        print("  ok    " + text)
-    else:
-        failures += 1
-        print("  FAIL  " + text + (": " + detail if detail else ""))
-    return bool(condition)
+report = Report()
+check = report.check
 
 
 def decode(decoder, path):
@@ -424,6 +417,7 @@ def main():
     check_cross_folder(args, code_name, stored_samples)
     check_presets(args, params, decoded)
 
+    failures = report.failures
     print("\n%s (%d failure%s)" % ("PATCH CHECKS FAILED" if failures else "PATCH CHECKS PASSED",
                                   failures, "" if failures == 1 else "s"))
     return 1 if failures else 0
