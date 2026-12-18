@@ -1,21 +1,14 @@
 # Mote
 
-A granular sample synth engine for **Polyend Tracker CE**, built as a loadable
-`.psyn` plugin for the Tracker+ and Tracker Mini. Load a sample into the
-**Source** slot of a synth track and play it as a texture: each voice runs its
-own grain scheduler over the shared sample. Two LFOs and two modulation
-envelopes per voice can move Position, Size, Texture, Pitch and Density.
+A granular sample synth for **Tracker+ and Tracker Mini** running Tracker CE 1.1.0 or later. Choose **Samples → Load WAV** to browse the card. Two LFOs and two envelopes each have two routes, with 15 destinations. Env 1 starts on Amp. The stereo reverb can shift its feedback up an octave and hold a chord while you play over it.
 
-The grain engine is adapted from the granular processor of an open-source
-Eurorack texture synthesizer (see [Attribution](#attribution)).
+**0.3.0:** [Installation and playing guide](INSTALL-0.3.md) · [Verification](REPORT.md) · `dist/Mote-0.3.0.zip`. Install **Mote 3** (`MOTE3.psyn`, ID 78) **beside** the original Mote (ID 77), not over it. The new engine has its own positional patch format. Leave the old engine installed for older songs.
 
-**Status:** version 0.2.2 builds, passes its host tests, and its ARM binary
-runs in a CPU emulator behind a replica of the firmware's loader. **It has not
-been run on a real Tracker.** See [`REPORT.md`](REPORT.md), section "Ready to
-install?", for what was and was not verified.
+The bank includes 28 revoiced patches and 16 new ones. Try **Round Sub**, **Felt Piano**, **Ribbon Lead** or **String Section** first. For more unusual sounds, try **Ice Choir**, **Clockwork Rain**, **Rust Cathedral** or **Low Gravity**. The new patches use Tracker CE's existing OXIDE samples, not copies in the bundle.
 
-To put it on a device, read [`INSTALL.md`](INSTALL.md). The installable bundle
-is `dist/Mote-0.2.2.zip`, produced by `make release`.
+The grain engine derives from Emilie Gillet's MIT-licensed granular processor. The reverb adapts the Mutable reverb topology from Tracker CE's `ReverbModelMutable.h` (Emilie Gillet, Polyverb adaptation by Wojciech Jakóbczyk), with new octave feedback and a lossless hold mode. The emulator exercises the actual ARM plugin. Hardware listening and CPU headroom remain unverified.
+
+### Classic Mote
 
 **0.2.2:** smaller engine, same controls and patch format. The release
 checks pin the new binary. Compare it with the previous release using
@@ -35,20 +28,24 @@ Arm Embedded 10.3-2021.10 yourself and pass `TOOLCHAIN=`.
 
 ```sh
 ./dependencies.sh     # pinned sources + GNU Arm Embedded 10.3-2021.10 (~150 MB download)
-make                  # build/MOTE.psyn
+make                  # build/MOTE3.psyn and the classic reference build/MOTE.psyn
 make verify           # everything below, ending with dist/Mote-<version>.zip
 ```
 
 | Target | What it does |
 | :--- | :--- |
-| `make` | Compiles `src/mote.cpp` with the SDK's own flags and packs `build/MOTE.psyn`. |
+| `make` | Compiles both engines using the SDK flags. |
+| `make check-space` | Tests the new engine under sanitizers and exercises the ARM plugin, including a freeze performance in `build/Shimmer-Freeze.wav`. |
+| `make space-presets` | Builds the 44-patch bank and renders 36 CE-sample performances and their comparison WAVs to `host/out/space/index.html`. |
 | `make test` | Host engine and modulation tests under AddressSanitizer and UBSan; a byte-for-byte comparison with the 0.1.0 engine taken from git; the offline tests of `dependencies.sh`. |
 | `make render` | Renders twelve scenes to `host/out/*.wav` (six of them show the modulation) and fails on silence, clipping, a parameter without effect, or a routed target that does not move. |
 | `make check` | Static checks against the firmware's loader source, then runs the plugin in the emulator (including 0.1.0 patches loaded by position), then builds and checks the 28 factory patches, then `make presets`. |
 | `make presets` | Plays the 20 presets through the ARM binary with the Tracker CE samples they name and checks level, modulation, macros and near-duplicates. Writes an audition WAV per preset, a twin without modulation, and `index.html` to `host/out/presets/`. About a minute on 8 cores. |
-| `make release` | All of the above, the tests of the release script and of the commands in `INSTALL.md`, then `dist/Mote-<version>/` and the zip, re-verified from the zip. The zip gets its name only after it has passed. |
-| `make mutants` | Applies 76 deliberate defects, one at a time, to a scratch copy and requires the tests to catch each. Takes about MUTANT_MINUTES minutes; not part of `make verify`. |
+| `make release` | Both engines’ tests, the classic installation command tests, then the Mote 3 release: `dist/Mote-<version>/` and the zip, re-verified from the zip. The zip gets its name only after it has passed. |
+| `make mutants` | Applies 80 deliberate defects, one at a time, to a scratch copy and requires the tests to catch each. Takes several minutes; not part of `make verify`. |
 | `make check-releases` | Confirms the firmware files the checks rely on are identical in the released firmware tags (needs network). |
+
+The detailed engine tables and historical comparisons below refer to **classic** Mote unless otherwise noted. The Mote 3 host contract is in `src/mote3_controls.h`; `tools/check_space.py` independently checks it.
 
 ### Toolchain
 

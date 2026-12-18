@@ -337,6 +337,7 @@ space-presets: space-bank
 	$(VENV_PY) $(ROOT)/tools/preset_audition.py --psyn $(BUILD)/MOTE3.psyn \
 	  --patches $(BUILD)/space-patches --samples $(BUILD)/samples --ce-samples $(CE_SAMPLES) \
 	  --out $(SPACE_OUT) --json $(BUILD)/space-presets.json
+	$(VENV_PY) $(ROOT)/tools/space_preview.py $(SPACE_OUT)
 
 release: all test render check test-release check-space space-presets
 	$(VENV_PY) $(ROOT)/tools/make_release.py --version $(VERSION) \

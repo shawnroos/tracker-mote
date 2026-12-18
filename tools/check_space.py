@@ -55,6 +55,53 @@ def contract(m, report):
     report.check(not bad, 'all 56 parameter rows and eight lists of 16 choices', str(bad))
 
 
+def check_sends(m, report):
+    # Fresh voices have identical random seeds and phases. Only changing a
+    # single destination should change the performance. Keep Amp independent
+    # so we can also test Env 1 A as a freely assignable route.
+    def phrase(slot=None):
+        v = m.create_voice(1)
+        m.apply_defaults([v])
+        m.set_param([v], 42, 0)
+        if slot is not None:
+            m.set_param([v], slot, 4)
+            m.set_param([v], slot + 1, .5)
+        m.note_on(v, 60)
+        audio = [x for _ in range(60) for x in m.render(v)[0]]
+        m.destroy_voice(v)
+        return audio
+
+    plain = phrase()
+    diffs = [max(abs(x-y) for x, y in zip(phrase(slot), plain))
+             for slot in (26, 28, 34, 36, 42, 44, 50, 52)]
+    report.check(min(diffs) > .01, 'each of the eight ARM sends changes pitch independently', str(diffs))
+
+
+def check_octave(m, report):
+    # A bin-centred sine at 215.33 Hz: test the 430.66 Hz component of
+    # the compiled plugin, not just the desktop algorithm.
+    def response(amount):
+        voice = m.create_voice(0)
+        m.apply_defaults([voice])
+        for pid, value in [(15, 1), (16, .85), (17, .70), (18, .70), (54, amount)]:
+            m.set_param([voice], pid, value)
+        omega = 2 * math.pi * 10 / 2048
+        total = 0j
+        for n in range(512):
+            offsets = range(n * BLOCK_SIZE, (n + 1) * BLOCK_SIZE)
+            tone = [.05 * math.sin(omega*i) for i in offsets]
+            wet, _ = m.post_process(voice, tone, tone)
+            if n >= 256:
+                total += sum(x * complex(math.cos(2*omega*i), math.sin(2*omega*i))
+                             for x, i in zip(wet, offsets))
+        m.destroy_voice(voice)
+        return abs(total) / (256 * BLOCK_SIZE)
+
+    plain, shimmer = response(0), response(1)
+    report.check(shimmer > .0001 and shimmer > 8 * plain,
+                 f'ARM 430.66 Hz component: plain {plain:.7f}, shimmer {shimmer:.7f}')
+
+
 def measure_post(m, voice):
     m.instructions = 0
     m.count_instructions = True
@@ -156,6 +203,8 @@ def main(root):
     contract(m, report)
     voices = check_voices(m, report, results)
     sample, ref = check_sample(m, report, results, str(root / 'samples/Mote_Chord.wav'), None)
+    check_sends(m, report)
+    check_octave(m, report)
     effect(m, voices, report, root / 'Shimmer-Freeze.wav')
     check_bounds(m, report, voices, sample)
     check_events(m, report, voices, sample)
