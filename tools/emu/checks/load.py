@@ -31,7 +31,10 @@ def run_generic(path, report, arena_base=ARENA_BASE, blocks=60):
     return m, st
 
 
-def check_teardown(channels, h, m, meta, mr, path, pcm, rate, reference_blocks, report, results, voices):
+def check_teardown(m, report, voices, sample, reference, results):
+    pcm, channels, rate = sample
+    path, meta, h = m.path, m.metadata, m.header
+    mr, reference_blocks = reference
     print("\n[12] Teardown, eviction and reload")
     before = len(m.violations)
     used_with_voices = m.arena.used()
@@ -63,7 +66,6 @@ def check_teardown(channels, h, m, meta, mr, path, pcm, rate, reference_blocks, 
     report.check(len(meta2["params"]) == len(meta["params"]),
                  "re-prime after reload: create_metadata(NULL patch) works")
     v2 = m2.create_voice(0)            # voice created right after the re-prime
-    m2.metadata = meta2
     m2.apply_defaults([v2])
     m2.set_sample(pcm, channels=channels, rate=rate, guard="after")
     m2.note_on(v2, 60, 100)
@@ -86,9 +88,10 @@ def check_teardown(channels, h, m, meta, mr, path, pcm, rate, reference_blocks, 
                  "; ".join(all_violations[:5]))
 
 
-def check_load(h, path, report):
+def check_load(path, report):
     print("\n[1] Load like PsynLoader::ensurePluginLoaded, at two different addresses")
     m = Machine(path)
+    h = m.header
     report.check(True, "header accepted: magic=0x%08X api=%d flags=0x%04x code=%d rodata=%d "
                  "data=%d bss=%d relocs=%d" % (h.magic, h.api_version, h.flags, h.code_size,
                                               h.rodata_size, h.data_size, h.bss_size,

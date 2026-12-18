@@ -4,7 +4,9 @@ from emu.abi import MIDI_PITCH_BEND
 from emu.signal import stats
 
 
-def check_events(channels, m, meta, pcm, rate, report, voices):
+def check_events(m, report, voices, sample):
+    pcm, channels, rate = sample
+    meta = m.metadata
     print("\n[9] MIDI edge cases")
     before = len(m.violations)
     m.set_sample(pcm, channels=channels, rate=rate, guard="after")

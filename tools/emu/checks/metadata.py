@@ -54,6 +54,12 @@ def check_metadata(m, report, expect):
                      "golden table in tools/mote_params.py (ids are append-only)"
                      % len(mote_params.GOLDEN_PARAMS), "; ".join(problems[:6]))
 
+    check_layout(meta, h, report, expect)
+
+
+def check_layout(meta, h, report, expect):
+    params = meta["params"]
+    slots = meta["sample_slots"]
     flat = meta["flat"]
     report.check(1 <= len(flat) <= GRID_TILES - MACRO_TILES,
                  "layout: %d section tiles + %d macro tiles = %d of the %d tiles in the "
@@ -173,7 +179,8 @@ def check_voice_sleep(meta, report):
                          "at its default" % (switch, boundary))
 
 
-def check_editor(h, m, report, results):
+def check_editor(m, report, results):
+    h = m.header
     print("\n[2] create_metadata (what the Patch Editor will show)")
     meta = m.create_metadata()
     check_metadata(m, report, {"param_count": mote_params.PARAM_COUNT, "golden": True,

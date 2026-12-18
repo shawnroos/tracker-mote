@@ -1,15 +1,16 @@
-from emu.signal import lcg
 import math
 import struct
 from emu.abi import MIDI_PITCH_BEND
 from emu.machine import Machine
-from emu.signal import stats
+from emu.signal import lcg, stats
 
 
-def check_bounds(channels, m, meta, path, pcm, rate, report, voices):
+def check_bounds(m, report, voices, sample):
+    pcm, channels, rate = sample
+    path, meta = m.path, m.metadata
     print("\n[8] Bounds: awkward samples, extreme parameters, source swapped mid-note")
     before = len(m.violations)
-    names = {d["name"]: pid for pid, d in meta["params"].items()}
+    names = m.param_ids()
     rng = lcg(1234)
     def noise(words):
         return b"".join(struct.pack("<h", (next(rng) >> 16) - 32768) for _ in range(words))
@@ -127,4 +128,3 @@ def check_bounds(channels, m, meta, path, pcm, rate, report, voices):
     m.note_off(v, 60)
     m.plugin("voice_reset", [v])
     m.apply_defaults(voices)
-    return names

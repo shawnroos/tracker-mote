@@ -31,7 +31,7 @@ import struct
 import subprocess
 import sys
 
-from psyn_common import HEADER_SIZE, Header
+from psyn_common import HEADER_SIZE, Header, Report
 
 SHT_PROGBITS, SHT_SYMTAB, SHT_NOBITS, SHT_REL, SHT_INIT_ARRAY = 1, 2, 8, 9, 14
 SHT_RELA = 4
@@ -49,8 +49,6 @@ RELOC_NAMES = {
 LOADER_APPLIED = {2, 38, 47, 48}
 # Position independent inside one image: psyn_builder.py drops them.
 PC_RELATIVE = {0, 3, 10, 30, 40, 42, 51}
-
-from psyn_common import Report
 
 report = Report()
 check = report.check

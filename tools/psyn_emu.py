@@ -30,11 +30,11 @@ It does NOT model: real timing, caches, the SD card, the firmware's UI, or
 concurrency between the UI thread and the audio interrupt.
 """
 
+import argparse
 import os
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import argparse
 from emu.abi import ARENA_BASE, ARENA_SIZE
 from emu.checks.load import run_generic
 from emu.checks.patches import run_patches

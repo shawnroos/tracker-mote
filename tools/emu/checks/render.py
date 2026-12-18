@@ -7,7 +7,9 @@ from emu.machine import Machine
 from emu.signal import read_wav_pcm, stats
 
 
-def check_knobs(channels, m, meta, path, pcm, rate, report, voices):
+def check_knobs(m, report, voices, sample):
+    pcm, channels, rate = sample
+    path, meta = m.path, m.metadata
     print("\n[7] Parameters change the sound (same note, same sample, one change each)")
     def render_scene(changes, note=60, nblocks=60):
         # A fresh device per scene: same voice index, so the same random
@@ -85,7 +87,8 @@ def check_knobs(channels, m, meta, path, pcm, rate, report, voices):
     m.apply_defaults(voices)
 
 
-def check_sample(m, path, reference_path, report, results, sample_path):
+def check_sample(m, report, results, sample_path, reference_path):
+    path = m.path
     print("\n[6] Sample loaded: %s" % os.path.basename(sample_path))
     pcm, channels, rate = read_wav_pcm(sample_path)
     # A fresh device, so this scene is exactly: load, metadata, voice 0,
@@ -129,10 +132,11 @@ def check_sample(m, path, reference_path, report, results, sample_path):
         results["native_match"] = {"correlation": corr, "ratio": ratio, "max_diff": maxdiff}
     else:
         report.info("(no native reference render given; skipping the cross-check)")
-    return channels, mr, pcm, rate, reference_blocks
+    return (pcm, channels, rate), (mr, reference_blocks)
 
 
-def check_voices(h, m, report, results):
+def check_voices(m, report, results):
+    h = m.header
     print("\n[4] Voices: create %d (header max), assign patch, push defaults" % h.max_voices)
     used_before_voices = m.arena.used()
     voices = [m.create_voice(i) for i in range(h.max_voices)]

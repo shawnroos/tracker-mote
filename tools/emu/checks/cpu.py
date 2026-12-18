@@ -1,7 +1,7 @@
-from emu.signal import lcg
 import os
 from emu.abi import ARENA_SIZE, BLOCK_SIZE, MIDI_PITCH_BEND, SAMPLE_RATE, UC_HOOK_BLOCK
 from emu.machine import Machine
+from emu.signal import lcg
 
 
 def library_ranges(map_path):
@@ -36,7 +36,9 @@ def instructions_per_block(m, voices, blocks=8):
     return m.instructions / blocks
 
 
-def check_libraries(channels, m, map_path, meta, pcm, rate, report, voices):
+def check_libraries(m, report, voices, sample, map_path):
+    pcm, channels, rate = sample
+    meta = m.metadata
     if map_path:
         print("\n[11b] Which code runs on the audio path")
         ranges = library_ranges(map_path)
@@ -101,7 +103,9 @@ def check_libraries(channels, m, map_path, meta, pcm, rate, report, voices):
         m.apply_defaults(voices)
 
 
-def check_stack(channels, cpu_baseline, m, names, pcm, rate, report, results, voices):
+def check_stack(m, report, voices, sample, cpu_baseline, results):
+    pcm, channels, rate = sample
+    names = m.param_ids()
     # Stack used by the calls the audio interrupt makes, against the same
     # measurement on the known-good baseline engine.
     def render_stack(machine, vlist, prepare):
@@ -151,7 +155,9 @@ def check_stack(channels, cpu_baseline, m, names, pcm, rate, report, results, vo
     m.apply_defaults(voices)
 
 
-def check_cpu(channels, cpu_baseline, m, names, pcm, rate, report, results, voices):
+def check_cpu(m, report, voices, sample, cpu_baseline, results):
+    pcm, channels, rate = sample
+    names = m.param_ids()
     print("\n[11] CPU and stack")
     m.set_sample(pcm, channels=channels, rate=rate, guard="after")
     def measure(changes, nvoices, warm=40, measure_blocks=8):

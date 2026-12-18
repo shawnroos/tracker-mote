@@ -390,6 +390,9 @@ class Machine:
         self.plugin("create_metadata", [patch, self.meta_builder])
         return self.metadata
 
+    def param_ids(self):
+        return {d["name"]: pid for pid, d in self.metadata["params"].items()}
+
     def format_param(self, param_id, value):
         self.uc.mem_write(self.scratch, b"\xEE" * 40)
         n = self.plugin("format_param", [self.host_patch, param_id, self.scratch, 32],

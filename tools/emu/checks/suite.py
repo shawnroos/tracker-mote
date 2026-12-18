@@ -7,33 +7,31 @@ from emu.checks.metadata import check_editor
 from emu.checks.modulation import run_modulation
 from emu.checks.patches import run_legacy_patches
 from emu.checks.render import check_knobs, check_sample, check_voices
-from psyn_common import Header
 
 
 def run_mote(path, report, sample_path, reference_path=None, json_out=None,
              map_path=None, cpu_baseline=None, mod_reference_path=None,
              legacy_dir=None, sample_dir=None):
     results = {}
-    h = Header(open(path, "rb").read())
 
-    m = check_load(h, path, report)
-    meta = check_editor(h, m, report, results)
-    voices = check_voices(h, m, report, results)
-    channels, mr, pcm, rate, reference_blocks = check_sample(m, path, reference_path, report, results, sample_path)
-    check_knobs(channels, m, meta, path, pcm, rate, report, voices)
-    run_modulation(path, report, meta, (pcm, channels, rate), mod_reference_path, results)
+    m = check_load(path, report)
+    meta = check_editor(m, report, results)
+    voices = check_voices(m, report, results)
+    sample, reference = check_sample(m, report, results, sample_path, reference_path)
+    check_knobs(m, report, voices, sample)
+    run_modulation(path, report, meta, sample, mod_reference_path, results)
 
-    names = check_bounds(channels, m, meta, path, pcm, rate, report, voices)
-    check_events(channels, m, meta, pcm, rate, report, voices)
-    check_cpu(channels, cpu_baseline, m, names, pcm, rate, report, results, voices)
-    check_stack(channels, cpu_baseline, m, names, pcm, rate, report, results, voices)
-    check_libraries(channels, m, map_path, meta, pcm, rate, report, voices)
+    check_bounds(m, report, voices, sample)
+    check_events(m, report, voices, sample)
+    check_cpu(m, report, voices, sample, cpu_baseline, results)
+    check_stack(m, report, voices, sample, cpu_baseline, results)
+    check_libraries(m, report, voices, sample, map_path)
     if legacy_dir and sample_dir:
         run_legacy_patches(path, report, legacy_dir, sample_dir, results)
     else:
         report.fail("no 0.1.0 patches given (--legacy-patch-dir and --sample-dir)")
 
-    check_teardown(channels, h, m, meta, mr, path, pcm, rate, reference_blocks, report, results, voices)
+    check_teardown(m, report, voices, sample, reference, results)
     if json_out:
         with open(json_out, "w") as f:
             json.dump(results, f, indent=1, default=str)
