@@ -4,6 +4,11 @@ Mote is a granular sample synth engine for the Tracker's synth tracks. You load
 a sample into its **Source** slot and play it as a texture: clouds, frozen
 drones, time-stretched pads, sparse pitched grains.
 
+**Version 0.2.0** adds two LFOs and two modulation envelopes per voice and
+regroups the Patch Editor tiles. Patches and projects made with 0.1.0 keep
+working. If you already have Mote on your card, go to
+[Updating from 0.1.0](#updating-from-010).
+
 **Status: built and tested on a desktop only.** The plugin's ARM code has been
 run in a CPU emulator behind a replica of the firmware's loader, but nobody has
 loaded this build on a real Tracker yet. Back up your card first and read
@@ -24,15 +29,18 @@ loaded this build on a real Tracker yet. Back up your card first and read
 INSTALL.md                               this file
 LICENSE.txt
 CHECKSUMS.sha256
-System/Synths/MOTE.psyn                  the engine (about 70 KB)
+System/Synths/MOTE.psyn                  the engine (about 90 KB)
 System/Synths/Samples/MOTE/Mote_Chord.wav    3 demo samples, mono 16-bit 44.1 kHz,
 System/Synths/Samples/MOTE/Mote_Vox.wav      synthesized for this release
 System/Synths/Samples/MOTE/Mote_Bells.wav
-System/Synths/Patches/MOTE/Frozen Drone.patch    5 patches, each loads one of
-System/Synths/Patches/MOTE/Reverse Haze.patch    the demo samples
-System/Synths/Patches/MOTE/Scatter Cloud.patch
+System/Synths/Patches/MOTE/Frozen Drone.patch    8 patches, each loads one of
+System/Synths/Patches/MOTE/Reverse Haze.patch    the demo samples. These five
+System/Synths/Patches/MOTE/Scatter Cloud.patch   are the 0.1.0 files, unchanged.
 System/Synths/Patches/MOTE/Sparse Stars.patch
 System/Synths/Patches/MOTE/Vox Stretch.patch
+System/Synths/Patches/MOTE/Pluck Bloom.patch     new in 0.2.0: these three use
+System/Synths/Patches/MOTE/Tempo Stutter.patch   the LFOs and the modulation
+System/Synths/Patches/MOTE/Tide Drift.patch      envelopes
 ```
 
 The zip is laid out like the card: its `System` folder goes on top of the
@@ -62,16 +70,18 @@ delete it again.
    **macOS or Linux, Terminal** (replace `/Volumes/TRACKER` with your card):
 
    ```sh
-   unzip -n Mote-0.1.0.zip 'System/*' -d /Volumes/TRACKER
+   unzip -n Mote-0.2.0.zip 'System/*' -d /Volumes/TRACKER
    ```
 
    `unzip` merges into the existing `System` folder; `-n` never overwrites a
    file that is already there. For a card that uses `.system`:
 
    ```sh
-   unzip -n Mote-0.1.0.zip 'System/*' -d /tmp/mote
-   cp -R /tmp/mote/System/Synths/. /Volumes/TRACKER/.system/Synths/
+   unzip -n Mote-0.2.0.zip 'System/*' -d /tmp/mote
+   cp -Rn /tmp/mote/System/Synths/. /Volumes/TRACKER/.system/Synths/
    ```
+
+   (`cp -n` does not overwrite either.)
 
    **Windows:** extract the zip, then drag the extracted `System` folder onto
    the card. Explorer asks to merge folders with the same name; confirm.
@@ -85,14 +95,57 @@ delete it again.
    ```
    System/Synths/MOTE.psyn
    System/Synths/Samples/MOTE/Mote_Bells.wav  Mote_Chord.wav  Mote_Vox.wav
-   System/Synths/Patches/MOTE/   (5 .patch files)
+   System/Synths/Patches/MOTE/   (8 .patch files)
    ```
 
    `MOTE.psyn` must sit directly in `Synths`, next to `ACD.psyn`, `OXIDE.psyn`
    and the others, not in a subfolder.
 5. Eject the card properly, put it in the Tracker, switch on.
 
-Updating later: delete the old `MOTE.psyn` first, or use `unzip -o`.
+## Updating from 0.1.0
+
+Only `MOTE.psyn` has to be replaced. Everything in `Samples/MOTE` and
+`Patches/MOTE` may hold your own work, including patches you saved over a
+factory name, so the commands below replace the engine and nothing else, and
+only *add* the samples and patches that are not on the card yet.
+
+**macOS or Linux, Terminal** (replace `/Volumes/TRACKER` with your card):
+
+```sh
+unzip -o Mote-0.2.0.zip 'System/Synths/MOTE.psyn' -d /Volumes/TRACKER
+unzip -n Mote-0.2.0.zip 'System/Synths/Samples/*' 'System/Synths/Patches/*' -d /Volumes/TRACKER
+```
+
+The first line overwrites (`-o`) exactly one file, the engine. The second adds
+the three new patches and skips (`-n`) every file that already exists. Do not
+run `unzip -o` on the whole zip: it would overwrite any patch you saved under
+the name of a factory patch.
+
+For a card that uses `.system`:
+
+```sh
+unzip -o Mote-0.2.0.zip 'System/*' -d /tmp/mote
+cp /tmp/mote/System/Synths/MOTE.psyn /Volumes/TRACKER/.system/Synths/MOTE.psyn
+cp -Rn /tmp/mote/System/Synths/Samples /tmp/mote/System/Synths/Patches /Volumes/TRACKER/.system/Synths/
+```
+
+**By hand, any system:** copy `MOTE.psyn` over the old one, then copy
+`Pluck Bloom.patch`, `Tempo Stutter.patch` and `Tide Drift.patch` into
+`System/Synths/Patches/MOTE/`. The other five patches and the three samples
+are byte-for-byte the files 0.1.0 installed; there is nothing to update.
+
+What happens to things made with 0.1.0:
+
+- **Patches and projects load as before.** Every 0.1.0 knob keeps its value
+  and the new modulation is off, so they sound the same. Some knobs are on a
+  different tile now (see "Parameters").
+- **One setting is not carried over: Voice Sleep = Off.** A 0.1.0 patch or
+  project that had Voice Sleep switched Off comes back with it On (the
+  default). Switch it Off again and save. Nothing else is lost.
+- **Going back to 0.1.0** after saving patches with 0.2.0: the 22 original
+  knobs still load correctly in 0.1.0 and the modulation settings are ignored.
+  Voice Sleep takes whatever LFO 1 Rate was: Off if that rate was below
+  0.5 Hz, otherwise On. Check it after loading.
 
 ## First sound
 
@@ -135,30 +188,47 @@ To tell Mote a sample's own root note, end the file name with
 
 ## Parameters
 
-The Patch Editor shows five tiles for Mote's pages and six macro tiles below.
+The Patch Editor shows nine tiles for Mote's sections and then the seven macro
+tiles (M1 to M6 and Velocity): all sixteen places of the grid.
 
-**Osc** (page "Grain Oscillator")
+| Tile | Section | Parameters |
+| :--- | :--- | :--- |
+| Osc | Grain Oscillator | Source, Position, Pos Random, Scan, Direction |
+| Grain | Grain | Size, Size Random, Density, Jitter, Texture, Pitch, Fine, Pitch Random |
+| Filter | Filter | Cutoff, Resonance, Key Track |
+| Amp Env | Amp Envelope | Amp Attack, Amp Decay, Amp Sustain, Amp Release |
+| Voice | Voice | Trigger, Stereo Spread, Volume, Voice Sleep |
+| LFO 1 | LFO 1 | Rate, Shape, Sync, Retrig, Dest, Depth |
+| LFO 2 | LFO 2 | the same six |
+| Env 1 | Mod Envelope 1 | Attack, Decay, Sustain, Release, then a depth for Position, Size, Texture, Pitch, Density |
+| Env 2 | Mod Envelope 2 | the same nine |
+
+Each "Random" knob now sits next to the knob it randomizes. Coming from 0.1.0:
+Direction moved from Voice to Osc, Stereo Spread from the old Mod tile to
+Voice, and the old Mod tile's other knobs to Osc and Grain.
+
+**Osc** (where grains are read)
 
 | Parameter | Range | What it does |
 | :--- | :--- | :--- |
 | Source | sample slot | The sample the grains are read from. |
 | Position | 0 to 100 % | Where in the sample grains start. |
-| Size | 8 ms to 4 s | Length of each grain. |
-| Density | 0.25 to 120 Hz | Grains started per second. |
-| Pitch | -24 to +24 st | Transposition in semitones. |
-| Fine | -100 to +100 ct | Fine tuning in cents. |
-| Texture | 0 to 100 | Grain envelope shape: Box (hard edges), Decay (percussive), Bell (smooth), Swell (reversed attack). |
+| Pos Random | 0 to 100 % | Scatters each grain's start position. 100 % uses the whole sample. |
+| Scan | -200 to +200 % | Moves Position through the sample while a note is held. +100 % is normal playback speed (time-stretching when the note is transposed), 0 is "Frozen", negative runs backwards. It wraps at the ends. |
+| Direction | Forward, Reverse, Both | Grain playback direction. Both picks at random per grain. |
 
-**Mod** (page "Modulation")
+**Grain** (what each grain is)
 
 | Parameter | Range | What it does |
 | :--- | :--- | :--- |
-| Pos Random | 0 to 100 % | Scatters each grain's start position. 100 % uses the whole sample. |
+| Size | 8 ms to 4 s | Length of each grain. |
 | Size Random | 0 to 100 % | Randomizes each grain's length. |
-| Pitch Random | 0 to 24 st | Random detune per grain, up to two octaves either way. |
+| Density | 0.25 to 120 Hz | Grains started per second. |
 | Jitter | 0 to 100 % | 0 % starts grains at an even rate, 100 % at random intervals. |
-| Stereo Spread | 0 to 100 % | Random left/right placement per grain. |
-| Scan | -200 to +200 % | Moves Position through the sample while a note is held. +100 % is normal playback speed (time-stretching when the note is transposed), 0 is "Frozen", negative runs backwards. It wraps at the ends. |
+| Texture | 0 to 100 | Grain envelope shape: Box (hard edges), Decay (percussive), Bell (smooth), Swell (reversed attack). |
+| Pitch | -24 to +24 st | Transposition in semitones. |
+| Fine | -100 to +100 ct | Fine tuning in cents. |
+| Pitch Random | 0 to 24 st | Random detune per grain, up to two octaves either way. |
 
 **Filter**
 
@@ -175,21 +245,72 @@ The Patch Editor shows five tiles for Mote's pages and six macro tiles below.
 | Parameter | Range | What it does |
 | :--- | :--- | :--- |
 | Trigger | Free, Retrig | Retrig: every note restarts the grain clock and the Scan position, so a grain sounds at once. Free: clock and scan keep running across notes. |
-| Direction | Forward, Reverse, Both | Grain playback direction. Both picks at random per grain. |
+| Stereo Spread | 0 to 100 % | Random left/right placement per grain. |
 | Volume | 0 to 200 % | Output level of the voice. |
-| Voice Sleep | On, Off | Added by the firmware. On (default) lets silent voices use no CPU. |
+| Voice Sleep | On, Off | Added by the firmware. On (default) lets silent voices use no CPU. See "Free-running LFOs and Voice Sleep" below. |
 
 **Macros:** Position, Scatter, Cloud, Filter, Shimmer, Bloom.
 
 In the Patch Editor, hold **Shift** to turn **Init** into **Randomize**. Mote's
-randomizer leaves Pitch, Fine, Trigger and Volume alone.
+randomizer leaves Pitch, Fine, Trigger, Volume and all the modulation settings
+alone.
+
+## Modulation
+
+Five parameters can be modulated: **Position, Size, Texture, Pitch, Density**.
+Every voice has its own two LFOs and two envelopes, so in a chord each note is
+modulated separately.
+
+**LFO 1, LFO 2** (each LFO goes to one destination)
+
+| Parameter | Range | What it does |
+| :--- | :--- | :--- |
+| Rate | 0.02 to 40 Hz | Speed. With Sync on, the same knob steps through note lengths instead: 8 bars, 4 bars, 2 bars, 1 bar, 1/2., 1/2, 1/4., 1/2T, 1/4, 1/8., 1/4T, 1/8, 1/16., 1/8T, 1/16, 1/16T, 1/32 ("." dotted, "T" triplet). The default position is 1 Hz, or 1/4. |
+| Shape | Sine, Triangle, Saw, Square, S&H, Smooth Rnd | S&H jumps to a new random value every cycle; Smooth Rnd glides between random values. |
+| Sync | Free, Tempo | Tempo locks the rate to the project tempo. |
+| Retrig | On note, Free run | On note: the cycle starts again with every note. Free run: it keeps going, whatever you play. |
+| Dest | Off, Position, Size, Texture, Pitch, Density | What the LFO moves. Off (default) means the LFO does nothing. |
+| Depth | -100 to +100 % | How far, in both directions. A negative depth turns the shape upside down. When Dest is Pitch the value reads in semitones: 100 % is +/-24 st. |
+
+**Env 1, Env 2** (each envelope can go to all five at once)
+
+| Parameter | Range | What it does |
+| :--- | :--- | :--- |
+| Attack, Decay, Sustain, Release | as the Amp envelope | An ADSR that starts with every note, independent of the Amp envelope. Defaults: 10 ms, 0.5 s, 0 %, 0.5 s (a decay shape). |
+| Position, Size, Texture, Density | -100 to +100 % | How far the envelope pushes that parameter at its peak. 0 % (default) leaves it alone. |
+| Pitch | -24 to +24 st | The same, in semitones. |
+
+How the amounts add up: a depth is a share of the knob's own travel. +50 % on
+Position moves it by half the sample; +50 % on Size or Density is the same as
+turning that knob half-way further; on Pitch 100 % is 24 semitones. Everything
+routed to one parameter is added to its knob value, and the result stops at
+the ends of the knob's range. Macros and the Tracker's own FX move the knob
+value first; the LFOs and envelopes are added on top.
+
+A grain takes its Position, Size, Texture and Pitch at the moment it starts
+and keeps them, so modulation is heard as each new grain being different, not
+as a sound bending while it plays. For a smooth sweep use a high Density.
+
+**Free-running LFOs and Voice Sleep.** With Voice Sleep On (the default) the
+Tracker stops calling a synth part completely while it is silent, so a
+free-running LFO pauses during silence and carries on from where it was when
+the next note starts. If you want a free-running LFO to keep time through
+rests, set **Voice Sleep** to Off on the Voice tile: Mote then keeps its LFOs
+moving while silent, at very little CPU cost. An LFO with Retrig = On note is
+not affected either way.
+
+Three patches show the modulation: `Tide Drift` (two slow free-running LFOs
+on Position and Texture), `Pluck Bloom` (one envelope on Pitch, Density and
+Size at once, a second on Position) and `Tempo Stutter` (two tempo-synced
+LFOs; change the project tempo and it follows).
 
 ## CPU
 
 Each voice plays up to 12 grains at once. At high Density with long Size,
 four voices cost about 1.2 times what eight voices of the stock `OXIDE` engine
-cost (measured by instruction count in the emulator, not on a device). If the
-audio crackles in a busy project, lower Polyphony, Density or Size.
+cost (measured by instruction count in the emulator, not on a device). The
+LFOs and envelopes add nothing measurable to that. If the audio crackles in a
+busy project, lower Polyphony, Density or Size.
 
 ## Uninstall
 
@@ -234,6 +355,21 @@ as missing, the files in `System/Synths/Samples/MOTE/` were not copied.
 - Loading another sample while a note is held mutes that note until the new
   sample has loaded.
 - A WAV the firmware cannot read ("Invalid WAV file") leaves the slot empty.
+
+**An LFO or envelope does nothing**
+
+- An LFO needs both a **Dest** other than Off and a **Depth** other than 0.
+- An envelope needs a depth on at least one target. With the default Sustain
+  of 0 % its effect fades during the Decay time; raise Sustain to hold it.
+- If the knob is already at the end of its range, modulation in that
+  direction has nowhere to go.
+- With a low Density there are few grains to hear the change on.
+
+**A free-running LFO seems to restart or pause between phrases**: see
+"Free-running LFOs and Voice Sleep" above.
+
+**A patch from 0.1.0 has Voice Sleep On although I saved it Off**: expected,
+see "Updating from 0.1.0".
 
 **Crackling or the Tracker becomes sluggish** when Mote plays: lower Polyphony,
 Density or Size, and please report it; CPU cost has only been estimated.

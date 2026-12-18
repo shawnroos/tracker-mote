@@ -16,10 +16,18 @@ Runs make_release.py into a scratch dist directory four times:
 
 Without run 4 the first three would pass for a script that never writes
 anything; without runs 1-3, run 4 says nothing about failure.
+
+Then, with the zip of run 4, it runs the shell commands of INSTALL.md
+(taken from the file itself) against mock SD cards: a first install and an
+update, each on a card with `System` and on a card with `.system`. An update
+must replace MOTE.psyn, add the new patches, and leave every other file on
+the card as it was, including a patch the user saved over a factory name.
 """
 
 import argparse
+import hashlib
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -40,6 +48,122 @@ def check(condition, text, detail=""):
         print("  FAIL  " + text + (": " + detail if detail else ""))
 
 
+def install_commands(install_md):
+    """The four ```sh blocks of INSTALL.md that hold unzip commands, in order:
+    install on System, install on .system, update on System, update on
+    .system."""
+    text = open(install_md, encoding="utf-8").read()
+    blocks = []
+    for body in re.findall(r"```sh\n(.*?)```", text, re.S):
+        lines = [line.strip() for line in body.splitlines() if line.strip()]
+        if any(line.startswith("unzip") for line in lines):
+            blocks.append(lines)
+    return text, blocks
+
+
+def tree(root):
+    """{relative path: sha256} of every file under root."""
+    out = {}
+    for folder, _dirs, files in os.walk(root):
+        for name in files:
+            path = os.path.join(folder, name)
+            out[os.path.relpath(path, root)] = hashlib.sha256(open(path, "rb").read()).hexdigest()
+    return out
+
+
+def test_install_commands(args, zip_path, work):
+    print("[release] the commands in INSTALL.md, run against mock SD cards")
+    text, blocks = install_commands(args.install)
+    names = set(re.findall(r"Mote-[0-9][0-9A-Za-z.\-]*\.zip", text))
+    check(names == {"Mote-%s.zip" % args.expect_version},
+          "INSTALL.md names the zip of this version (Mote-%s.zip) in every command"
+          % args.expect_version, "it names %s" % sorted(names))
+    check(len(blocks) == 4, "INSTALL.md has 4 command blocks (install and update, for "
+          "System and for .system cards)", "found %d" % len(blocks))
+    if len(blocks) != 4:
+        return
+    check("unzip -o" not in " ".join(blocks[0] + blocks[1])
+          and not any(re.match(r"unzip -o .*'System/\*' -d /Volumes", line)
+                      for block in blocks for line in block),
+          "no command overwrites files on the card wholesale (`unzip -o` appears only "
+          "for the single file MOTE.psyn or into a scratch folder)")
+
+    psyn_new = hashlib.sha256(open(args.psyn, "rb").read()).hexdigest()
+    new_patches = {"Pluck Bloom.patch", "Tempo Stutter.patch", "Tide Drift.patch"}
+
+    def run_block(lines, card, scratch):
+        for line in lines:
+            command = re.sub(r"Mote-[0-9][0-9A-Za-z.\-]*\.zip", zip_path, line)
+            command = command.replace("/Volumes/TRACKER", card).replace("/tmp/mote", scratch)
+            result = subprocess.run(command, shell=True, capture_output=True, text=True)
+            # unzip returns 0 or 1 (warning); cp -n may return 1 when it skips.
+            if result.returncode > 1:
+                return "%s -> exit %d: %s" % (line, result.returncode, result.stderr[-200:])
+        return ""
+
+    for index, (label, root) in enumerate((("System", "System"), (".system", ".system"))):
+        # --- first install: a card with other engines, no Mote ---------------
+        card = os.path.join(work, "card-install-%d" % index)
+        synths = os.path.join(card, root, "Synths")
+        os.makedirs(os.path.join(synths, "Patches", "OXIDE"))
+        os.makedirs(os.path.join(card, root, "Fonts"))
+        for rel, content in (("ACD.psyn", b"acd"), ("Patches/OXIDE/Init.patch", b"oxide"),
+                             ("../Fonts/font.bin", b"font")):
+            with open(os.path.join(synths, rel), "wb") as f:
+                f.write(content)
+        before = tree(card)
+        error = run_block(blocks[index], card, os.path.join(work, "scratch-i%d" % index))
+        after = tree(card)
+        prefix = root + "/Synths/"
+        added = {k for k in after if k not in before}
+        check(not error and after.get(prefix + "MOTE.psyn") == psyn_new
+              and len([k for k in added if k.startswith(prefix + "Patches/MOTE/")]) == 8
+              and len([k for k in added if k.startswith(prefix + "Samples/MOTE/")]) == 3
+              and all(after[k] == v for k, v in before.items())
+              and all(k.startswith(prefix) for k in added)
+              and (root == "System" or not os.path.exists(os.path.join(card, "System"))),
+              "first install on a card with /%s: the engine, 3 samples and 8 patches arrive, "
+              "the card's other files are untouched%s"
+              % (root, "" if root == "System" else ", and no /System folder is created"),
+              error or "added: %s" % sorted(added)[:6])
+
+        # --- update: a card with Mote 0.1.0 and the user's own work ----------
+        card = os.path.join(work, "card-update-%d" % index)
+        synths = os.path.join(card, root, "Synths")
+        os.makedirs(os.path.join(synths, "Patches", "MOTE"))
+        os.makedirs(os.path.join(synths, "Samples", "MOTE"))
+        mine = {
+            "ACD.psyn": b"acd",
+            "MOTE.psyn": b"the 0.1.0 engine",
+            "Patches/MOTE/My Patch.patch": b"my own patch",
+            "Patches/MOTE/Frozen Drone.patch": b"my edit, saved over the factory name",
+            "Patches/MOTE/Tide Drift.patch": b"a patch of mine that happens to share a new name",
+            "Samples/MOTE/Mote_Chord.wav": b"my replacement sample",
+            "Samples/MOTE/field.wav": b"my recording",
+        }
+        for rel, content in mine.items():
+            with open(os.path.join(synths, rel), "wb") as f:
+                f.write(content)
+        before = tree(card)
+        error = run_block(blocks[2 + index], card, os.path.join(work, "scratch-u%d" % index))
+        after = tree(card)
+        kept = [k for k, v in before.items()
+                if k != prefix + "MOTE.psyn" and after.get(k) != v]
+        added = sorted(k[len(prefix):] for k in after if k not in before)
+        check(not error and after.get(prefix + "MOTE.psyn") == psyn_new,
+              "update on a card with /%s: MOTE.psyn is replaced by the new engine" % root,
+              error or "MOTE.psyn is %s" % after.get(prefix + "MOTE.psyn"))
+        check(not kept, "  every other file that was on the card is byte-identical afterwards, "
+              "including a patch saved over a factory name and one named like a new "
+              "factory patch", "changed: %s" % kept)
+        added_patches = {os.path.basename(k) for k in added if k.startswith("Patches/MOTE/")}
+        check(new_patches - {"Tide Drift.patch"} <= added_patches
+              and len(after) == len(before) + len(added)
+              and (root == "System" or not os.path.exists(os.path.join(card, "System"))),
+              "  the factory files that were not on the card are added (%s)"
+              % ", ".join(added), "added: %s" % added)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--python", required=True, help="interpreter with unicorn installed")
@@ -49,6 +173,8 @@ def main():
     parser.add_argument("--install", required=True)
     parser.add_argument("--license", required=True)
     parser.add_argument("--emulator", required=True)
+    parser.add_argument("--expect-version", required=True,
+                        help="the release version INSTALL.md must name")
     args = parser.parse_args()
 
     here = os.path.dirname(os.path.abspath(__file__))
@@ -116,6 +242,8 @@ def main():
         check(left == [name, name + ".zip"],
               "and dist/ holds exactly the bundle and the zip under their final names",
               "found: %s" % left)
+        if left == [name, name + ".zip"]:
+            test_install_commands(args, os.path.join(dist, name + ".zip"), work)
     finally:
         shutil.rmtree(work, ignore_errors=True)
 
