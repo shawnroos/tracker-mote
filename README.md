@@ -3,18 +3,23 @@
 A granular sample synth engine for **Polyend Tracker CE**, built as a loadable
 `.psyn` plugin for the Tracker+ and Tracker Mini. Load a sample into the
 **Source** slot of a synth track and play it as a texture: each voice runs its
-own grain scheduler over the shared sample.
+own grain scheduler over the shared sample. Two LFOs and two modulation
+envelopes per voice can move Position, Size, Texture, Pitch and Density.
 
 The grain engine is adapted from the granular processor of an open-source
 Eurorack texture synthesizer (see [Attribution](#attribution)).
 
-**Status:** version 0.1.0 builds, passes its host tests, and its ARM binary
+**Status:** version 0.2.0 builds, passes its host tests, and its ARM binary
 runs in a CPU emulator behind a replica of the firmware's loader. **It has not
 been run on a real Tracker.** See [`REPORT.md`](REPORT.md), section "Ready to
 install?", for what was and was not verified.
 
 To put it on a device, read [`INSTALL.md`](INSTALL.md). The installable bundle
-is `dist/Mote-0.1.0.zip`, produced by `make release`.
+is `dist/Mote-0.2.0.zip`, produced by `make release`.
+
+**New in 0.2.0:** modulation (two LFOs, two envelopes), the Patch Editor tiles
+regrouped into nine, and a frozen [parameter contract](#patch-compatibility):
+patches and projects saved with 0.1.0 load unchanged.
 
 ## Build
 
@@ -31,10 +36,11 @@ make verify           # everything below, ending with dist/Mote-<version>.zip
 | Target | What it does |
 | :--- | :--- |
 | `make` | Compiles `src/mote.cpp` with the SDK's own flags and packs `build/MOTE.psyn`. |
-| `make test` | Host engine tests under AddressSanitizer and UBSan. |
-| `make render` | Renders six scenes to `host/out/*.wav` and fails on silence, clipping, or a parameter without effect. |
-| `make check` | Static checks against the firmware's loader source, then runs the plugin in the emulator, then builds and checks the factory patches. |
-| `make release` | All of the above, then `dist/Mote-<version>/` and the zip, re-verified from the zip. |
+| `make test` | Host engine and modulation tests under AddressSanitizer and UBSan; a byte-for-byte comparison with the 0.1.0 engine taken from git; the offline tests of `dependencies.sh`. |
+| `make render` | Renders twelve scenes to `host/out/*.wav` (six of them show the modulation) and fails on silence, clipping, a parameter without effect, or a routed target that does not move. |
+| `make check` | Static checks against the firmware's loader source, then runs the plugin in the emulator (including 0.1.0 patches loaded by position), then builds and checks the factory patches. |
+| `make release` | All of the above, the tests of the release script and of the commands in `INSTALL.md`, then `dist/Mote-<version>/` and the zip, re-verified from the zip. The zip gets its name only after it has passed. |
+| `make mutants` | Applies 67 deliberate defects, one at a time, to a scratch copy and requires the tests to catch each. Takes about 7 minutes; not part of `make verify`. |
 | `make check-releases` | Confirms the firmware files the checks rely on are identical in the released firmware tags (needs network). |
 
 ### Toolchain
@@ -53,46 +59,48 @@ zero warnings.
 
 ```
 section            size    addr
-.text             50280       0
-.rodata           17712   50280
-.init_array           8   67992
-.data               104   68000
-.bss                120   68104
+.text             69672       0
+.rodata           18392   69672
+.init_array           8   88064
+.data               104   88072
+.bss                240   88176
 
    text	   data	    bss	    dec	    hex	filename
-  67992	    112	    120	  68224	  10a80	build/MOTE.elf
+  88064	    112	    240	  88416	  15960	build/MOTE.elf
 ```
 
-RAM footprint 68,224 bytes, 3.5 % of the firmware's 1,920 KB plugin arena
+RAM footprint 88,416 bytes, 4.5 % of the firmware's 1,920 KB plugin arena
 (`PsynLoader::kArenaSize`). 16 KB of `.rodata` is the built-in tone. Each voice
-adds 4,960 bytes of arena at run time. For comparison, the SDK's `OXIDE` built
-with the same toolchain is 48,848 bytes.
+adds 5,184 bytes of arena at run time. For comparison, the SDK's `OXIDE` built
+with the same toolchain is 48,848 bytes, and the seven factory engines are
+75 KB to 155 KB. (0.1.0 was 68,224 bytes and 4,960 per voice; the growth is
+the 30 new parameters' metadata, formatters and handlers.)
 
 ### Header fields
 
 `build/MOTE.psyn` starts with this 128-byte `PsynHeader`:
 
 ```
-00000000: 5053 594e 0100 0b00 0000 4d00 4d4f 5445  PSYN......M.MOTE
+00000000: 5053 594e 0100 0f00 0000 4d00 4d4f 5445  PSYN......M.MOTE
 00000010: 0000 0000 4d6f 7465 0000 0000 0000 0000  ....Mote........
 00000020: 0000 0000 0000 0000 0000 0000 4d4f 5445  ............MOTE
 00000030: 0000 0000 0000 0000 0000 0000 0204 0200  ................
-00000040: 68c4 0000 3045 0000 7000 0000 7800 0000  h...0E..p...x...
-00000050: 0100 0000 9809 0100 0200 0000 6e01 0000  ............n...
+00000040: 2810 0100 d847 0000 7000 0000 f000 0000  (....G..p.......
+00000050: 0100 0000 0058 0100 0200 0000 7b02 0000  .....X......{...
 ```
 
 | Field | Value |
 | :--- | :--- |
 | magic, api_version | `PSYN`, 1 |
-| flags | `0x000b` = HAS_SAMPLE_SLOTS, SUPPORTS_IDLE_SLEEP, HAS_RANDOMIZE_PATCH |
+| flags | `0x000f` = HAS_SAMPLE_SLOTS, SUPPORTS_IDLE_SLEEP, HAS_VOICE_TICK_IDLE, HAS_RANDOMIZE_PATCH |
 | type_id_wave, type_id_play_tracker | 0, **77** |
 | code_name, display_name, patch_folder | `MOTE`, `Mote`, `MOTE` |
 | default_voices, max_voices | 2, 4 |
 | output_channels, renders_aux_sends | 2, 0 |
-| code, rodata, data, bss | 50280, 17712, 112, 120 |
+| code, rodata, data, bss | 69672, 18392, 112, 240 |
 | entry_offset | `0x1` (first function of `.text`, Thumb) |
-| init_array | 2 slots at `0x10998` (one constructor, one NULL pad) |
-| reloc_count | 366, all `R_ARM_ABS32` |
+| init_array | 2 slots at `0x15800` (one constructor, one NULL pad) |
+| reloc_count | 635, all `R_ARM_ABS32` |
 
 **Why the Tracker type id is 77 and not 0.** The SDK recommends 0, which makes
 the loader hand out ids from 100 upward in file-name order. The firmware's
@@ -106,24 +114,122 @@ in the `Makefile`.
 
 `SUPPORTS_IDLE_SLEEP` is set because `isActive()` goes false when the amp
 envelope finishes its release; the tests and the emulator both check that.
-`HAS_VOICE_TICK_IDLE` is clear: Mote has no free-running state worth ticking.
+`HAS_VOICE_TICK_IDLE` is set since 0.2.0: `tickIdle()` keeps free-running LFOs
+moving while a voice is idle. The firmware calls it only when the patch's
+Voice Sleep is Off; with Voice Sleep On (the default) an idle part is not
+called at all, so a free-running LFO pauses during silence and resumes from
+the same phase. The plugin API has no clock to make up for the gap. One
+`tickIdle()` call costs 88 instructions.
 
 ## Parameters
 
-22 parameters on five Patch Editor pages, plus the firmware's Voice Sleep
-switch. `INSTALL.md` has the full guide.
+52 parameters on nine Patch Editor tiles, plus the firmware's Voice Sleep
+switch. Nine section tiles and the seven macro tiles fill the editor's 4x4
+grid exactly. `INSTALL.md` has the full guide.
 
-| Page | Parameters |
-| :--- | :--- |
-| Grain Oscillator | Source (sample slot), Position, Size, Density, Pitch, Fine, Texture |
-| Modulation | Pos Random, Size Random, Pitch Random, Jitter, Stereo Spread, Scan |
-| Filter | Cutoff, Resonance, Key Track |
-| Amp Envelope | Amp Attack, Amp Decay, Amp Sustain, Amp Release |
-| Voice | Trigger (Free / Retrig), Direction (Forward / Reverse / Both), Volume |
+| Tile | Section name | Parameters |
+| :--- | :--- | :--- |
+| Osc | Grain Oscillator | Source (sample slot), Position, Pos Random, Scan, Direction |
+| Grain | Grain | Size, Size Random, Density, Jitter, Texture, Pitch, Fine, Pitch Random |
+| Filter | Filter | Cutoff, Resonance, Key Track |
+| Amp Env | Amp Envelope | Amp Attack, Amp Decay, Amp Sustain, Amp Release |
+| Voice | Voice | Trigger (Free / Retrig), Stereo Spread, Volume, (Voice Sleep) |
+| LFO 1, LFO 2 | LFO 1, LFO 2 | Rate, Shape, Sync, Retrig, Dest, Depth |
+| Env 1, Env 2 | Mod Envelope 1, Mod Envelope 2 | Attack, Decay, Sustain, Release, and a depth each for Position, Size, Texture, Pitch, Density |
+
+The tile labels and icons are what the firmware derives from the section
+names (`SynthPatchEditor.cpp`); the emulator replays that derivation and
+`make verify` fails if a name stops producing the tile above.
 
 Note to pitch: MIDI note 60 plays the sample at its original pitch, or the
 note parsed from a `_<note><octave>` file-name suffix (the firmware's
 `basePitch`). The sample's own rate is compensated against 44.1 kHz.
+
+### Modulation
+
+Two LFOs and two ADSR envelopes per voice. Targets are the five parameters
+that have a CV input on the hardware the grain engine comes from: Position,
+Size, Texture, Pitch, Density.
+
+- **LFO** (one destination each): Rate 0.02 to 40 Hz, or 17 tempo divisions
+  from 8 bars to 1/32 when Sync is on (tempo from the voice context); Shape
+  Sine, Triangle, Saw, Square, Sample & Hold, Smooth Random; Retrigger on note
+  or free-running; Destination Off or one target; bipolar Depth.
+- **Envelope** (all targets at once): ADSR, restarted by every note,
+  independent of the amp envelope, with its own bipolar depth for each of the
+  five targets.
+- **How it combines.** Each source's contribution is added to the knob value
+  (which already includes the firmware's macro modulation) in normalised
+  parameter space, and the sum is clamped to the knob's range. For Position
+  and Texture that space is the linear 0 to 1 range. For Size and Density it
+  is the knob's own travel, the firmware's exponential edit curve, so a depth
+  of 50 % is half a turn of the knob. For Pitch a depth of 100 % is 24
+  semitones, and the sum is clamped to the Pitch knob's -24 to +24.
+- **Control rate.** Modulation is worked out once per 128-sample block
+  (2.9 ms). Grains take Position, Size, Texture and Pitch when they start and
+  keep them, and the grain clock takes Density once per block, so there is no
+  continuous signal for a coarse control rate to step. Measured on a tone with
+  a 6 Hz, +/-12 semitone pitch LFO: high-frequency content and the largest
+  waveform kink are the same whether modulation is computed every 128, 16 or
+  1 samples (`make test`, "control rate"). The cost is timing: a grain gets a
+  value up to 2.9 ms old.
+- **Nothing routed, nothing changed.** With every destination Off and every
+  depth 0, 0.2.0 renders byte for byte what 0.1.0 rendered (`make test`
+  compares it with the 0.1.0 engine from git).
+
+### Patch compatibility
+
+A `.patch` file, and a patch saved inside a project, hold parameter values by
+position only; the firmware loads them by index. Mote therefore treats its
+parameter list as a contract:
+
+> **Ids are append-only.** An id is never renumbered, reordered, removed or
+> given another meaning, range or default. New parameters go at the end, with
+> a default that leaves an old patch sounding as it did. Which tile a
+> parameter is shown on may change freely.
+
+Ids 0 to 21 are 0.1.0; ids 22 to 51 were appended in 0.2.0. The contract is
+written at the enum in `src/mote.cpp` and enforced by `make verify`: the
+golden `(id, name, min, max, default)` table in `tools/mote_params.py` is
+compared with what the running plugin reports.
+
+**What happens to a 0.1.0 patch.** It holds 23 values: the 22 parameters and,
+last, the firmware's Voice Sleep switch, which the firmware always appends
+after the engine's own parameters (index 22 then, index 52 now). The firmware
+loads the first 23 by position (`PatchImpl::deserialize`), resets any value
+outside its parameter's range to the default, and gives every parameter the
+file does not cover its default. So:
+
+- indices 0 to 21 land on the same 22 parameters, unchanged;
+- index 22, the old Voice Sleep value, lands on **LFO 1 Rate**. That
+  parameter was given the range 0.02 to 40 Hz and the default 1.0 for this
+  reason: a stored 1 (Voice Sleep On, the default) *is* the default rate, and
+  a stored 0 (Off) is out of range and is reset to the default;
+- indices 23 to 52, the rest of the modulation and the real Voice Sleep, take
+  their defaults: modulation off, Voice Sleep On.
+
+The one thing lost is a Voice Sleep **Off** setting, which comes back On.
+`make check` proves this on the five 0.1.0 factory patches (kept in
+`patches/0.1.0/`, and shipped unchanged in 0.2.0) and on the Off case.
+
+The other direction: a 0.2.0 patch loaded by 0.1.0 keeps its 22 original
+knobs; 0.1.0 reads LFO 1 Rate as its Voice Sleep (Off below 0.5 Hz, else On).
+
+Other engines' patches cannot load into Mote, and Mote's cannot load into
+them: the firmware accepts a file when the type id matches or the parameter
+count equals the engine's (with or without Voice Sleep). Mote's id is 77 and
+its counts are 53 and 52 (23 and 22 for 0.1.0 files); `tools/psyn_check.py`
+checks all 422 factory patches for a clash on every build (their counts are
+25, 29, 30, 33, 60, 62, 63 and 84).
+
+**Firmware limits checked for 52 parameters.** Patch files store parameters
+in a growable list (`Patch.pb.h`: a pointer field, no fixed count). The Patch
+Editor lists at most 30 entries per section (`kMaxSynthParamStringsCount`);
+Mote's largest section has 9. Section and parameter names fit the 23
+characters the editor copies, tile labels the 7. Element and macro-modifier
+ids travel as 16-bit integers. MIDI CCs are optional per parameter; the new
+ones use the SDK's LFO-rate and user-envelope numbers (54, 55, 46 to 53) and
+no CC is used twice.
 
 ## Install
 
@@ -141,12 +247,18 @@ Requires Tracker CE 1.1.0 or newer on a Tracker+ or Tracker Mini.
 ```
 src/mote.cpp            the plugin: CustomSynthVoice, parameters, layout, macros
 src/mote_engine.h       the voice engine, independent of the SDK
+src/mote_mod.h          LFOs, modulation envelopes, the knob-curve mapping
 src/dsp/                grain DSP adapted from Beads, plus sample view and utilities
-host/                   native harness: render scenes, engine tests, firmware patch decoder
+host/                   native harness: render scenes, engine and modulation tests,
+                        0.1.0 regression render, firmware patch decoder
+patches/0.1.0/          the five patches of Mote 0.1.0, as shipped (fixtures, and shipped again)
+tools/mote_params.py    the parameter contract: golden table and expected tiles
 tools/psyn_check.py     static checks against the loader source
 tools/psyn_emu.py       runs the ARM binary in Unicorn behind a replica of PsynLoader
 tools/patch_codec.py    .patch reader/writer, byte-exact on the 422 factory patches
 tools/make_*.py         demo samples, built-in tone, factory patches, release bundle
+tools/test_*.py|sh      tests of the release script, the install commands, dependencies.sh
+tools/mutants.py        deliberate defects the tests must catch
 third_party/            fetched by dependencies.sh, not committed
 ```
 
@@ -172,6 +284,15 @@ copied into `src/dsp/` with their MIT headers and a note of what changed.
   source of width. The engine itself reads stereo data correctly.
 - No filter envelope and no velocity sensitivity parameter (velocity scales
   level by a fixed curve; the firmware's Velocity macro can be assigned).
+- The filter is not a modulation target (only the five listed above are).
+- Modulation is per grain: a grain keeps the Position, Size, Texture and Pitch
+  it started with. A pitch LFO is heard as successive grains at different
+  pitches, not as vibrato inside a grain.
+- LFOs and envelopes are per voice. Free-running LFOs of different voices
+  stay in step only while all voices are ticked alike, which the firmware
+  does with Voice Sleep Off. With Voice Sleep On they pause while their voice
+  is idle (see "Header fields").
+- A 0.1.0 patch saved with Voice Sleep Off loads with Voice Sleep On.
 - A new patch has no sample: Mote plays a built-in tone until one is loaded.
 - Installing any engine whose name sorts before others shifts the firmware's
   alphabetical model list. From the firmware source, a project part that still
