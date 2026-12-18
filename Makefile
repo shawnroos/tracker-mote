@@ -1,0 +1,229 @@
+# Mote - granular sample synth engine for Polyend Tracker CE (.psyn)
+#
+#   ./dependencies.sh    fetch the pinned SDK, DSP sources and toolchain (once)
+#   make                 build build/MOTE.psyn
+#   make test            host tests under AddressSanitizer + UBSan
+#   make render          render demo WAVs to host/out/ and check them
+#   make check           verify MOTE.psyn against the firmware's loader
+#   make release         build dist/Mote-<version>/ and dist/Mote-<version>.zip
+#   make verify          everything above
+
+ROOT        := $(abspath $(dir $(lastword $(MAKEFILE_LIST))))
+VERSION     := $(strip $(shell cat $(ROOT)/VERSION))
+
+TRACKER_CE  := $(ROOT)/third_party/tracker-ce
+SDK_DIR     := $(TRACKER_CE)/synth-plugin-sdk
+BUILD       := $(ROOT)/build
+DIST        := $(ROOT)/dist
+BUNDLE      := $(DIST)/Mote-$(VERSION)
+
+# The SDK is written for GNU Arm Embedded 10.3-2021.10 (the toolchain the
+# firmware's CI uses). Newer GCCs (13+) reject the SDK headers under
+# -ffreestanding, so the pinned 10.3 from ./dependencies.sh is the default.
+PINNED_TC   := $(ROOT)/third_party/toolchain/gcc-arm-none-eabi-10.3-2021.10/bin/arm-none-eabi-
+TOOLCHAIN   ?= $(PINNED_TC)
+CXX_ARM     := $(TOOLCHAIN)g++
+SIZE_ARM    := $(TOOLCHAIN)size
+READELF_ARM := $(TOOLCHAIN)readelf
+NM_ARM      := $(TOOLCHAIN)nm
+OBJDUMP_ARM := $(TOOLCHAIN)objdump
+
+PYTHON      ?= python3
+HOST_CXX    ?= clang++
+HOST_CC     ?= clang
+VENV        := $(ROOT)/.venv
+VENV_PY     := $(VENV)/bin/python
+
+ifeq ($(wildcard $(SDK_DIR)/Makefile),)
+  $(error $(SDK_DIR) is missing. Run ./dependencies.sh first)
+endif
+
+# Exactly the SDK's flags (see tools/sdk_flags.mk), plus Mote's include path.
+SDK_FLAGS_MAKE := $(MAKE) -s --no-print-directory -f $(ROOT)/tools/sdk_flags.mk \
+                  SDK=$(SDK_DIR) TOOLCHAIN=$(TOOLCHAIN)
+SDK_CXXFLAGS := $(shell $(SDK_FLAGS_MAKE) print-CXXFLAGS)
+SDK_LDFLAGS  := $(shell $(SDK_FLAGS_MAKE) print-LDFLAGS)
+
+MOTE_SOURCES := $(ROOT)/src/mote.cpp
+MOTE_HEADERS := $(ROOT)/src/mote_engine.h $(wildcard $(ROOT)/src/dsp/*.h) \
+                $(ROOT)/src/dsp/fallback_tone_data.inc
+SDK_DEPS     := $(SDK_DIR)/include/psyn/psyn_plugin.h \
+                $(SDK_DIR)/include/psyn/psyn_cpp_bridge.h \
+                $(SDK_DIR)/tools/psyn.ld $(SDK_DIR)/tools/psyn_builder.py
+
+# .psyn header fields. See README "Header fields" for why the Tracker type id
+# is fixed instead of 0.
+CODE_NAME        := MOTE
+DISPLAY_NAME     := Mote
+PATCH_FOLDER     := MOTE
+TYPE_ID_WAVE     := 0
+TYPE_ID_TRACKER  := 77
+DEFAULT_VOICES   := 2
+MAX_VOICES       := 4
+
+.PHONY: all size sdk-reference host test render check emu patches samples \
+        release verify clean distclean
+
+all: $(BUILD)/MOTE.psyn size
+
+# ---------------------------------------------------------------------------
+# Plugin
+# ---------------------------------------------------------------------------
+$(BUILD)/MOTE.elf: $(MOTE_SOURCES) $(MOTE_HEADERS) $(SDK_DEPS)
+	@mkdir -p $(BUILD)
+	@test -x $(CXX_ARM) || command -v $(CXX_ARM) >/dev/null || \
+	  { echo "error: $(CXX_ARM) not found. Run ./dependencies.sh or pass TOOLCHAIN=<prefix>"; exit 1; }
+	$(CXX_ARM) $(SDK_CXXFLAGS) -I$(ROOT)/src $(MOTE_SOURCES) $(SDK_LDFLAGS) \
+	  -Wl,-Map=$(BUILD)/MOTE.map -o $@
+
+$(BUILD)/MOTE.psyn: $(BUILD)/MOTE.elf
+	$(PYTHON) $(SDK_DIR)/tools/psyn_builder.py \
+		--elf $< \
+		--out $@ \
+		--code-name "$(CODE_NAME)" \
+		--display-name "$(DISPLAY_NAME)" \
+		--patch-folder "$(PATCH_FOLDER)" \
+		--type-id-wave $(TYPE_ID_WAVE) \
+		--type-id-play-tracker $(TYPE_ID_TRACKER) \
+		--default-voices $(DEFAULT_VOICES) \
+		--max-voices $(MAX_VOICES) \
+		--output-channels 2 \
+		--renders-aux 0 \
+		--has-sample-slots 1 \
+		--supports-idle-sleep 1 \
+		--has-voice-tick-idle 0 \
+		--has-randomize-patch 1
+
+size: $(BUILD)/MOTE.elf
+	$(SIZE_ARM) -A $< | grep -E "section|\.text|\.rodata|\.init_array|\.data|\.bss|Total"
+	$(SIZE_ARM) $<
+
+# The SDK's own reference engines, built with the same toolchain. Used as the
+# known-good baseline by `make check`.
+sdk-reference: $(BUILD)/sdk/OXIDE.psyn
+
+$(BUILD)/sdk/OXIDE.psyn: $(SDK_DIR)/engines/oxide.cpp $(SDK_DIR)/engines/chip.cpp $(SDK_DEPS)
+	$(MAKE) -C $(SDK_DIR) BUILD_DIR=$(BUILD)/sdk TOOLCHAIN=$(TOOLCHAIN)
+
+$(BUILD)/sdk/CHIP.psyn: $(BUILD)/sdk/OXIDE.psyn
+
+# ---------------------------------------------------------------------------
+# Host harness (native): the same engine code, no SDK, no emulator
+# ---------------------------------------------------------------------------
+HOST_CXXFLAGS := -std=c++20 -Wall -Wextra
+HOST_SAN      := -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=undefined \
+                 -fno-omit-frame-pointer
+HOST_DEPS     := $(MOTE_HEADERS) $(ROOT)/host/wav.h
+
+$(BUILD)/host/test_engine: $(ROOT)/host/test_engine.cpp $(HOST_DEPS)
+	@mkdir -p $(BUILD)/host
+	$(HOST_CXX) $(HOST_CXXFLAGS) $(HOST_SAN) -o $@ $<
+
+$(BUILD)/host/render: $(ROOT)/host/render.cpp $(HOST_DEPS)
+	@mkdir -p $(BUILD)/host
+	$(HOST_CXX) $(HOST_CXXFLAGS) -O2 -o $@ $<
+
+$(BUILD)/host/ref_render: $(ROOT)/host/ref_render.cpp $(HOST_DEPS)
+	@mkdir -p $(BUILD)/host
+	$(HOST_CXX) $(HOST_CXXFLAGS) -O2 -o $@ $<
+
+# The firmware's own patch decoder: nanopb + the generated descriptors,
+# compiled natively from the pinned tracker-ce checkout.
+NANOPB := $(TRACKER_CE)/util/3rdparty/nanopb
+$(BUILD)/host/patch_decode: $(ROOT)/host/patch_decode.c
+	@mkdir -p $(BUILD)/host
+	$(HOST_CC) -std=c11 $(HOST_SAN) -DPB_ENABLE_MALLOC=1 \
+	  -I$(NANOPB) -I$(TRACKER_CE)/synth -o $@ $< \
+	  $(TRACKER_CE)/synth/source/patch/Patch.pb.c \
+	  $(TRACKER_CE)/synth/source/sequencer/Sequence.pb.c \
+	  $(NANOPB)/pb_decode.c $(NANOPB)/pb_common.c
+
+host: $(BUILD)/host/test_engine $(BUILD)/host/render $(BUILD)/host/ref_render \
+      $(BUILD)/host/patch_decode
+
+# One recipe writes all three files (a stamp instead of grouped targets, so
+# this also works with the GNU Make 3.81 that macOS ships).
+$(BUILD)/samples/.ready: $(ROOT)/tools/make_samples.py
+	$(PYTHON) $(ROOT)/tools/make_samples.py --out $(BUILD)/samples
+	@touch $@
+
+samples: $(BUILD)/samples/.ready
+
+test: $(BUILD)/host/test_engine
+	$(BUILD)/host/test_engine
+
+render: $(BUILD)/host/render $(BUILD)/samples/.ready
+	@mkdir -p $(ROOT)/host/out
+	$(BUILD)/host/render $(BUILD)/samples/Mote_Chord.wav $(ROOT)/host/out
+
+# ---------------------------------------------------------------------------
+# Verification against the firmware's loader
+# ---------------------------------------------------------------------------
+$(VENV)/.ready:
+	$(PYTHON) -m venv $(VENV)
+	$(VENV)/bin/pip install --quiet --disable-pip-version-check unicorn==2.1.4
+	@touch $@
+
+emu-deps: $(VENV)/.ready
+
+BASELINES := $(sort $(wildcard $(TRACKER_CE)/synth/prebuilt/*.psyn)) \
+             $(BUILD)/sdk/CHIP.psyn $(BUILD)/sdk/OXIDE.psyn
+FACTORY_PATCHES := $(TRACKER_CE)/sd-card/System/Synths/Patches
+
+$(BUILD)/host/ref_scene.f32: $(BUILD)/host/ref_render $(BUILD)/samples/.ready
+	$(BUILD)/host/ref_render $(BUILD)/samples/Mote_Chord.wav $@
+
+# 1. static checks  2. run the binary like the device would  3. patches
+$(BUILD)/emu.json: $(BUILD)/MOTE.psyn $(BUILD)/sdk/OXIDE.psyn $(VENV)/.ready \
+                   $(BUILD)/host/ref_scene.f32 $(ROOT)/tools/psyn_check.py \
+                   $(ROOT)/tools/psyn_emu.py
+	$(PYTHON) $(ROOT)/tools/psyn_check.py --psyn $(BUILD)/MOTE.psyn \
+	  --elf $(BUILD)/MOTE.elf --map $(BUILD)/MOTE.map --tracker-ce $(TRACKER_CE) \
+	  --toolchain $(TOOLCHAIN) --reference-elf $(BUILD)/sdk/OXIDE.elf \
+	  --reference-psyn $(BUILD)/sdk/OXIDE.psyn
+	$(VENV_PY) $(ROOT)/tools/psyn_emu.py $(BUILD)/MOTE.psyn \
+	  --sample $(BUILD)/samples/Mote_Chord.wav \
+	  --reference $(BUILD)/host/ref_scene.f32 --map $(BUILD)/MOTE.map \
+	  --cpu-baseline $(BUILD)/sdk/OXIDE.psyn \
+	  $(addprefix --baseline ,$(BASELINES)) --json $(BUILD)/emu.json.tmp
+	@mv $(BUILD)/emu.json.tmp $@
+
+$(BUILD)/patches/.ready: $(BUILD)/emu.json $(BUILD)/samples/.ready $(ROOT)/tools/make_patches.py \
+                         $(ROOT)/tools/patch_codec.py
+	@rm -rf $(BUILD)/patches
+	$(PYTHON) $(ROOT)/tools/make_patches.py --meta $(BUILD)/emu.json \
+	  --samples $(BUILD)/samples --out $(BUILD)/patches
+	@touch $@
+
+patches: $(BUILD)/patches/.ready
+
+$(BUILD)/patches/.checked: $(BUILD)/patches/.ready $(BUILD)/host/patch_decode \
+                           $(ROOT)/tools/check_patches.py
+	$(PYTHON) $(ROOT)/tools/check_patches.py --decoder $(BUILD)/host/patch_decode \
+	  --meta $(BUILD)/emu.json --patches $(BUILD)/patches --samples $(BUILD)/samples \
+	  --factory $(FACTORY_PATCHES) --tmp $(BUILD)/tmp
+	$(VENV_PY) $(ROOT)/tools/psyn_emu.py $(BUILD)/MOTE.psyn --patches-only \
+	  --patch-dir $(BUILD)/patches --sample-dir $(BUILD)/samples
+	@touch $@
+
+emu: $(BUILD)/emu.json
+
+check: $(BUILD)/emu.json $(BUILD)/patches/.checked
+
+# ---------------------------------------------------------------------------
+# Release bundle (laid out as the SD card root)
+# ---------------------------------------------------------------------------
+release: all test render check
+	$(VENV_PY) $(ROOT)/tools/make_release.py --version $(VERSION) \
+	  --psyn $(BUILD)/MOTE.psyn --samples $(BUILD)/samples \
+	  --patches $(BUILD)/patches --install $(ROOT)/INSTALL.md \
+	  --license $(ROOT)/LICENSE --dist $(DIST) --emulator $(ROOT)/tools/psyn_emu.py
+
+verify: release
+	@echo "All builds, tests and checks passed. Bundle: $(DIST)/Mote-$(VERSION).zip"
+
+clean:
+	rm -rf $(BUILD) $(ROOT)/host/out
+
+distclean: clean
+	rm -rf $(DIST) $(VENV)
