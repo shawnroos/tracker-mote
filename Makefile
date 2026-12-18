@@ -5,6 +5,8 @@
 #   make test            host tests under AddressSanitizer + UBSan
 #   make render          render demo WAVs to host/out/ and check them
 #   make check           verify MOTE.psyn against the firmware's loader
+#   make presets         play the 20 presets, check them, write audition WAVs
+#                        and index.html to host/out/presets/
 #   make release         build dist/Mote-<version>/ and dist/Mote-<version>.zip
 #   make mutants         break the code on purpose and watch the tests fail
 #   make verify          everything above
@@ -64,7 +66,7 @@ DEFAULT_VOICES   := 2
 MAX_VOICES       := 4
 
 .PHONY: all size sdk-reference host test render check check-releases emu \
-        emu-deps patches samples release test-release mutants verify clean distclean
+        emu-deps patches presets samples release test-release mutants verify clean distclean
 
 all: $(BUILD)/MOTE.psyn size
 
@@ -207,6 +209,14 @@ emu-deps: $(VENV)/.ready
 BASELINES := $(sort $(wildcard $(TRACKER_CE)/synth/prebuilt/*.psyn)) \
              $(BUILD)/sdk/CHIP.psyn $(BUILD)/sdk/OXIDE.psyn
 FACTORY_PATCHES := $(TRACKER_CE)/sd-card/System/Synths/Patches
+# The samples Tracker CE ships on its SD card. Mote's presets name the ones
+# in OXIDE/ in place; they are played from here and never copied.
+CE_SAMPLES := $(TRACKER_CE)/sd-card/System/Synths/Samples
+
+# 0.2.1 is the 0.2.0 engine plus presets: MOTE.psyn must be the file that
+# shipped in Mote-0.2.0.zip (REPORT.md, "Mote 0.2.0"). `make release` refuses
+# anything else. A release that changes the engine drops this line.
+ENGINE_SHA256 := 949d5fed88bc78c1e8b9ea3d7284c84965ca4a2c7862289120658daa69707f12
 
 $(BUILD)/host/ref_scene.f32: $(BUILD)/host/ref_render $(BUILD)/samples/.ready
 	$(BUILD)/host/ref_render $(BUILD)/samples/Mote_Chord.wav $@
@@ -239,33 +249,52 @@ $(BUILD)/emu.json: $(BUILD)/MOTE.psyn $(BUILD)/sdk/OXIDE.psyn $(VENV)/.ready \
 	@mv $(BUILD)/emu.json.tmp $@
 
 $(BUILD)/patches/.ready: $(BUILD)/emu.json $(BUILD)/samples/.ready $(ROOT)/tools/make_patches.py \
-                         $(ROOT)/tools/patch_codec.py $(LEGACY_PATCHES)
+                         $(ROOT)/tools/patch_codec.py $(ROOT)/tools/presets.py $(LEGACY_PATCHES)
 	@rm -rf $(BUILD)/patches
 	$(PYTHON) $(ROOT)/tools/make_patches.py --meta $(BUILD)/emu.json \
-	  --samples $(BUILD)/samples --legacy $(LEGACY_PATCHES) --out $(BUILD)/patches
+	  --samples $(BUILD)/samples --legacy $(LEGACY_PATCHES) --ce-samples $(CE_SAMPLES) \
+	  --out $(BUILD)/patches
 	@touch $@
 
 patches: $(BUILD)/patches/.ready
 
 $(BUILD)/patches/.checked: $(BUILD)/patches/.ready $(BUILD)/host/patch_decode \
-                           $(ROOT)/tools/check_patches.py
+                           $(ROOT)/tools/check_patches.py $(ROOT)/INSTALL.md
 	$(PYTHON) $(ROOT)/tools/check_patches.py --decoder $(BUILD)/host/patch_decode \
 	  --meta $(BUILD)/emu.json --patches $(BUILD)/patches --samples $(BUILD)/samples \
-	  --factory $(FACTORY_PATCHES) --tmp $(BUILD)/tmp --legacy $(LEGACY_PATCHES)
+	  --factory $(FACTORY_PATCHES) --tmp $(BUILD)/tmp --legacy $(LEGACY_PATCHES) \
+	  --ce-samples $(CE_SAMPLES) --tracker-ce $(TRACKER_CE) --install $(ROOT)/INSTALL.md
 	$(VENV_PY) $(ROOT)/tools/psyn_emu.py $(BUILD)/MOTE.psyn --patches-only \
-	  --patch-dir $(BUILD)/patches --sample-dir $(BUILD)/samples
+	  --patch-dir $(BUILD)/patches --sample-dir $(BUILD)/samples --ce-samples $(CE_SAMPLES)
 	@touch $@
+
+# The 20 presets, each played through the ARM binary with the Tracker CE
+# sample it names: level, what the modulation does, the macros, and that no
+# two patches are near-duplicates. Writes one audition WAV per preset (and
+# one without modulation) and index.html to host/out/presets/. The stamp
+# lives next to them, so deleting the folder renders them again.
+PRESET_OUT := $(ROOT)/host/out/presets
+$(PRESET_OUT)/.checked: $(BUILD)/patches/.checked $(ROOT)/tools/preset_audition.py \
+                        $(ROOT)/tools/presets.py $(ROOT)/tools/psyn_emu.py
+	@rm -rf $(PRESET_OUT)
+	$(VENV_PY) $(ROOT)/tools/preset_audition.py --psyn $(BUILD)/MOTE.psyn \
+	  --patches $(BUILD)/patches --samples $(BUILD)/samples --ce-samples $(CE_SAMPLES) \
+	  --out $(PRESET_OUT) --json $(BUILD)/presets.json
+	@touch $@
+
+presets: $(PRESET_OUT)/.checked
 
 emu: $(BUILD)/emu.json
 
-check: $(BUILD)/emu.json $(BUILD)/patches/.checked
+check: $(BUILD)/emu.json $(BUILD)/patches/.checked $(PRESET_OUT)/.checked
 
 # ---------------------------------------------------------------------------
 # Release bundle (laid out as the SD card root)
 # ---------------------------------------------------------------------------
 RELEASE_INPUTS := --psyn $(BUILD)/MOTE.psyn --samples $(BUILD)/samples \
                   --patches $(BUILD)/patches --install $(ROOT)/INSTALL.md \
-                  --license $(ROOT)/LICENSE --emulator $(ROOT)/tools/psyn_emu.py
+                  --license $(ROOT)/LICENSE --emulator $(ROOT)/tools/psyn_emu.py \
+                  --ce-samples $(CE_SAMPLES) --engine-sha256 $(ENGINE_SHA256)
 
 # make_release.py must not leave an unverified zip behind when it fails.
 test-release: check

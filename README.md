@@ -9,13 +9,16 @@ envelopes per voice can move Position, Size, Texture, Pitch and Density.
 The grain engine is adapted from the granular processor of an open-source
 Eurorack texture synthesizer (see [Attribution](#attribution)).
 
-**Status:** version 0.2.0 builds, passes its host tests, and its ARM binary
+**Status:** version 0.2.1 builds, passes its host tests, and its ARM binary
 runs in a CPU emulator behind a replica of the firmware's loader. **It has not
 been run on a real Tracker.** See [`REPORT.md`](REPORT.md), section "Ready to
 install?", for what was and was not verified.
 
 To put it on a device, read [`INSTALL.md`](INSTALL.md). The installable bundle
-is `dist/Mote-0.2.0.zip`, produced by `make release`.
+is `dist/Mote-0.2.1.zip`, produced by `make release`.
+
+**New in 0.2.1:** 20 [presets](#presets). The engine is unchanged: `MOTE.psyn`
+is the 0.2.0 file byte for byte, and `make release` refuses anything else.
 
 **New in 0.2.0:** modulation (two LFOs, two envelopes), the Patch Editor tiles
 regrouped into nine, and a frozen [parameter contract](#patch-compatibility):
@@ -38,9 +41,10 @@ make verify           # everything below, ending with dist/Mote-<version>.zip
 | `make` | Compiles `src/mote.cpp` with the SDK's own flags and packs `build/MOTE.psyn`. |
 | `make test` | Host engine and modulation tests under AddressSanitizer and UBSan; a byte-for-byte comparison with the 0.1.0 engine taken from git; the offline tests of `dependencies.sh`. |
 | `make render` | Renders twelve scenes to `host/out/*.wav` (six of them show the modulation) and fails on silence, clipping, a parameter without effect, or a routed target that does not move. |
-| `make check` | Static checks against the firmware's loader source, then runs the plugin in the emulator (including 0.1.0 patches loaded by position), then builds and checks the factory patches. |
+| `make check` | Static checks against the firmware's loader source, then runs the plugin in the emulator (including 0.1.0 patches loaded by position), then builds and checks the 28 factory patches, then `make presets`. |
+| `make presets` | Plays the 20 presets through the ARM binary with the Tracker CE samples they name and checks level, modulation, macros and near-duplicates. Writes an audition WAV per preset, a twin without modulation, and `index.html` to `host/out/presets/`. About a minute on 8 cores. |
 | `make release` | All of the above, the tests of the release script and of the commands in `INSTALL.md`, then `dist/Mote-<version>/` and the zip, re-verified from the zip. The zip gets its name only after it has passed. |
-| `make mutants` | Applies 67 deliberate defects, one at a time, to a scratch copy and requires the tests to catch each. Takes about 7 minutes; not part of `make verify`. |
+| `make mutants` | Applies 76 deliberate defects, one at a time, to a scratch copy and requires the tests to catch each. Takes about MUTANT_MINUTES minutes; not part of `make verify`. |
 | `make check-releases` | Confirms the firmware files the checks rely on are identical in the released firmware tags (needs network). |
 
 ### Toolchain
@@ -231,6 +235,28 @@ ids travel as 16-bit integers. MIDI CCs are optional per parameter; the new
 ones use the SDK's LFO-rate and user-envelope numbers (54, 55, 46 to 53) and
 no CC is used twice.
 
+## Presets
+
+`tools/presets.py` defines 20 presets in six families (drones and pads,
+granular clouds, tempo-synced, pitched, glitch, evolving). Each uses at least
+one LFO or modulation envelope and sets its own six macros.
+
+They do not use Mote's demo samples. Each names one of the 13 samples that
+Tracker CE ships for its `OXIDE` engine, in place: a patch stores
+`OXIDE/Tex_GlassShimmer.wav`, relative to `/System/Synths/Samples/`, and the
+firmware opens that path whatever engine loads the patch (one sample store
+and one pool serve all engines; `REPORT.md`, "Presets", walks through the
+source). Nothing of Tracker CE is copied into the bundle. On a card without
+those samples a preset loads with an empty Source slot and Mote plays its
+built-in tone.
+
+The samples come with the pinned tracker-ce checkout
+(`third_party/tracker-ce/sd-card/System/Synths/Samples/OXIDE/`), so the
+emulator plays every preset with its real sample. A preset whose LFO runs
+free is saved with Voice Sleep Off; `tools/check_patches.py` enforces that in
+both directions. `INSTALL.md` lists the presets; the list is checked against
+`tools/presets.py`.
+
 ## Install
 
 Short version: copy `MOTE.psyn` to `/System/Synths/` on the SD card; samples go
@@ -256,6 +282,10 @@ tools/mote_params.py    the parameter contract: golden table and expected tiles
 tools/psyn_check.py     static checks against the loader source
 tools/psyn_emu.py       runs the ARM binary in Unicorn behind a replica of PsynLoader
 tools/patch_codec.py    .patch reader/writer, byte-exact on the 422 factory patches
+tools/presets.py        the 20 presets of 0.2.1: parameters, macros, audition
+tools/preset_audition.py  plays and checks the presets in the emulator; audition WAVs and index
+tools/check_patches.py  the patches against the firmware's decoder; samples in another
+                        engine's folder; the preset rules
 tools/make_*.py         demo samples, built-in tone, factory patches, release bundle
 tools/test_*.py|sh      tests of the release script, the install commands, dependencies.sh
 tools/mutants.py        deliberate defects the tests must catch
@@ -266,7 +296,7 @@ third_party/            fetched by dependencies.sh, not committed
 
 | Source | Commit | Used for |
 | :--- | :--- | :--- |
-| [polyend/tracker-ce](https://github.com/polyend/tracker-ce) | `24e7d401c815c6336936ddaae8dbd4f7a5e30388` | SDK headers, linker script, `psyn_builder.py`, loader and serializer source, factory engines and patches as test baselines |
+| [polyend/tracker-ce](https://github.com/polyend/tracker-ce) | `24e7d401c815c6336936ddaae8dbd4f7a5e30388` | SDK headers, linker script, `psyn_builder.py`, loader and serializer source, factory engines and patches as test baselines, and the 13 `OXIDE` samples the presets play (read in place for the tests, not redistributed) |
 | [pichenettes/eurorack](https://github.com/pichenettes/eurorack) (`beads/`) | `f4cfa7697095a28d292bff758beb51deb49b5a86` | source of the grain DSP in `src/dsp/` |
 | [pichenettes/stmlib](https://github.com/pichenettes/stmlib) | `d18def816c51d1da0c108236928b2bbd25c17481` | `SmoothStep`, random number constants |
 | GNU Arm Embedded Toolchain | 10.3-2021.10, macOS archive SHA-256 `fb613dacb25149f140f73fe9ff6c380bb43328e6bf813473986e9127e2bc283b` | compiler |
@@ -294,6 +324,11 @@ copied into `src/dsp/` with their MIT headers and a note of what changed.
   is idle (see "Header fields").
 - A 0.1.0 patch saved with Voice Sleep Off loads with Voice Sleep On.
 - A new patch has no sample: Mote plays a built-in tone until one is loaded.
+- The 20 presets depend on the Tracker CE samples in `Samples/OXIDE/`. If a
+  later CE release renames or replaces them, the presets fall back to the
+  built-in tone or sound different. `make check-releases` compares the 13
+  files with the released tags.
+- The presets were tuned by measurement, not by ear.
 - Installing any engine whose name sorts before others shifts the firmware's
   alphabetical model list. From the firmware source, a project part that still
   sits on an unsaved Init patch of OXIDE, PERC, PHZ, VAP or WTFM may open on

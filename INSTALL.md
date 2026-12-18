@@ -4,10 +4,12 @@ Mote is a granular sample synth engine for the Tracker's synth tracks. You load
 a sample into its **Source** slot and play it as a texture: clouds, frozen
 drones, time-stretched pads, sparse pitched grains.
 
-**Version 0.2.0** adds two LFOs and two modulation envelopes per voice and
-regroups the Patch Editor tiles. Patches and projects made with 0.1.0 keep
-working. If you already have Mote on your card, go to
-[Updating from 0.1.0](#updating-from-010).
+**Version 0.2.1** adds 20 presets. The engine is the one from 0.2.0, the same
+file byte for byte (two LFOs and two modulation envelopes per voice). The
+presets play the samples that Tracker CE itself ships for its `OXIDE` engine;
+see [Presets](#presets) for the list and for what they need on the card. If
+you already have Mote on your card, go to
+[Updating from 0.1.0 or 0.2.0](#updating-from-010-or-020).
 
 **Status: built and tested on a desktop only.** The plugin's ARM code has been
 run in a CPU emulator behind a replica of the firmware's loader, but nobody has
@@ -21,6 +23,7 @@ loaded this build on a real Tracker yet. Back up your card first and read
 | Device | **Tracker+** or **Tracker Mini**. The original Tracker cannot load `.psyn` engines. |
 | Firmware | **Tracker CE 1.1.0 or newer.** 1.1.0 is the first release with SD-card synth plugins. Mote was built against CE source `24e7d401` (after 1.1.1). |
 | SD card | A card that already boots CE 1.1.x with its synths, i.e. it has a `System` folder (or a hidden `.system` folder) holding `Synths`, `Fonts`, `Themes` and so on. |
+| CE SD-card content | For the 20 presets: the 13 samples in `System/Synths/Samples/OXIDE/` that come with the Tracker CE SD-card content. A card set up for CE has them. Mote does not ship or change them. Without them the presets load but play Mote's built-in tone; see [Presets](#presets). |
 | Space | About 1 MB. |
 
 ## What is in the zip
@@ -33,14 +36,18 @@ System/Synths/MOTE.psyn                  the engine (about 90 KB)
 System/Synths/Samples/MOTE/Mote_Chord.wav    3 demo samples, mono 16-bit 44.1 kHz,
 System/Synths/Samples/MOTE/Mote_Vox.wav      synthesized for this release
 System/Synths/Samples/MOTE/Mote_Bells.wav
-System/Synths/Patches/MOTE/Frozen Drone.patch    8 patches, each loads one of
-System/Synths/Patches/MOTE/Reverse Haze.patch    the demo samples. These five
+System/Synths/Patches/MOTE/Frozen Drone.patch    8 patches that each load one
+System/Synths/Patches/MOTE/Reverse Haze.patch    of the demo samples. These five
 System/Synths/Patches/MOTE/Scatter Cloud.patch   are the 0.1.0 files, unchanged.
 System/Synths/Patches/MOTE/Sparse Stars.patch
 System/Synths/Patches/MOTE/Vox Stretch.patch
-System/Synths/Patches/MOTE/Pluck Bloom.patch     new in 0.2.0: these three use
-System/Synths/Patches/MOTE/Tempo Stutter.patch   the LFOs and the modulation
+System/Synths/Patches/MOTE/Pluck Bloom.patch     from 0.2.0, unchanged: these three
+System/Synths/Patches/MOTE/Tempo Stutter.patch   use the LFOs and the modulation
 System/Synths/Patches/MOTE/Tide Drift.patch      envelopes
+System/Synths/Patches/MOTE/<20 more>.patch       new in 0.2.1: the presets listed
+                                                 under "Presets". They load samples
+                                                 from Samples/OXIDE/, which are not
+                                                 in this zip
 ```
 
 The zip is laid out like the card: its `System` folder goes on top of the
@@ -70,14 +77,14 @@ delete it again.
    **macOS or Linux, Terminal** (replace `/Volumes/TRACKER` with your card):
 
    ```sh
-   unzip -n Mote-0.2.0.zip 'System/*' -d /Volumes/TRACKER
+   unzip -n Mote-0.2.1.zip 'System/*' -d /Volumes/TRACKER
    ```
 
    `unzip` merges into the existing `System` folder; `-n` never overwrites a
    file that is already there. For a card that uses `.system`:
 
    ```sh
-   unzip -n Mote-0.2.0.zip 'System/*' -d /tmp/mote
+   unzip -n Mote-0.2.1.zip 'System/*' -d /tmp/mote
    cp -Rn /tmp/mote/System/Synths/. /Volumes/TRACKER/.system/Synths/
    ```
 
@@ -95,44 +102,56 @@ delete it again.
    ```
    System/Synths/MOTE.psyn
    System/Synths/Samples/MOTE/Mote_Bells.wav  Mote_Chord.wav  Mote_Vox.wav
-   System/Synths/Patches/MOTE/   (8 .patch files)
+   System/Synths/Patches/MOTE/   (28 .patch files)
+   System/Synths/Samples/OXIDE/  (already there: 13 .wav files of Tracker CE)
    ```
 
    `MOTE.psyn` must sit directly in `Synths`, next to `ACD.psyn`, `OXIDE.psyn`
    and the others, not in a subfolder.
-5. Eject the card properly, put it in the Tracker, switch on.
+5. If you copied with Finder or another file manager on a Mac, remove the
+   hidden `._` files macOS adds on the card, or the Tracker lists every patch
+   twice: `dot_clean -m /Volumes/TRACKER/System/Synths/Patches/MOTE`. The
+   `unzip` commands above do not create them.
+6. Eject the card properly, put it in the Tracker, switch on.
 
-## Updating from 0.1.0
+## Updating from 0.1.0 or 0.2.0
 
-Only `MOTE.psyn` has to be replaced. Everything in `Samples/MOTE` and
-`Patches/MOTE` may hold your own work, including patches you saved over a
-factory name, so the commands below replace the engine and nothing else, and
-only *add* the samples and patches that are not on the card yet.
+Coming from 0.2.0, only the 20 new patches are added: the engine in this zip
+is the 0.2.0 engine, and the commands below leave everything else as it is.
+Coming from 0.1.0, `MOTE.psyn` has to be replaced as well. The commands are
+the same for both. Everything in `Samples/MOTE` and `Patches/MOTE` may hold
+your own work, including patches you saved over a factory name, so the
+commands replace the engine and nothing else, and only *add* the samples and
+patches that are not on the card yet.
 
 **macOS or Linux, Terminal** (replace `/Volumes/TRACKER` with your card):
 
 ```sh
-unzip -o Mote-0.2.0.zip 'System/Synths/MOTE.psyn' -d /Volumes/TRACKER
-unzip -n Mote-0.2.0.zip 'System/Synths/Samples/*' 'System/Synths/Patches/*' -d /Volumes/TRACKER
+unzip -o Mote-0.2.1.zip 'System/Synths/MOTE.psyn' -d /Volumes/TRACKER
+unzip -n Mote-0.2.1.zip 'System/Synths/Samples/*' 'System/Synths/Patches/*' -d /Volumes/TRACKER
 ```
 
 The first line overwrites (`-o`) exactly one file, the engine. The second adds
-the three new patches and skips (`-n`) every file that already exists. Do not
-run `unzip -o` on the whole zip: it would overwrite any patch you saved under
-the name of a factory patch.
+the patches that are not on the card yet and skips (`-n`) every file that
+already exists. Do not run `unzip -o` on the whole zip: it would overwrite any
+patch you saved under the name of a factory patch. If you have a patch of your
+own with the name of a new preset (the names are under "Presets"), it is kept
+and that preset is not installed; rename yours first if you want both.
 
 For a card that uses `.system`:
 
 ```sh
-unzip -o Mote-0.2.0.zip 'System/*' -d /tmp/mote
+unzip -o Mote-0.2.1.zip 'System/*' -d /tmp/mote
 cp /tmp/mote/System/Synths/MOTE.psyn /Volumes/TRACKER/.system/Synths/MOTE.psyn
 cp -Rn /tmp/mote/System/Synths/Samples /tmp/mote/System/Synths/Patches /Volumes/TRACKER/.system/Synths/
 ```
 
-**By hand, any system:** copy `MOTE.psyn` over the old one, then copy
-`Pluck Bloom.patch`, `Tempo Stutter.patch` and `Tide Drift.patch` into
-`System/Synths/Patches/MOTE/`. The other five patches and the three samples
-are byte-for-byte the files 0.1.0 installed; there is nothing to update.
+**By hand, any system:** copy `MOTE.psyn` over the old one (from 0.2.0 this
+changes nothing, it is the same file), then copy the patches you do not have
+yet into `System/Synths/Patches/MOTE/`: from 0.2.0 the 20 presets, from 0.1.0
+also `Pluck Bloom.patch`, `Tempo Stutter.patch` and `Tide Drift.patch`. The
+five 0.1.0 patches, the three 0.2.0 patches and the three samples are
+byte-for-byte the files those versions installed; there is nothing to update.
 
 What happens to things made with 0.1.0:
 
@@ -145,7 +164,8 @@ What happens to things made with 0.1.0:
 - **Going back to 0.1.0** after saving patches with 0.2.0: the 22 original
   knobs still load correctly in 0.1.0 and the modulation settings are ignored.
   Voice Sleep takes whatever LFO 1 Rate was: Off if that rate was below
-  0.5 Hz, otherwise On. Check it after loading.
+  0.5 Hz, otherwise On. Check it after loading. The 20 presets are built on
+  the modulation and are not worth loading in 0.1.0.
 
 ## First sound
 
@@ -162,6 +182,91 @@ have not been seen with Mote on them.
 4. Set **Polyphony** as you like: 1 to 4 voices.
 5. Press **Load** and pick a patch from `Patches/MOTE`, for example
    `Frozen Drone`. The patch loads its sample; play a chord.
+
+## Presets
+
+Version 0.2.1 adds 20 presets in six families. Load them like any patch:
+**Load**, then `Patches/MOTE`. Each sets its own six macros (M1 to M6 in the
+Patch Editor), and each uses at least one LFO or modulation envelope.
+
+**What they need.** The presets do not use Mote's demo samples. They play the
+13 samples Tracker CE ships for its `OXIDE` engine, straight from
+`System/Synths/Samples/OXIDE/` (for example `Tex_GlassShimmer.wav`). These
+files are part of the Tracker CE SD-card content and are not in this zip;
+Mote neither copies nor changes them. A sample is loaded once however many
+patches and engines use it.
+
+**If the samples are missing** (a card without the CE synth content, or with
+that folder emptied): the preset still loads, with all its settings, but its
+Source slot stays empty, so Mote plays its built-in tone through the preset's
+grains. Nothing is damaged. In the patch browser the description of such a
+patch should show the sample's name followed by `(Missing)`. Fix: copy `System/Synths/Samples/OXIDE/` from the
+Tracker CE SD-card content to the card and load the preset again.
+
+**Playing them.** MIDI note 60 (shown as C5 on the Tracker) plays the note
+named C on every preset. A new synth instrument starts with Polyphony 2; set
+it to 3 or 4 for chords. The tempo-synced presets follow the project tempo.
+
+**Drones and pads**
+
+| Preset | Sample | What it is |
+| :--- | :--- | :--- |
+| `Sub Cathedral` | Drone_SubFifth | Dark, slow drone of long grains that crosses between the octave below and the octave above every few seconds, like organ stops being drawn; the grain shape breathes and it thickens while held. |
+| `Brass Horizon` | Drone_TapeBrass | Warm filtered brass pad that swells: an envelope lengthens and thickens the grains during the first seconds while a slow triangle walks through the sample. |
+| `Analog Tide` | Pad_AnalogStrings | String pad that comes and goes like a tide: grain length swells and shrinks on a slow sine while the read position wanders at random. |
+| `Choir Vault` | Pad_HollowChoir | Hollow choir with forward and reversed grains: an envelope carries the read position deeper into the sample, a random LFO thins and fills it. |
+
+**Granular clouds and textures**
+
+| Preset | Sample | What it is |
+| :--- | :--- | :--- |
+| `Glass Rain` | Tex_GlassShimmer | Short glass grains scattered over the whole sample, flipping between two octaves, with gusts of density at random. |
+| `Dust Swarm` | Tex_TapeDustBed | A swarm of very short noisy grains whose density surges and collapses at random while the grain length slowly opens and closes. |
+| `Metal Filings` | Tex_BowedMetal | Bowed-metal fragments, forward and reversed: each note starts as a dense, high burst that settles, then keeps jumping to new places in the sample. |
+
+**Rhythmic, tempo-synced**
+
+| Preset | Sample | What it is |
+| :--- | :--- | :--- |
+| `Pulse Reed` | Pad_HarmoniumReed | Harmonium that pumps in eighth notes: a falling saw bursts the grain density on every eighth, and a one-bar triangle moves through the reed. |
+| `Gated Supersaw` | Basic_SuperSaw | Supersaw chopped into sixteenths by a square LFO on Density, while a two-bar saw sweeps the grains from hard-edged to smooth. |
+| `Octave Stepper` | Drone_TapeBrass | Brass that alternates between the played note and the octave above on every eighth, picking a new place in the sample each quarter. |
+
+**Pitched, playable**
+
+| Preset | Sample | What it is |
+| :--- | :--- | :--- |
+| `Sine Bell` | Basic_Sine | Bell from a sine wave: long decaying grains an octave above and below the played note, with a dense strike at the start of each note. |
+| `Triangle Keys` | Basic_Triangle | Mellow keys from a triangle wave: a grainy, bright onset that smooths out within a quarter of a second, and a light vibrato. |
+| `Saw Pluck` | Basic_Saw | Short filtered saw pluck: hard-edged, dense grains at the pick that turn soft and sparse as the note dies away. |
+| `Pluck To Drone` | Morph_PluckToDrone | The sample's own pluck, then its drone: while a note is held, a slow envelope carries the read position from the pluck into the drone within a few seconds. |
+
+**Glitch and stutter**
+
+| Preset | Sample | What it is |
+| :--- | :--- | :--- |
+| `Broken Tape` | Pad_AnalogStrings | A string tape that will not stay put: hard-cut grains, forward and backward, jump to a random place seven times a second under a wow of almost two semitones. |
+| `Bit Stutter` | Morph_PluckToDrone | Buzzing stutter locked to the tempo: 30 ms slices repeat 32 times a second, the slice moves every eighth, and its length changes every sixteenth. |
+| `Skip Disc` | Pad_HollowChoir | A skipping disc: an eighth-note saw replays the same short stretch of the choir over and over, and every half note the laser lands somewhere else. |
+
+**Evolving soundscapes**
+
+| Preset | Sample | What it is |
+| :--- | :--- | :--- |
+| `Slow Bloom` | Pad_AnalogStrings | Starts as a few separate dots of string and blooms into a full pad within a few seconds; a second envelope moves through the sample and a four-bar LFO keeps the grain length turning. |
+| `Metal Weather` | Tex_BowedMetal | Bowed metal that changes like weather: a random LFO moves it between a few drops and a storm of grains, a very slow triangle crosses the sample, and the grains lengthen while a note is held. |
+| `Rising Glass` | Tex_GlassShimmer | A cloud of glass that climbs: each new grain is pitched a little higher than the last until, after about six seconds, the cloud sits an octave up; it grows denser and smoother on the way. |
+
+Six presets are saved with **Voice Sleep Off**: `Sub Cathedral`, `Analog
+Tide`, `Choir Vault`, `Dust Swarm`, `Slow Bloom` and `Metal Weather`. Their
+LFOs run free (they do not restart with each note), and with Voice Sleep On
+the Tracker would freeze such an LFO during every rest; see "Free-running
+LFOs and Voice Sleep" below. This costs very little CPU. In the other
+fourteen, every LFO restarts with the note, so Voice Sleep stays On.
+
+Nobody has heard these on a Tracker yet. They were tuned on the desktop
+against measurements of the engine's output, with the same samples; expect to
+adjust levels and macros to taste.
 
 ## Loading your own sample
 
@@ -249,7 +354,9 @@ Voice, and the old Mod tile's other knobs to Osc and Grain.
 | Volume | 0 to 200 % | Output level of the voice. |
 | Voice Sleep | On, Off | Added by the firmware. On (default) lets silent voices use no CPU. See "Free-running LFOs and Voice Sleep" below. |
 
-**Macros:** Position, Scatter, Cloud, Filter, Shimmer, Bloom.
+**Macros:** Position, Scatter, Cloud, Filter, Shimmer, Bloom on a new patch
+and on the eight older patches. Each of the 20 presets has six of its own,
+named for that sound.
 
 In the Patch Editor, hold **Shift** to turn **Init** into **Randomize**. Mote's
 randomizer leaves Pitch, Fine, Trigger, Volume and all the modulation settings
@@ -299,10 +406,11 @@ rests, set **Voice Sleep** to Off on the Voice tile: Mote then keeps its LFOs
 moving while silent, at very little CPU cost. An LFO with Retrig = On note is
 not affected either way.
 
-Three patches show the modulation: `Tide Drift` (two slow free-running LFOs
-on Position and Texture), `Pluck Bloom` (one envelope on Pitch, Density and
-Size at once, a second on Position) and `Tempo Stutter` (two tempo-synced
-LFOs; change the project tempo and it follows).
+Three patches from 0.2.0 show the modulation: `Tide Drift` (two slow
+free-running LFOs on Position and Texture), `Pluck Bloom` (one envelope on
+Pitch, Density and Size at once, a second on Position) and `Tempo Stutter`
+(two tempo-synced LFOs; change the project tempo and it follows). All 20
+presets of 0.2.1 use it too; see "Presets".
 
 ## CPU
 
@@ -322,8 +430,10 @@ System/Synths/Samples/MOTE/
 System/Synths/Patches/MOTE/
 ```
 
-Projects that used Mote keep their notes; the synth instrument falls back to
-another engine. Nothing else on the card is touched by this package.
+Leave `System/Synths/Samples/OXIDE/` alone: those samples belong to Tracker CE
+and its `OXIDE` engine. Projects that used Mote keep their notes; the synth
+instrument falls back to another engine. Nothing else on the card is touched
+by this package.
 
 ## If something goes wrong
 
@@ -344,6 +454,19 @@ another engine. Nothing else on the card is touched by this package.
 A new (Init) patch has no sample: that is intended, and Mote plays its built-in
 tone. Select Source and press **Load WAV**. If a factory patch shows its sample
 as missing, the files in `System/Synths/Samples/MOTE/` were not copied.
+
+**A preset plays a plain tone instead of its sound**
+
+Its sample was not found, so Mote plays its built-in tone. The presets need
+the 13 Tracker CE samples in `System/Synths/Samples/OXIDE/` (on a `.system`
+card: `.system/Synths/Samples/OXIDE/`); see "Presets". File and folder names
+must be as CE ships them.
+
+**Every patch is listed twice, once with a name starting with `._`**
+
+macOS left its hidden companion files on the card. Run
+`dot_clean -m /Volumes/TRACKER/System/Synths/Patches/MOTE` on the Mac, or
+delete the `._` files.
 
 **Silence**
 
@@ -369,7 +492,7 @@ as missing, the files in `System/Synths/Samples/MOTE/` were not copied.
 "Free-running LFOs and Voice Sleep" above.
 
 **A patch from 0.1.0 has Voice Sleep On although I saved it Off**: expected,
-see "Updating from 0.1.0".
+see "Updating from 0.1.0 or 0.2.0".
 
 **Crackling or the Tracker becomes sluggish** when Mote plays: lower Polyphony,
 Density or Size, and please report it; CPU cost has only been estimated.
