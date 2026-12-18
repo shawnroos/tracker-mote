@@ -7,6 +7,7 @@
 #   make check           verify MOTE.psyn against the firmware's loader
 #   make release         build dist/Mote-<version>/ and dist/Mote-<version>.zip
 #   make verify          everything above
+#   make check-releases  compare the pinned firmware source with release tags
 
 ROOT        := $(abspath $(dir $(lastword $(MAKEFILE_LIST))))
 VERSION     := $(strip $(shell cat $(ROOT)/VERSION))
@@ -61,8 +62,8 @@ TYPE_ID_TRACKER  := 77
 DEFAULT_VOICES   := 2
 MAX_VOICES       := 4
 
-.PHONY: all size sdk-reference host test render check emu patches samples \
-        release verify clean distclean
+.PHONY: all size sdk-reference host test render check check-releases emu \
+        emu-deps patches samples release verify clean distclean
 
 all: $(BUILD)/MOTE.psyn size
 
@@ -218,6 +219,11 @@ release: all test render check
 	  --psyn $(BUILD)/MOTE.psyn --samples $(BUILD)/samples \
 	  --patches $(BUILD)/patches --install $(ROOT)/INSTALL.md \
 	  --license $(ROOT)/LICENSE --dist $(DIST) --emulator $(ROOT)/tools/psyn_emu.py
+
+# Needs network: compares the firmware files the checks rely on with the
+# released firmware tags.
+check-releases:
+	$(ROOT)/tools/compare_releases.sh
 
 verify: release
 	@echo "All builds, tests and checks passed. Bundle: $(DIST)/Mote-$(VERSION).zip"
