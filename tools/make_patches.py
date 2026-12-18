@@ -10,7 +10,7 @@ an unknown parameter, or sets a value outside the range the engine declares,
 is an error. The files are written with tools/patch_codec.py, whose encoder
 is checked byte-for-byte against the firmware's own factory patches.
 
-Two kinds of file end up in the output directory:
+Three kinds of file end up in the output directory:
 
   * The five patches of Mote 0.1.0 are NOT regenerated. They are copied
     unchanged from patches/0.1.0/ (taken from the 0.1.0 release zip), so a
@@ -18,16 +18,23 @@ Two kinds of file end up in the output directory:
     values + Voice Sleep; README "Patch compatibility" explains why they load
     correctly in 0.2. LEGACY_PATCHES below records what they contain, and the
     copy is refused if a file no longer matches that record.
-  * The patches that use the 0.2 modulation are written here, in the 0.2
-    layout (52 parameter values + Voice Sleep).
+  * The three patches added in 0.2.0 are written here, in the 0.2 layout
+    (52 parameter values + Voice Sleep), and must come out as the bytes
+    0.2.0 shipped (V020_SHA256).
+  * The 20 presets added in 0.2.1 (tools/presets.py), in the same layout.
+    They differ from the others in three ways: their sample is one of the
+    Tracker CE samples in Samples/OXIDE/, named in place; each sets its own
+    six macros; and those with a free-running LFO store Voice Sleep Off.
 
 Layout of each generated file, same as a patch saved on the device:
   instrumentTypeId   the engine's Tracker type id (from the .psyn header)
   params             one entry per engine parameter, then the host's
                      "Voice Sleep" switch (On)
-  samples            slot 0 = "<CODE_NAME>/<sample>.wav", relative to
-                     /System/Synths/Samples/, slots 1-3 empty
-  macros             the engine's 6 default macros, then Velocity, Pressure
+  samples            slot 0 = "<folder>/<sample>.wav", relative to
+                     /System/Synths/Samples/, slots 1-3 empty. The folder is
+                     the engine's own (MOTE) or, for the presets, OXIDE.
+  macros             6 user macros (the engine's defaults, or the preset's
+                     own), then Velocity, Pressure
   sequencer          the serializer's defaults (off)
 """
 
@@ -39,6 +46,7 @@ import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import patch_codec as codec  # noqa: E402
+import presets as preset_data  # noqa: E402
 
 # The 0.1.0 patches: name -> (sample file, {parameter display name: value}).
 # A record of the shipped files, used to check the copies; not written out.
@@ -123,7 +131,28 @@ PATCHES = {
 }
 
 
-def build_patch(meta, sample, values):
+# SHA-256 of the three files as shipped in Mote-0.2.0.zip (its
+# CHECKSUMS.sha256). What this script writes for them must match.
+V020_SHA256 = {
+    "Pluck Bloom": "7f7cbf3e77231f4852dad76eb24349f9a828b0249e9957e535f77ea51f967653",
+    "Tempo Stutter": "d4534731f783004acbc1ada1ef2313f800e4344520012d523fe9b48f266e669a",
+    "Tide Drift": "0b68d98b7d04624b77349e48360878a6f5316675375d4b40f9f37e437cf87ecb",
+}
+
+
+def macro_amount(param, change, bipolar):
+    """The firmware's modifier amount for "this parameter moves by `change`
+    when the macro is fully up". PatchImpl::updateMacroParamValue adds
+    macro value * amount * (max - min) / macro range, where the macro value
+    reaches 100 and the macro range is 100, or 200 for a bipolar macro."""
+    return change / (param["max"] - param["min"]) * (2.0 if bipolar else 1.0)
+
+
+def build_patch(meta, sample, values, macros=None, voice_sleep=True):
+    """`sample` is the path stored in the patch, relative to
+    /System/Synths/Samples/. `macros` is a preset's six (name, bipolar,
+    {parameter name: change at full macro}); None keeps the engine's
+    defaults."""
     params = meta["params"]
     by_name = {p["name"]: p for p in params}
     unknown = sorted(set(values) - set(by_name))
@@ -143,19 +172,45 @@ def build_patch(meta, sample, values):
     # The host-injected Voice Sleep switch, saved by the device as the last
     # parameter (1 = On). The loader accepts files with or without it.
     sleep = codec.new_message("Param")
-    sleep["value"] = 1.0
+    sleep["value"] = 1.0 if voice_sleep else 0.0
     patch["params"].append(sleep)
 
-    patch["samples"][0]["filePath"] = "%s/%s" % (meta["header"]["code_name"], sample)
+    patch["samples"][0]["filePath"] = sample
 
-    for macro in meta["macros"]:
-        target = patch["macros"][macro["index"]]
-        target["name"] = macro["name"]
-        target["bipolar"] = bool(macro["bipolar"])
-        target["modifiersCount"] = len(macro["modifiers"])
-        for k, (param_id, amount) in enumerate(macro["modifiers"]):
-            target["modifiers"][k]["paramId"] = int(param_id)
-            target["modifiers"][k]["amount"] = float(amount)
+    if macros is None:
+        for macro in meta["macros"]:
+            target = patch["macros"][macro["index"]]
+            target["name"] = macro["name"]
+            target["bipolar"] = bool(macro["bipolar"])
+            target["modifiersCount"] = len(macro["modifiers"])
+            for k, (param_id, amount) in enumerate(macro["modifiers"]):
+                target["modifiers"][k]["paramId"] = int(param_id)
+                target["modifiers"][k]["amount"] = float(amount)
+    else:
+        if len(macros) != preset_data.USER_MACROS:
+            raise SystemExit("a preset sets %d macros, not %d"
+                             % (len(macros), preset_data.USER_MACROS))
+        for index, (label, bipolar, changes) in enumerate(macros):
+            if not (1 <= len(label) <= preset_data.MAX_MACRO_NAME):
+                raise SystemExit("macro name %r: 1 to %d characters"
+                                 % (label, preset_data.MAX_MACRO_NAME))
+            if not (1 <= len(changes) <= preset_data.MAX_MACRO_MODIFIERS):
+                raise SystemExit("macro %r has %d modifiers" % (label, len(changes)))
+            target = patch["macros"][index]
+            target["name"] = label
+            target["bipolar"] = bool(bipolar)
+            target["modifiersCount"] = len(changes)
+            for k, (param_name, change) in enumerate(changes.items()):
+                if param_name not in by_name:
+                    raise SystemExit("macro %r: unknown parameter %s" % (label, param_name))
+                p = by_name[param_name]
+                amount = macro_amount(p, change, bipolar)
+                # Metadata::Macro::ParamModifier::kMaxAmount is 2.
+                if p["is_enum"] or amount == 0.0 or abs(amount) > 2.0:
+                    raise SystemExit("macro %r: %s by %r is not a usable modifier"
+                                     % (label, param_name, change))
+                target["modifiers"][k]["paramId"] = int(p["id"])
+                target["modifiers"][k]["amount"] = float(amount)
     patch["macros"][6]["name"] = "Velocity"
     patch["macros"][7]["name"] = "Pressure"
     patch["sequencer"] = codec.default_sequencer()
@@ -206,27 +261,52 @@ def main():
     parser.add_argument("--meta", required=True, help="JSON written by psyn_emu.py --json")
     parser.add_argument("--samples", required=True, help="directory holding the demo samples")
     parser.add_argument("--legacy", required=True, help="patches/0.1.0: the 0.1.0 patches")
+    parser.add_argument("--ce-samples", required=True,
+                        help="sd-card/System/Synths/Samples of the pinned tracker-ce")
     parser.add_argument("--out", required=True, help="output directory")
     args = parser.parse_args()
 
     meta = json.load(open(args.meta))
     os.makedirs(args.out, exist_ok=True)
-    if set(PATCHES) & set(LEGACY_PATCHES):
-        raise SystemExit("a new patch reuses the name of a 0.1.0 patch")
-    copy_legacy(meta, args.legacy, args.samples, args.out)
+    code_name = meta["header"]["code_name"]
+    jobs = []     # (name, sample path in the patch, local file, values, macros, sleep)
     for name, (sample, values) in PATCHES.items():
-        if not os.path.exists(os.path.join(args.samples, sample)):
-            raise SystemExit("%s references a missing sample %s" % (name, sample))
-        patch = build_patch(meta, sample, values)
+        jobs.append((name, "%s/%s" % (code_name, sample), os.path.join(args.samples, sample),
+                     values, None, True))
+    for preset in preset_data.PRESETS:
+        folder, _, leaf = preset["sample"].partition("/")
+        if folder != preset_data.CE_SAMPLE_FOLDER or leaf[:-4] not in preset_data.CE_SAMPLES:
+            raise SystemExit("%s: %s is not one of the Tracker CE samples"
+                             % (preset["name"], preset["sample"]))
+        jobs.append((preset["name"], preset["sample"],
+                     os.path.join(args.ce_samples, preset["sample"]),
+                     preset["params"], preset["macros"], preset["sleep"]))
+    names = [job[0] for job in jobs] + list(LEGACY_PATCHES)
+    if len(set(n.lower() for n in names)) != len(names):
+        raise SystemExit("two patches share a name (the card's file system ignores case)")
+    copy_legacy(meta, args.legacy, args.samples, args.out)
+    for name, sample, local, values, macros, voice_sleep in jobs:
+        if not os.path.exists(local):
+            raise SystemExit("%s references a missing sample %s (looked for %s)"
+                             % (name, sample, local))
+        if not (1 <= len(name) <= preset_data.MAX_PATCH_NAME) or name != name.strip() or \
+                any(not (c.isalnum() or c == " ") for c in name) or not name.isascii():
+            raise SystemExit("patch name %r: 1 to %d letters, digits and spaces"
+                             % (name, preset_data.MAX_PATCH_NAME))
+        patch = build_patch(meta, sample, values, macros, voice_sleep)
         data = codec.encode_patch(patch)
+        if name in V020_SHA256 and hashlib.sha256(data).hexdigest() != V020_SHA256[name]:
+            raise SystemExit("%s.patch is no longer the file shipped in Mote 0.2.0 "
+                             "(SHA-256 differs)" % name)
         again, tail = codec.decode_patch(data)
         if codec.encode_patch(again, tail) != data:
             raise SystemExit("%s does not survive a decode/encode round trip" % name)
         path = os.path.join(args.out, name + ".patch")
         with open(path, "wb") as f:
             f.write(data)
-        print("[make_patches] %s: %d bytes, %d params, sample %s"
-              % (path, len(data), len(patch["params"]), patch["samples"][0]["filePath"]))
+        print("[make_patches] %s: %d bytes, %d params, sample %s%s"
+              % (path, len(data), len(patch["params"]), patch["samples"][0]["filePath"],
+                 "" if voice_sleep else ", Voice Sleep Off"))
 
 
 if __name__ == "__main__":
