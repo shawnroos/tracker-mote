@@ -74,7 +74,7 @@ def main():
     sys.path.insert(0, here)
     import patch_codec
     import mote_params
-    args.patch_count = mote_params.FACTORY_PATCH_COUNT
+    args.patch_count = 44 if os.path.basename(args.psyn) == "MOTE3.psyn" else mote_params.FACTORY_PATCH_COUNT
 
     name = "Mote-%s" % args.version
     final_bundle = os.path.join(args.dist, name)

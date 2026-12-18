@@ -1,7 +1,7 @@
 # Mote - granular sample synth engine for Polyend Tracker CE (.psyn)
 #
 #   ./dependencies.sh    fetch the pinned SDK, DSP sources and toolchain (once)
-#   make                 build build/MOTE.psyn
+#   make                 build MOTE3.psyn and the classic MOTE.psyn reference
 #   make test            host tests under AddressSanitizer + UBSan
 #   make render          render demo WAVs to host/out/ and check them
 #   make check           verify MOTE.psyn against the firmware's loader
@@ -314,11 +314,35 @@ RELEASE_INPUTS := --psyn $(BUILD)/MOTE.psyn --samples $(BUILD)/samples \
 # make_release.py must not leave an unverified zip behind when it fails.
 test-release: check
 	$(VENV_PY) $(ROOT)/tools/test_release.py --python $(VENV_PY) $(RELEASE_INPUTS) \
-	  --expect-version $(VERSION)
+	  --expect-version 0.2.2
 
-release: all test render check test-release
+# Mote 3 uses a new Tracker ID and patch folder. The classic bank and
+# compatibility checks remain inputs, never an upgrade over the old engine.
+SPACE_SHA256 := e52034b349b4e0277c41a678e086179fc3c903f1263ec577658948536985622b
+SPACE_OUT := $(ROOT)/host/out/space
+.PHONY: space-bank check-space space-presets
+space-bank: mote3 $(BUILD)/patches/.ready $(BUILD)/host/patch_decode
+	$(VENV_PY) $(ROOT)/tools/space_presets.py $(BUILD)
+	$(BUILD)/host/patch_decode $(BUILD)/space-patches/*.patch >$(BUILD)/space-decode.log
+
+check-space: test-space mote3 $(BUILD)/sdk/OXIDE.psyn $(VENV)/.ready samples
+	$(PYTHON) $(ROOT)/tools/psyn_check.py --psyn $(BUILD)/MOTE3.psyn \
+	  --elf $(BUILD)/MOTE3.elf --map $(BUILD)/MOTE3.map --tracker-ce $(TRACKER_CE) \
+	  --toolchain $(TOOLCHAIN) --reference-elf $(BUILD)/sdk/OXIDE.elf \
+	  --reference-psyn $(BUILD)/sdk/OXIDE.psyn --factory-patches $(FACTORY_PATCHES) \
+	  --expect-param-count 56
+	$(VENV_PY) $(ROOT)/tools/check_space.py $(BUILD)
+
+space-presets: space-bank
+	$(VENV_PY) $(ROOT)/tools/preset_audition.py --psyn $(BUILD)/MOTE3.psyn \
+	  --patches $(BUILD)/space-patches --samples $(BUILD)/samples --ce-samples $(CE_SAMPLES) \
+	  --out $(SPACE_OUT) --json $(BUILD)/space-presets.json
+
+release: all test render check test-release check-space space-presets
 	$(VENV_PY) $(ROOT)/tools/make_release.py --version $(VERSION) \
-	  $(RELEASE_INPUTS) --dist $(DIST)
+	  --psyn $(BUILD)/MOTE3.psyn --samples $(BUILD)/samples --patches $(BUILD)/space-patches \
+	  --install $(ROOT)/INSTALL-0.3.md --license $(ROOT)/LICENSE --emulator $(ROOT)/tools/psyn_emu.py \
+	  --ce-samples $(CE_SAMPLES) --engine-sha256 $(SPACE_SHA256) --dist $(DIST)
 
 # Needs network: compares the firmware files the checks rely on with the
 # released firmware tags.

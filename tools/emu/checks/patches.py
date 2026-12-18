@@ -146,11 +146,13 @@ def run_patches(path, report, patch_dir, sample_dir, ce_samples=None):
     import patch_codec
     print("\n[13] Factory patches played through the plugin")
     names = sorted(n for n in os.listdir(patch_dir) if n.endswith(".patch"))
-    report.check(len(names) == mote_params.FACTORY_PATCH_COUNT,
+    expected = 44 if os.path.basename(path) == "MOTE3.psyn" else mote_params.FACTORY_PATCH_COUNT
+    report.check(len(names) == expected,
                  "%d factory patches found" % len(names),
-                 "expected %d" % mote_params.FACTORY_PATCH_COUNT)
+                 "expected %d" % expected)
     renders = {}
     modulated = 0
+    from make_patches import LEGACY_PATCHES as classic_starters
     for name in names:
         patch, _tail = patch_codec.decode_patch(open(os.path.join(patch_dir, name), "rb").read())
         m = Machine(path)
@@ -170,16 +172,21 @@ def run_patches(path, report, patch_dir, sample_dir, ce_samples=None):
             reset = reset + ([] if stored[-1] == 1.0 else ["Voice Sleep was not On"])
         for pid in range(len(meta["params"]) if accepted else 0):
             m.set_param(voices, pid, values[pid])
-        routed = accepted and (
-            any(values[names_by["LFO %d Dest" % i]] > 0 and values[names_by["LFO %d Depth" % i]] != 0
-                for i in (1, 2)) or
-            any(values[names_by["Env %d %s" % (i, t)]] != 0 for i in (1, 2) for t in mote_targets))
+        space = h.code_name == "MOTE3"
+        if space:
+            routed = accepted and any(values[i] not in (0, 15) and values[i + 1] != 0
+                                      for i in (26, 28, 34, 36, 42, 44, 50, 52))
+        else:
+            routed = accepted and (
+                any(values[names_by["LFO %d Dest" % i]] > 0 and values[names_by["LFO %d Depth" % i]] != 0
+                    for i in (1, 2)) or
+                any(values[names_by["Env %d %s" % (i, t)]] != 0 for i in (1, 2) for t in mote_targets))
         sample_path = patch["samples"][0]["filePath"]
         local = resolve_patch_sample(sample_path, h.code_name, sample_dir, ce_samples)
         okay = (accepted and patch["instrumentTypeId"] == h.type_id_play_tracker
                 and local is not None and not reset
                 and len(stored) in (len(params), mote_params.V010_PARAM_COUNT_WITH_VOICE_SLEEP)
-                and routed == (not legacy))
+                and routed == (name[:-6] not in classic_starters if space else not legacy))
         modulated += 1 if routed else 0
         if local is not None:
             pcm, channels, rate = read_wav_pcm(local)
@@ -195,7 +202,7 @@ def run_patches(path, report, patch_dir, sample_dir, ce_samples=None):
                 bl, br = m.render(voice)
                 left = [a + b for a, b in zip(left, bl)]
                 right = [a + b for a, b in zip(right, br)]
-            mix.append((tuple(left), tuple(right)))
+            mix.append(m.post_process(voices[0], tuple(left), tuple(right)))
         st = stats(mix)
         renders[name] = [v for left, right in mix for v in left + right]
         # Four voices at velocity 100, all starting in the same block: the
@@ -203,12 +210,12 @@ def run_patches(path, report, patch_dir, sample_dir, ce_samples=None):
         # engine; their sum may pass 1.0, as one voice of most factory
         # engines does (see [0]). CHORD_PEAK_MAX is where the firmware's
         # synth mixer clips a part whose gain is at 0 dB.
-        report.check(okay and not m.violations and st["finite"] and st["rms"] > 0.003
+        report.check(okay and not m.violations and not m.forbidden_calls and st["finite"] and st["rms"] > 0.003
                      and st["peak"] < CHORD_PEAK_MAX,
                      "%-20s type id %d, %d params (%s), sample %s: 4-note chord for 1.2 s "
                      "rms=%.4f peak=%.4f (sum of %d voices)"
                      % (name, patch["instrumentTypeId"], len(patch["params"]),
-                        "0.1.0 file, no modulation" if legacy else "0.2 file, modulation routed",
+                        "Mote 3" if space else "0.1.0 file, no modulation" if legacy else "0.2 file, modulation routed",
                         sample_path, st["rms"], st["peak"], len(voices)),
                      "; ".join(m.violations[:2]) or "reset=%s sample found=%s peak=%.3f"
                      % (reset, local is not None, st["peak"]))
@@ -222,5 +229,5 @@ def run_patches(path, report, patch_dir, sample_dir, ce_samples=None):
                 distinct = False
     report.check(distinct, "the patches sound different from one another")
     report.check(modulated == len(names) - 5 and modulated >= 3,
-                 "%d patches use the modulation, %d are the 0.1.0 patches"
+                 "%d patches use modulation beyond amplitude, %d are starter patches"
                  % (modulated, len(names) - modulated))

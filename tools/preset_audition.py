@@ -320,6 +320,11 @@ class Player:
         self.m.set_param(self.voices, pid, value)
 
     def remove_modulation(self):
+        if self.m.header.code_name == "MOTE3":
+            for pid in (27, 29, 35, 37, 43, 45, 51, 53):
+                if self.values[pid - 1] != 15:
+                    self.set(self.meta["params"][pid]["name"], 0.0)
+            return
         for name in MOD_DEPTHS:
             self.set(name, 0.0)
 
@@ -390,6 +395,7 @@ class Player:
                     mix_r = [a + b for a, b in zip(mix_r, br)]
                 elif not voice_sleep:
                     m.tick_idle(voice)
+            mix_l, mix_r = m.post_process(self.voices[0], mix_l, mix_r)
             left.extend(mix_l)
             right.extend(mix_r)
         self.problems.extend(m.violations[:2])
@@ -435,6 +441,11 @@ def job_preset(job):
     p = player()
     out["problems"] += p.problems
     out["voice_sleep"] = p.voice_sleep
+    if p.m.header.code_name == "MOTE3":
+        out["routes"] = ["%s to %s (%+.0f%%)" % (p.meta["params"][i]["name"].split(" Dest")[0],
+                         p.m.format_param(i, p.values[i]), p.values[i+1]*100)
+                         for i in (26, 28, 34, 36, 42, 44, 50, 52) if p.values[i]]
+        out["routes"].append("Reverb %.0f%%, shimmer %.0f%%" % (p.values[15]*100, p.values[54]*100))
     left, right = p.perform(preset["play"])
     out["stats"] = level_stats(left, right)
     if job.get("wav"):
@@ -508,7 +519,7 @@ def write_index(path, presets, results, summary):
     e = html.escape
     rows = []
     number = 0
-    for family in preset_data.FAMILIES:
+    for family in dict.fromkeys(p["family"] for p in presets):
         rows.append("<h2>%s</h2>" % e(family))
         for preset in presets:
             if preset["family"] != family:
@@ -521,6 +532,10 @@ def write_index(path, presets, results, summary):
                 % (i + 1, e(label), " (bipolar)" if bipolar else "",
                    e(", ".join("%s %+g" % (k, v) for k, v in changes.items())))
                 for i, (label, bipolar, changes) in enumerate(preset["macros"]))
+            if "routes" in r:
+                macros = "".join("<li><b>M%d %s</b>: %s</li>" %
+                                 (i + 1, e(m["name"]), e(", ".join(m["moved"])))
+                                 for i, m in enumerate(r["macros"]))
             sleep = "On" if preset["sleep"] else "Off: " + e(preset.get("sleep_why", ""))
             rows.append("""
 <section>
@@ -540,7 +555,7 @@ the sound by %(mod).1f dB (grain randomness alone: %(ctl).1f dB; see REPORT.md f
 </section>""" % {
                 "n": number, "name": e(preset["name"]), "about": e(preset["about"]),
                 "src": e(file_name).replace(" ", "%20"), "sample": e(preset["sample"]),
-                "routing": "<br>".join(e(line) for line in preset_data.routing(preset)),
+                "routing": "<br>".join(e(line) for line in (r.get("routes") or preset_data.routing(preset))),
                 "macros": macros, "sleep": sleep,
                 "seconds": preset["play"]["seconds"],
                 "tempo": preset["play"].get("tempo", preset_data.DEFAULT_TEMPO),
@@ -562,7 +577,7 @@ audio { height: 28px; vertical-align: middle; }
 .small { color: #666; font-size: 13px; }
 </style></head><body>
 <h1>Mote presets: audition</h1>
-<p>20 presets, each played through the emulated <code>MOTE.psyn</code> (the ARM binary that ships)
+<p>%(count)d presets, each played through the emulated <code>MOTE.psyn</code> (the ARM binary that ships)
 with the Tracker CE sample it names. The second player of each preset is the same performance with
 every LFO and envelope depth set to 0, to hear what the modulation does. Notes are MIDI numbers; 60
 is the note the Tracker shows as C5. %(summary)s</p>
@@ -570,7 +585,10 @@ is the note the Tracker shows as C5. %(summary)s</p>
 own mixer, effects and output stage are not in them.</p>
 %(rows)s
 </body></html>
-""" % {"summary": e(summary), "rows": "\n".join(rows)}
+""" % {"count": len(presets), "summary": e(summary), "rows": "\n".join(rows)}
+    if any("routes" in r for r in results.values()):
+        page = page.replace("MOTE.psyn", "MOTE3.psyn").replace(
+            "every LFO and envelope depth", "every non-amplitude modulation depth")
     with open(path, "w", encoding="utf-8") as f:
         f.write(page)
 
@@ -593,14 +611,18 @@ def main():
 
     emu = load_emulator()
     report = emu.Report()
+    space = os.path.basename(args.psyn) == "MOTE3.psyn"
     presets = preset_data.PRESETS
+    if space:
+        import space_sounds
+        presets = presets + space_sounds.PRESETS
     names = sorted(n[:-6] for n in os.listdir(args.patches) if n.endswith(".patch"))
     patch_bytes = {n: open(os.path.join(args.patches, n + ".patch"), "rb").read() for n in names}
     common = {"psyn": args.psyn, "samples": args.samples, "ce_samples": args.ce_samples}
 
     print("\n[14] Presets played through the plugin with the Tracker CE samples they name")
     missing = [p["name"] for p in presets if p["name"] not in patch_bytes]
-    report.check(not missing and len(presets) == 20,
+    report.check(not missing and len(presets) == (36 if space else 20),
                  "%d presets defined, each with a .patch in the bundle (%d patches in all)"
                  % (len(presets), len(names)), "missing: %s" % missing)
     if missing:
@@ -608,7 +630,7 @@ def main():
 
     jobs = []
     number = 0
-    for family in preset_data.FAMILIES:
+    for family in dict.fromkeys(p["family"] for p in presets):
         for preset in presets:
             if preset["family"] != family:
                 continue
@@ -644,7 +666,9 @@ def main():
     jobs.append(dict(common, kind="preset", name="control: quiet", preset=victim,
                      patch_bytes=patch_codec.encode_patch(quiet, tail)))
     flat = json.loads(json.dumps(patch))
-    for index in (27, 33) + tuple(range(38, 43)) + tuple(range(47, 52)):     # every depth
+    depths = (27, 29, 35, 37, 45, 51, 53) if space else (
+        (27, 33) + tuple(range(38, 43)) + tuple(range(47, 52)))
+    for index in depths:
         flat["params"][index]["value"] = 0.0
     dead = flat["macros"][0]
     dead["modifiersCount"] = 1
@@ -678,7 +702,7 @@ def main():
           "the second, averaged, in dB. Grain randomness: the same measure between two "
           "depth-0\n        performances that differ only in the grain random sequence.")
     by_preset = {}
-    for family in preset_data.FAMILIES:
+    for family in dict.fromkeys(p["family"] for p in presets):
         for preset in presets:
             r = results.get(("preset", preset["name"]))
             if preset["family"] != family or r is None:
@@ -772,7 +796,7 @@ def main():
                  % (closest[3], closest[4], closest[0], FINGERPRINT_MIN_DB))
     new_names = {p["name"] for p in presets}
     closest_new = min(p for p in pairs if p[3] in new_names or p[4] in new_names)
-    report.info("closest pair that includes one of the 20 presets: %s / %s, %.1f dB apart, "
+    report.info("closest pair that includes a preset: %s / %s, %.1f dB apart, "
                 "%.1f knob ranges, %s" % (closest_new[3], closest_new[4], closest_new[0],
                                          closest_new[1], "same sample" if closest_new[2]
                                          else "different samples"))
@@ -780,11 +804,11 @@ def main():
     nearest = min(same, key=lambda p: p[1])
     report.check(nearest[1] >= PARAM_MIN,
                  "parameters: of the %d pairs on the same sample, the closest is %s / %s: their "
-                 "52 values differ by %.1f full knob ranges in total (threshold %.1f), and they "
+                 "values differ by %.1f full knob ranges in total (threshold %.1f), and they "
                  "sound %.1f dB apart"
                  % (len(same), nearest[3], nearest[4], nearest[1], PARAM_MIN, nearest[0]))
     single = [standard[p["name"]]["stats"]["gated_db"] for p in presets]
-    report.info("for reference, the 20 presets on that single note: %.1f to %.1f dBFS"
+    report.info("for reference, the presets on that single note: %.1f to %.1f dBFS"
                 % (min(single), max(single)))
     for p in presets:
         by_preset[p["name"]]["single_note_db"] = standard[p["name"]]["stats"]["gated_db"]
