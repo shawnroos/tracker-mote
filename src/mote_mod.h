@@ -74,24 +74,24 @@ constexpr const char* kLfoDivisionNames[kNumLfoDivisions] = {
 
 struct LfoParams {
   float rate = 1.0f;         // Hz (free) or a position in the division table
-  int shape = LFO_SHAPE_SINE;
-  bool sync = false;         // false: free, in Hz. true: tempo divisions
+  int shape{};
+  bool sync{};         // false: free, in Hz. true: tempo divisions
   bool retrigger = true;     // true: phase restarts on note-on
-  int destination = kLfoDestinationOff;
-  float depth = 0.0f;        // -1..1
+  int destination{};
+  float depth{};        // -1..1
 };
 
 struct ModEnvParams {
   float attack = 0.01f;      // seconds
   float decay = 0.5f;        // seconds
-  float sustain = 0.0f;      // 0..1
+  float sustain{};      // 0..1
   float release = 0.5f;      // seconds
-  float depth[kNumModTargets] = {0.0f, 0.0f, 0.0f, 0.0f, 0.0f};  // -1..1
+  float depth[kNumModTargets]{};  // -1..1
 };
 
 // Which tempo division a Rate value selects when Sync is on.
 inline int LfoDivisionIndex(float rate_hz) {
-  const float rate = IsFinite(rate_hz) ? Clamp(rate_hz, kLfoMinHz, kLfoMaxHz) : 1.0f;
+  const float rate = IsFinite(rate_hz) ? Clamp(rate_hz, kLfoMinHz, kLfoMaxHz) : LfoParams{}.rate;
   // log2(kLfoMaxHz / kLfoMinHz) = log2(2000)
   const float norm = FastLog2(rate * (1.0f / kLfoMinHz)) * (1.0f / 10.965784f);
   const int index = static_cast<int>(norm * static_cast<float>(kNumLfoDivisions - 1) + 0.5f);
@@ -100,7 +100,7 @@ inline int LfoDivisionIndex(float rate_hz) {
 
 // LFO frequency in Hz for the given parameters and host tempo (BPM).
 inline float LfoFrequency(const LfoParams& p, float tempo_bpm) {
-  const float rate = IsFinite(p.rate) ? Clamp(p.rate, kLfoMinHz, kLfoMaxHz) : 1.0f;
+  const float rate = IsFinite(p.rate) ? Clamp(p.rate, kLfoMinHz, kLfoMaxHz) : LfoParams{}.rate;
   if (!p.sync) {
     return rate;
   }

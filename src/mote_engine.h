@@ -18,7 +18,7 @@
 #include "dsp/sample_view.h"
 #include "dsp/trigger_generator.h"
 #include "dsp/util.h"
-#include "mote_mod.h"
+#include "mote_params.h"
 
 namespace mote {
 
@@ -32,59 +32,7 @@ constexpr int kMaxBlockSize = 128;
 // SDK's reference engine (see REPORT.md).
 constexpr int kNumGrains = 12;
 
-enum TriggerMode {
-  TRIGGER_MODE_FREE = 0,    // grain clock and scan keep running across notes
-  TRIGGER_MODE_RETRIG = 1,  // note-on restarts the clock and the scan
-};
-
-// Patch parameters, in the units shown on the Tracker.
-struct Params {
-  // Grain
-  float position = 0.25f;      // 0..1 across the sample
-  float size = 0.15f;          // seconds
-  float density = 16.0f;       // grains per second
-  float pitch = 0.0f;          // semitones
-  float fine = 0.0f;           // cents
-  float texture = 0.66f;       // grain envelope shape, 0..1
-
-  // Random / motion
-  float position_random = 0.1f;  // 0..1
-  float size_random = 0.0f;      // 0..1
-  float pitch_random = 0.0f;     // 0..1 (1 = +/- 24 semitones)
-  float jitter = 0.2f;           // 0..1 grain timing randomness
-  float spread = 0.5f;           // 0..1 stereo spread
-  float scan = 0.0f;             // -2..2, position travel in x real time
-
-  // Filter
-  float cutoff = 16000.0f;     // Hz, >= kFilterOffHz bypasses the filter
-  float resonance = 0.1f;      // 0..1
-  float key_track = 0.0f;      // 0..1
-
-  // Amp envelope
-  float attack = 0.02f;        // seconds
-  float decay = 0.5f;          // seconds
-  float sustain = 1.0f;        // 0..1
-  float release = 0.6f;        // seconds
-
-  // Voice
-  int trigger_mode = TRIGGER_MODE_RETRIG;
-  int direction = GRAIN_DIRECTION_FORWARD;
-  float volume = 1.0f;         // 0..2
-
-  // Modulation (added in 0.2). Everything defaults to "no modulation".
-  LfoParams lfo[kNumLfos];
-  ModEnvParams env[kNumModEnvelopes];
-};
-
-constexpr float kFilterOffHz = 16000.0f;
-
-// Knob ranges of the modulation targets (the same numbers as the parameter
-// metadata in src/mote.cpp): modulation is clamped to them.
-constexpr float kSizeMin = 0.008f;
-constexpr float kSizeMax = 4.0f;
-constexpr float kDensityMin = 0.25f;
-constexpr float kDensityMax = 120.0f;
-constexpr float kPitchKnobRange = 24.0f;  // semitones, +/-
+constexpr float kFilterOffHz = kSpecs[static_cast<int>(MoteParamId::kCutoff)].hi;
 constexpr float kDefaultTempo = 120.0f;   // BPM, the firmware's default
 
 inline SampleView FallbackView() {
@@ -393,44 +341,22 @@ class Engine {
   // A NaN or infinity in a parameter (a corrupt .patch can deliver one: the
   // firmware's range check lets NaN through) would otherwise stick in the
   // voice's running state. Replace it with the default, once per block.
+  template<size_t I>
+  void Repair() {
+    constexpr auto& row = kSpecs[I];
+    if constexpr (row.continuous()) {
+      Fix(&row.field(params), row.initial);
+    }
+  }
+
+  template<size_t... I>
+  void RepairFields(std::index_sequence<I...>) {
+    (Repair<I>(), ...);
+  }
+
   void SanitizeParams() {
-    // Field by field (no tables): nothing here may land on the stack or be
-    // copied with memcpy, this runs on the audio path.
-    static constexpr Params kDefaults{};
-    Fix(&params.position, kDefaults.position);
-    Fix(&params.size, kDefaults.size);
-    Fix(&params.density, kDefaults.density);
-    Fix(&params.pitch, kDefaults.pitch);
-    Fix(&params.fine, kDefaults.fine);
-    Fix(&params.texture, kDefaults.texture);
-    Fix(&params.position_random, kDefaults.position_random);
-    Fix(&params.size_random, kDefaults.size_random);
-    Fix(&params.pitch_random, kDefaults.pitch_random);
-    Fix(&params.jitter, kDefaults.jitter);
-    Fix(&params.spread, kDefaults.spread);
-    Fix(&params.scan, kDefaults.scan);
-    Fix(&params.cutoff, kDefaults.cutoff);
-    Fix(&params.resonance, kDefaults.resonance);
-    Fix(&params.key_track, kDefaults.key_track);
-    Fix(&params.attack, kDefaults.attack);
-    Fix(&params.decay, kDefaults.decay);
-    Fix(&params.sustain, kDefaults.sustain);
-    Fix(&params.release, kDefaults.release);
-    Fix(&params.volume, kDefaults.volume);
+    RepairFields(kParamIndices);
     Fix(&scan_offset_, 0.0f);
-    for (int i = 0; i < kNumLfos; ++i) {
-      Fix(&params.lfo[i].rate, kDefaults.lfo[i].rate);
-      Fix(&params.lfo[i].depth, kDefaults.lfo[i].depth);
-    }
-    for (int i = 0; i < kNumModEnvelopes; ++i) {
-      Fix(&params.env[i].attack, kDefaults.env[i].attack);
-      Fix(&params.env[i].decay, kDefaults.env[i].decay);
-      Fix(&params.env[i].sustain, kDefaults.env[i].sustain);
-      Fix(&params.env[i].release, kDefaults.env[i].release);
-      for (int t = 0; t < kNumModTargets; ++t) {
-        Fix(&params.env[i].depth[t], kDefaults.env[i].depth[t]);
-      }
-    }
   }
 
   // Runs the LFOs and envelopes for one block and works out the five target
@@ -465,32 +391,51 @@ class Engine {
       }
     }
 
-    // Knob value + modulation, clamped to the knob's range. A target with
-    // no modulation keeps its knob value bit for bit.
-    float m = mod_[MOD_TARGET_POSITION];
-    const float position = Clamp(params.position, 0.0f, 1.0f);
-    modulated_[MOD_TARGET_POSITION] =
-        m != 0.0f ? Clamp(position + m, 0.0f, 1.0f) : position;
+    ApplyTargets(std::make_index_sequence<kNumModTargets>{});
+  }
 
-    m = mod_[MOD_TARGET_SIZE];
-    modulated_[MOD_TARGET_SIZE] = m != 0.0f
-        ? ModulateExponentialKnob(params.size, m, kSizeMin, kSizeMax)
-        : params.size;
+  // Keep the bounds compile-time constants just as in 0.2.1. Under the
+  // SDK's fast-math, runtime division and constant reciprocals round differently.
+  template<size_t... T>
+  void ApplyTargets(std::index_sequence<T...>) {
+    (ApplyTarget<T>(), ...);
+  }
 
-    m = mod_[MOD_TARGET_TEXTURE];
-    modulated_[MOD_TARGET_TEXTURE] =
-        m != 0.0f ? Clamp(params.texture + m, 0.0f, 1.0f) : params.texture;
-
-    m = mod_[MOD_TARGET_PITCH];
-    const float pitch = Clamp(params.pitch, -48.0f, 48.0f);
-    modulated_[MOD_TARGET_PITCH] = m != 0.0f
-        ? Clamp(pitch + m * kModPitchSemitones, -kPitchKnobRange, kPitchKnobRange)
-        : pitch;
-
-    m = mod_[MOD_TARGET_DENSITY];
-    modulated_[MOD_TARGET_DENSITY] = m != 0.0f
-        ? ModulateExponentialKnob(params.density, m, kDensityMin, kDensityMax)
-        : params.density;
+  template<size_t t>
+  void ApplyTarget() {
+    enum class Law { Linear, Exponential, Semitones };
+    struct Target {
+      float Params::*member;
+      Law law;
+      MoteParamId id;
+    };
+    using Id = MoteParamId;
+    static constexpr Target targets[] = {
+      {&Params::position, Law::Linear, Id::kPosition},
+      {&Params::size, Law::Exponential, Id::kSize},
+      {&Params::texture, Law::Linear, Id::kTexture},
+      {&Params::pitch, Law::Semitones, Id::kPitch},
+      {&Params::density, Law::Exponential, Id::kDensity},
+    };
+    static_assert(std::size(targets) == kNumModTargets);
+    constexpr auto& target = targets[t];
+    constexpr auto& row = kSpecs[static_cast<int>(target.id)];
+    const float m = mod_[t];
+    float value = params.*target.member;
+    if (t == MOD_TARGET_POSITION || t == MOD_TARGET_PITCH)
+      value = Clamp(value, row.lo, row.hi);
+    if (m != 0.0f) {
+      switch (target.law) {
+        case Law::Linear: value = Clamp(value + m, row.lo, row.hi); break;
+        case Law::Semitones:
+          value = Clamp(value + m * kModPitchSemitones, row.lo, row.hi);
+          break;
+        case Law::Exponential:
+          value = ModulateExponentialKnob(value, m, row.lo, row.hi);
+          break;
+      }
+    }
+    modulated_[t] = value;
   }
 
   void ResetModulation() {
