@@ -1,5 +1,75 @@
 # Mote: report
 
+## 0.3.0: Mote 3
+
+This edition lives beside 0.2.2. The Tracker stores parameter values by
+position. Reusing ID 77 would let old projects mistake the amp ADSR for
+reverb controls. `MOTE3.psyn` uses ID 78, a new directory and 56 controls
+(57 stored values including Voice Sleep). The old IDs and all 422 checked
+factory patches have different counts. Keep the old engine for old songs.
+The classic build still produces the exact 0.2.2 binary. See
+[INSTALL-0.3.md](INSTALL-0.3.md) for installation and performance controls.
+
+### What the effect does
+
+The shared part processor follows Tracker CE's MIT-licensed
+`ReverbModelMutable.h` at 24e7d401: four input allpasses feed two
+cross-coupled, damped delay branches. Two overlapping moving read heads per
+branch add an octave in the feedback loop. Freeze closes the input and
+crossfades over 1,024 samples to fixed delays and allpasses. There is no
+further pitch shifting or filtering while held. Only the dry path admits
+new notes. Reset invalidates the delay lines without clearing a large buffer
+on the audio thread.
+
+The SDK creates the tank on voice zero only. `InstrumentImpl.cpp` mixes
+voices before that callback and keeps calling it until 32 consecutive
+quiet blocks. Allocation failure leaves the part dry. Reverb is shared
+within a part, never between parts. Keep a nonzero Mix while holding a
+wash; CE stops processing after silence and resumes on the next note.
+
+### Evidence and limits
+
+- `make test-space`: native ASan/UBSan. The impulse test compares two
+  holds, one fed new notes and one silent. Wet output stayed equal within
+  1e-6. Early and late RMS across about 24 seconds of hold were 0.00020659
+  and 0.00020664. The tail decayed on thaw. Dry bypass was bit-exact.
+- `make check-space`: the compiled 88,656-byte ARM image through the CE
+  loader replica. All eight route positions independently changed a note.
+  With 215.33 Hz input, the measured 430.66 Hz component rose from 0.0000208
+  to 0.0110433 with Shimmer at maximum. The performance in
+  `build/Shimmer-Freeze.wav` exercises idle voice zero, hold, another note
+  and thaw. It reached CE's silence cutoff at block 3,252.
+- ARM arena use: 228,640 bytes for the image, metadata and four voices,
+  including one 119,284-byte tank. Stack peaks: voice 420 bytes, effect 196.
+  No host allocation, file I/O, invalid memory access or runtime library
+  call was observed on the tested render paths.
+- 128-sample blocks: 34 emulated instructions for a clean bypass and 67,372
+  for the active effect with shimmer. Four dense voices plus the effect
+  used 484,530 instructions in the test scene. These are **not** CPU cycles.
+  SDRAM latency, interrupt load, real-time headroom and sound on Tracker
+  hardware have not been measured.
+- Four mutation controls remove octave feedback, add loss in Hold, admit
+  new notes in Hold or ignore the second route. Each triggered its intended
+  assertion. The scratch build forces recompilation for each mutation.
+- `host/out/space/New Sounds.wav` plays four seconds of each of the 16
+  additions. Everyday starts at 0:00 and Experiments at 0:32. These are
+  emulator renders, not device recordings. `host/out/space/index.html`
+  pairs each CE-sample performance with a version without its non-Amp
+  routes. The eight earlier starter sounds are covered by the packaged
+  chord and common-note tests, not by the 36-performance level window.
+- The 36 CE-sample performances ran from −23.8 to −18.6 dBFS gated RMS
+  with a peak of 0.82. All 216 macro sweeps changed the rendered signal.
+  On a common note across all 44 patches, the closest pair by the existing
+  spectral metric was Reverse Haze / Tide Drift at 5.3 dB (threshold 2 dB).
+  Of the 43 same-sample pairs the nearest differed by 4.8 knob ranges.
+  These are signal checks, not a listening evaluation.
+- Clean local clone of `3bd978d`, shared toolchain and pinned dependencies,
+  no reused build outputs: `make check-space`, `make space-bank` and a
+  separate package verification. SHA-256 of the resulting 926,070-byte
+  archive: `8f5c703be65e4dee2cef35a035a104f369ddaa22a9ca972cf40e6f7a7f08cc1e`.
+  Its 51 entries include one engine, 44 patches and three demo WAVs.
+  No OXIDE WAVs are in the archive.
+
 ## 0.2.2: refactor
 
 Baseline: `a6df8a5` (0.2.1). No new controls, patch format or samples.
