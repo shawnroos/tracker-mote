@@ -274,7 +274,12 @@ inline void ApplyParam(Params& p, const ParamSpec& row, float value) {
     value = row.choice ? (row.format == Format::Direction ? row.hi : row.lo) : row.initial;
   }
   if (row.choice) {
-    row.choice(p, static_cast<int>(Clamp(value, row.lo, row.hi) + 0.5f));
+    // Switches and Direction use exact thresholds. Only the two LFO lists
+    // used round-to-nearest in the original SDK handlers.
+    const bool list = row.format == Format::Shape || row.format == Format::Dest;
+    const int index = list ? static_cast<int>(Clamp(value, row.lo, row.hi) + 0.5f)
+                           : value < 0.5f ? 0 : (row.hi > 1 && value >= 1.5f ? 2 : 1);
+    row.choice(p, index);
     return;
   }
   float v = Clamp(value, row.lo, row.hi);

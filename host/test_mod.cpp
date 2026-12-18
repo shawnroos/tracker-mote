@@ -29,6 +29,7 @@ int main() {
   TestEnvelope();
   TestEnvelopeMultiTarget();
   TestSumClamp();
+  TestParamBoundaries();
   TestOffIsBitIdentical(noise);
   TestModExtremes(noise);
   TestControlRate();

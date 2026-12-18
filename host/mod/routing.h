@@ -207,6 +207,27 @@ void TestSumClamp() {
         order.modulated(mote::MOD_TARGET_POSITION));
 }
 
-// Two notes, a release and a pitch bend: everything the engine does.
+// Adding 0.5 rounds the float immediately below the switch threshold to 1.
+void TestParamBoundaries() {
+  Engine e(0);
+  auto set = [&](mote::MoteParamId id, float value) {
+    mote::ApplyParam(e.params, mote::kSpecs[static_cast<int>(id)], value);
+  };
+  using Id = mote::MoteParamId;
+  for (float value : {std::nextafter(0.5f, 0.0f), 0.5f}) {
+    set(Id::kTrigger, value);
+    set(Id::kDirection, value);
+    set(Id::kLfo1Sync, value);
+    set(Id::kLfo2Retrigger, value);
+    const int expected = value >= 0.5f;
+    CHECK(e.params.trigger_mode == expected && e.params.direction == expected &&
+          e.params.lfo[0].sync == expected && e.params.lfo[1].retrigger == expected,
+          "switch threshold changed at %.9g", value);
+  }
+  for (float value : {-48.0f, 48.0f}) {
+    set(Id::kPitch, value);
+    CHECK(e.params.pitch == value / 2, "host pitch must stop at +/-24 semitones");
+  }
+}
 
 }  // namespace

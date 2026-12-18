@@ -38,7 +38,7 @@ HOST_FLAGS = ["-std=c++20", "-Wall", "-Wextra", "-O1", "-g",
               "-fno-omit-frame-pointer"]
 
 # The engine 0.2.2 must ship (Makefile: ENGINE_SHA256).
-ENGINE_SHA256 = "f88455dbb5147322307f3f0822f0f676d71b51cd0ceea374cf858d49b39d1dec"
+ENGINE_SHA256 = "bba9641537f58fc7ab0038c31741029726b4287482fc28cbe88fdafe86deba50"
 
 ENGINE = "src/mote_engine.h"
 MOD = "src/mote_mod.h"

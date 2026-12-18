@@ -43,7 +43,8 @@ def arm_scene(binary, sample, seconds, tempo, tone, controls, events):
             if machine.is_active(voice):
                 for channel in machine.render(voice):
                     digest.update(struct.pack('<128f', *channel))
-    if events or not index or machine.violations or machine.forbidden_calls or digest.digest() == hashlib.sha256().digest():
+    if (events or not index or machine.violations or machine.forbidden_calls or
+            digest.digest() == hashlib.sha256().digest()):
         raise ValueError('Invalid ARM scene: %s' % machine.violations)
     return digest.hexdigest()
 
@@ -89,7 +90,12 @@ def fingerprint(root):
     if machine.violations:
         raise ValueError(machine.violations)
     header = vars(machine.header)
-    result = {'metadata': metadata, 'strings': strings,
+    # The bridge serializes Flat and 33 but not the SDK's 23 layout.
+    # Only infer 23 from Flat while the explicit alias is the sole use.
+    source = (root / 'src/mote.cpp').read_text()
+    if source.count('layout23') != 1 or 'metadata.layout23 = metadata.layoutFlat;' not in source:
+        raise ValueError('Cannot infer layout23 from layoutFlat; inspect the SDK layout')
+    result = {'metadata': metadata, 'strings': strings, 'layout23': metadata['flat'],
               'header': {k: header[k] for k in ('magic', 'api_version', 'flags', 'type_id_wave',
                          'type_id_play_tracker', 'code_name', 'display_name', 'patch_folder',
                          'default_voices', 'max_voices', 'output_channels', 'renders_aux_sends')}}

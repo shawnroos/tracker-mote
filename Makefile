@@ -214,7 +214,7 @@ FACTORY_PATCHES := $(TRACKER_CE)/sd-card/System/Synths/Patches
 CE_SAMPLES := $(TRACKER_CE)/sd-card/System/Synths/Samples
 
 # Pin the engine whose behaviour was compared against the previous release.
-ENGINE_SHA256 := f88455dbb5147322307f3f0822f0f676d71b51cd0ceea374cf858d49b39d1dec
+ENGINE_SHA256 := bba9641537f58fc7ab0038c31741029726b4287482fc28cbe88fdafe86deba50
 
 $(BUILD)/host/ref_scene.f32: $(BUILD)/host/ref_render $(BUILD)/samples/.ready
 	$(BUILD)/host/ref_render $(BUILD)/samples/Mote_Chord.wav $@

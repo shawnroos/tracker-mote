@@ -5,6 +5,7 @@
 
 namespace {
 
+// Two notes, a release and a pitch bend: everything the engine does.
 void RenderPerformance(Engine* e, const mote::SampleView& view, std::vector<float>* out,
                        float tempo) {
   float l[kMaxBlockSize], r[kMaxBlockSize];
