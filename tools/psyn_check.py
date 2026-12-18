@@ -179,6 +179,9 @@ def main():
     parser.add_argument("--reference-elf", required=True, help="SDK OXIDE.elf, same toolchain")
     parser.add_argument("--reference-psyn", required=True, help="SDK OXIDE.psyn, same toolchain")
     parser.add_argument("--expect-param-count", type=int)
+    parser.add_argument("--factory-patches",
+                        help="firmware's sd-card/System/Synths/Patches (enables the "
+                             "parameter-count uniqueness check)")
     args = parser.parse_args()
 
     ce = args.tracker_ce
@@ -478,6 +481,53 @@ def main():
     check(max(o.total for o in others) >= h.total >= min(o.total for o in others) // 2,
           "RAM footprint %d is within the range of the others (%d..%d)"
           % (h.total, min(o.total for o in others), max(o.total for o in others)))
+
+    if args.factory_patches:
+        print("\n[F] Other engines' patches cannot load into this engine")
+        sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+        import mote_params
+        import patch_codec
+        # PatchImpl::deserialize() accepts a file when its type id is
+        # compatible with the engine's, OR its parameter count equals the
+        # engine's, OR equals the engine's minus the injected Voice Sleep.
+        mine = {mote_params.PARAM_COUNT_WITH_VOICE_SLEEP, mote_params.PARAM_COUNT}
+        counts = {}      # engine folder -> {parameter count: files}
+        type_ids = {}
+        files = 0
+        for folder, _dirs, names in sorted(os.walk(args.factory_patches)):
+            for name in sorted(names):
+                if not name.endswith(".patch") or name.startswith("."):
+                    continue
+                patch, _tail = patch_codec.decode_patch(open(os.path.join(folder, name), "rb").read())
+                engine = os.path.basename(folder)
+                per = counts.setdefault(engine, {})
+                per[len(patch["params"])] = per.get(len(patch["params"]), 0) + 1
+                type_ids.setdefault(patch["instrumentTypeId"], set()).add(engine)
+                files += 1
+        info("parameter counts stored in the %d factory patches: %s" % (files, "; ".join(
+            "%s %s" % (engine, "/".join(str(c) for c in sorted(per)))
+            for engine, per in sorted(counts.items()))))
+        clash = sorted((engine, c) for engine, per in counts.items() for c in per if c in mine)
+        check(files > 100 and not clash,
+              "no factory patch stores %d or %d parameters (this engine's count with and "
+              "without Voice Sleep), so none is accepted here by its parameter count"
+              % (mote_params.PARAM_COUNT_WITH_VOICE_SLEEP, mote_params.PARAM_COUNT),
+              "clash: %s" % clash)
+        check(h.type_id_play_tracker not in type_ids,
+              "no factory patch stores type id %d, so none is accepted here by its type id "
+              "(ids in the factory patches: %s)"
+              % (h.type_id_play_tracker, ", ".join(str(t) for t in sorted(type_ids))),
+              "used by %s" % sorted(type_ids.get(h.type_id_play_tracker, [])))
+        # The reverse direction: a Mote patch offered to another engine.
+        other_counts = {c for per in counts.values() for c in per}
+        check(not (other_counts & {mote_params.PARAM_COUNT_WITH_VOICE_SLEEP,
+                                   mote_params.PARAM_COUNT_WITH_VOICE_SLEEP + 1,
+                                   mote_params.V010_PARAM_COUNT_WITH_VOICE_SLEEP,
+                                   mote_params.V010_PARAM_COUNT_WITH_VOICE_SLEEP + 1}),
+              "and a Mote patch (%d values, or %d from 0.1.0) matches no factory engine's "
+              "count, with or without its Voice Sleep"
+              % (mote_params.PARAM_COUNT_WITH_VOICE_SLEEP,
+                 mote_params.V010_PARAM_COUNT_WITH_VOICE_SLEEP))
 
     print("\n%s (%d failure%s)" % ("STATIC CHECKS FAILED" if failures else "STATIC CHECKS PASSED",
                                   failures, "" if failures == 1 else "s"))

@@ -38,6 +38,9 @@ import struct
 import sys
 import wave
 
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import mote_params  # noqa: E402
+
 try:
     from unicorn import (Uc, UcError, UC_ARCH_ARM, UC_MODE_THUMB,
                          UC_MODE_MCLASS, UC_HOOK_CODE, UC_HOOK_BLOCK,
@@ -702,6 +705,14 @@ class Machine:
         right = struct.unpack("<%df" % BLOCK_SIZE, self.uc.mem_read(self.out_r, 4 * BLOCK_SIZE))
         return left, right
 
+    def tick_idle(self, voice):
+        """PsynVoiceWrapper::tickIdle(): what the firmware calls instead of a
+        render for an idle voice when the patch's Voice Sleep is Off."""
+        self.audio("voice_tick_idle", [voice, self.ctx])
+
+    def set_tempo(self, bpm, bend_range=2.0):
+        self.uc.mem_write(self.ctx, struct.pack("<ff", bpm, bend_range))
+
     def render_graph(self, voice, count=64):
         buf = self.host_alloc(4 * count)
         self.plugin("voice_render_graph", [voice, buf, count])
@@ -862,6 +873,84 @@ def run_generic(path, report, arena_base=ARENA_BASE, blocks=60):
     return m, st
 
 
+# ---- firmware behaviour replayed in Python ---------------------------------
+VOICE_SLEEP = {"name": "Voice Sleep", "default": 1.0, "min": 0.0, "max": 1.0,
+               "is_enum": True}
+
+# instrumentEditor.h
+GRID_TILES = 4 * 4                 # kGridRowsCount * kGridColumnsCount
+MAX_SECTION_PARAMS = 30            # kMaxSynthParamStringsCount
+MAX_LIST_STRING = 24               # kMaxSynthListStringLen (with the NUL)
+MAX_GRID_STRING = 8                # kMaxSynthGridStringLen (with the NUL)
+MACRO_TILES = 7                    # 8 macros minus Pressure
+
+
+def firmware_params(meta):
+    """The parameter list as the firmware holds it: the plugin's own, then
+    the Voice Sleep switch PsynLoader::injectVoiceSleepParameter() appends
+    when a layout has a section called "Voice"."""
+    params = [meta["params"][i] for i in sorted(meta["params"])]
+    has_voice = any(sec["name"] == "Voice" or sec["short"] == "Voice" for sec in meta["flat"])
+    return params + ([VOICE_SLEEP] if has_voice else [])
+
+
+def firmware_deserialize(params, stored, same_type):
+    """PatchImpl::deserialize() (tracker-ce 24e7d401, PatchImpl.cpp:925-975)
+    for the parameter values. `params` is firmware_params(); `stored` is the
+    patch file's list of values (None = no value). Returns (accepted,
+    values, notes): values[i] is what parameter i ends up with."""
+    count = len(params)
+    if not same_type and len(stored) != count and len(stored) != count - 1:
+        return False, [], ["rejected: other engine type and parameter count"]
+    n = min(count, len(stored))
+    values = [None] * count
+    notes = []
+    for i in range(n):                       # first loop: take the file's value
+        values[i] = stored[i] if stored[i] is not None else params[i]["default"]
+    for i in range(n):                       # second loop: range check
+        v = values[i]
+        # (value < min || value > max): a NaN passes, as on the device.
+        if v is not None and (v < params[i]["min"] or v > params[i]["max"]):
+            notes.append("%s: stored %g is outside %g..%g, reset to default %g"
+                         % (params[i]["name"], v, params[i]["min"], params[i]["max"],
+                            params[i]["default"]))
+            values[i] = params[i]["default"]
+    for i in range(n, count):                # third loop: not in the file
+        values[i] = params[i]["default"]
+    return True, values, notes
+
+
+def tile_labels(sections):
+    """cInstrumentEditor's section tiles (SynthPatchEditor.cpp:1424-1548):
+    the first matching substring of the section name decides the icon and
+    the label; LFO and Envelope tiles are numbered in order of appearance."""
+    rules = [("Amp Envelope", "Amp Env", "env", None), ("Amplifier", "Amp", "env", None),
+             ("Envelope", "Env", "env", "env"), ("Filter", "Filter", "filter", None),
+             ("Voice", "Voice", "gear", None), ("LFO", "LFO", "lfo", "lfo"),
+             ("Modulation", "Mod", "mod", None), ("Oscillator", "Osc", "osc", None),
+             ("Shaper", "Shp", "shaper", None), ("Kick", "Kick", "kick", None),
+             ("Tom", "Tom", "tom", None), ("Snare", "Snare", "snare", None),
+             ("Hihat", "Hihat", "hihat", None), ("Cymbal", "Cymbal", "cymbal", None),
+             ("Percussion", "Perc", "percussion", None), ("Mixer", "Mixer", "mixer", None),
+             ("FX", "FX", "fx", None)]
+    counters = {"env": 1, "lfo": 1}
+    out = []
+    for sec in sections:
+        name = sec["name"] or ""
+        for needle, label, icon, counter in rules:
+            if needle in name:
+                if counter:
+                    label = "%s %d" % (label, counters[counter])
+                    counters[counter] += 1
+                break
+        else:
+            label, icon = (sec["short"] or name), "gear"
+        # snprintf / polystrncpy into kMaxSynthGridStringLen bytes. The
+        # third element says whether the label survived that.
+        out.append((label[:MAX_GRID_STRING - 1], icon, len(label) <= MAX_GRID_STRING - 1))
+    return out
+
+
 def check_metadata(m, report, expect):
     meta = m.metadata
     h = m.header
@@ -905,8 +994,20 @@ def check_metadata(m, report, expect):
     for s in slots:
         report.info("sample slot %r type=%d default_path=%r" % (s["name"], s["type"], s["default_path"]))
 
+    if expect.get("golden"):
+        problems = mote_params.compare(params)
+        report.check(not problems,
+                     "parameter contract: all %d (id, name, min, max, default) rows match the "
+                     "golden table in tools/mote_params.py (ids are append-only)"
+                     % len(mote_params.GOLDEN_PARAMS), "; ".join(problems[:6]))
+
     flat = meta["flat"]
-    report.check(1 <= len(flat) <= 6, "layout: %d Tracker pages (max 6 tiles)" % len(flat))
+    report.check(1 <= len(flat) <= GRID_TILES - MACRO_TILES,
+                 "layout: %d section tiles + %d macro tiles = %d of the %d tiles in the "
+                 "Patch Editor grid (no macro tile is pushed out)"
+                 % (len(flat), MACRO_TILES, len(flat) + MACRO_TILES, GRID_TILES),
+                 "%d sections leave room for only %d macro tiles"
+                 % (len(flat), GRID_TILES - len(flat)))
     seen = {}
     slot_seen = set()
     bad = []
@@ -939,6 +1040,39 @@ def check_metadata(m, report, expect):
     if h.flags & FLAG_IDLE_SLEEP:
         report.check(has_voice, "layout: a 'Voice' page exists, so the firmware can add "
                      "its Voice Sleep switch")
+    # Lists and labels the Patch Editor builds, with its buffer sizes.
+    bad = []
+    for sec in flat:
+        shown = len(sec["elements"]) + (1 if sec["name"] == "Voice" else 0)
+        if shown > MAX_SECTION_PARAMS:
+            bad.append("%s lists %d entries (the editor shows %d)"
+                       % (sec["name"], shown, MAX_SECTION_PARAMS))
+        if len(sec["name"]) > MAX_LIST_STRING - 1:
+            bad.append("section name %r is cut at %d characters" % (sec["name"], MAX_LIST_STRING - 1))
+    for pid, p in sorted(params.items()):
+        if len(p["name"]) > MAX_LIST_STRING - 1:
+            bad.append("parameter name %r is cut" % p["name"])
+    labels = tile_labels(flat)
+    for sec, (label, _icon, fits) in zip(flat, labels):
+        if not fits:
+            bad.append("tile label of %r is cut to %r" % (sec["name"], label))
+    report.check(not bad, "layout: every section list, section name, parameter name and tile "
+                 "label fits the Patch Editor's buffers", "; ".join(bad))
+    if expect.get("tiles"):
+        got = []
+        for sec, (label, icon, _fits) in zip(flat, labels):
+            names = ["[%s]" % slots[ident]["name"] if kind == 2 else params[ident]["name"]
+                     for kind, ident in sec["elements"]]
+            got.append((sec["name"], label, icon, names))
+        want = [tuple(t) for t in expect["tiles"]]
+        diffs = ["tile %d is %r, expected %r" % (i + 1, g, w)
+                 for i, (g, w) in enumerate(zip(got, want)) if tuple(g) != tuple(w)]
+        if len(got) != len(want):
+            diffs.append("%d tiles, expected %d" % (len(got), len(want)))
+        report.check(not diffs, "layout: the %d section tiles, as SynthPatchEditor.cpp labels "
+                     "them, are: %s" % (len(got), ", ".join(
+                         "%s (%s)" % (label, icon) for _n, label, icon, _e in got)),
+                     "; ".join(diffs[:3]))
 
     bad = []
     for sec in meta["l33"]:
@@ -966,8 +1100,436 @@ def check_metadata(m, report, expect):
                  % len(meta["macros"]), "; ".join(bad))
 
 
+def flatten(blocks):
+    return [v for left, right in blocks for v in left + right]
+
+
+def relative_difference(a, b):
+    energy = sum(v * v for v in a) or 1.0
+    return math.sqrt(sum((x - y) ** 2 for x, y in zip(a, b)) / energy)
+
+
+def estimate_frequency(samples, lo_hz, hi_hz):
+    """Fundamental by autocorrelation peak, like host/test_util.h."""
+    best, best_lag = -1.0, 1
+    n = len(samples)
+    for lag in range(int(SAMPLE_RATE / hi_hz), int(SAMPLE_RATE / lo_hz) + 1):
+        acc = sum(samples[i] * samples[i + lag] for i in range(n - lag)) / (n - lag)
+        if acc > best:
+            best, best_lag = acc, lag
+    return SAMPLE_RATE / best_lag
+
+
+# The scene host/ref_render renders natively as "mod": every modulation
+# source routed. Keep the two in step.
+MOD_REFERENCE_SCENE = {
+    "LFO 1 Rate": 3.0, "LFO 1 Dest": 1.0, "LFO 1 Depth": 0.3,
+    "LFO 2 Rate": 5.0, "LFO 2 Shape": 5.0, "LFO 2 Sync": 1.0, "LFO 2 Retrig": 0.0,
+    "LFO 2 Dest": 4.0, "LFO 2 Depth": 0.1,
+    "Env 1 Attack": 0.05, "Env 1 Decay": 0.3, "Env 1 Sustain": 0.5,
+    "Env 1 Size": 0.2, "Env 1 Density": -0.2,
+    "Env 2 Decay": 0.2, "Env 2 Texture": 0.3,
+}
+
+
+def run_modulation(path, report, meta, sample, mod_reference_path, results):
+    """[7b] The two LFOs and two modulation envelopes, on the ARM binary."""
+    print("\n[7b] Modulation: LFOs, envelopes, routing, tempo, idle ticking")
+    pcm, channels, rate = sample
+    names = {d["name"]: pid for pid, d in meta["params"].items()}
+    violations = []
+
+    def play(changes, script, use_sample=True):
+        """A fresh device (same voice index, same random sequences), the
+        given parameter changes, then a script of
+        ("tempo", bpm) | ("tick", blocks) | ("idle", blocks) | ("on", note)
+        | ("off", note) | ("render", blocks). Returns (blocks, machine)."""
+        d = Machine(path)
+        d.create_metadata()
+        dv = d.create_voice(0)
+        d.apply_defaults([dv])
+        for name, value in changes.items():
+            d.set_param([dv], names[name], value)
+        if use_sample:
+            d.set_sample(pcm, channels=channels, rate=rate, base_pitch=60, guard="after")
+        out = []
+        for op, arg in script:
+            if op == "tempo":
+                d.set_tempo(arg)
+            elif op == "tick":
+                for _ in range(arg):
+                    if d.is_active(dv):
+                        violations.append("tick_idle on an active voice in a test script")
+                    d.tick_idle(dv)
+            elif op == "idle":          # a host that renders idle voices
+                for _ in range(arg):
+                    if stats([d.render(dv)])["peak"] != 0.0:
+                        violations.append("an idle voice did not render silence")
+            elif op == "on":
+                d.note_on(dv, arg, 100)
+            elif op == "off":
+                d.note_off(dv, arg)
+            elif op == "render":
+                out.extend(d.render(dv) for _ in range(arg))
+        violations.extend(d.violations)
+        violations.extend(d.forbidden_calls)
+        return flatten(out), d
+
+    held = [("on", 60), ("render", 60)]
+    base, _ = play({}, held)
+
+    # 1. Nothing routed: the render is the 0.1.0 render, bit for bit.
+    unrouted = {
+        "LFO 1 Rate": 7.0, "LFO 1 Shape": 4.0, "LFO 1 Sync": 1.0, "LFO 1 Retrig": 0.0,
+        "LFO 1 Depth": 1.0,                                   # Destination stays Off
+        "LFO 2 Rate": 33.0, "LFO 2 Shape": 3.0, "LFO 2 Dest": 4.0,   # Depth stays 0
+        "Env 1 Attack": 0.3, "Env 1 Decay": 1.0, "Env 1 Sustain": 0.9, "Env 1 Release": 3.0,
+        "Env 2 Attack": 1.0, "Env 2 Sustain": 1.0,            # all depths stay 0
+    }
+    quiet, _ = play(unrouted, [("tempo", 97.0)] + held)
+    report.check(quiet == base,
+                 "nothing routed (LFOs running with Destination Off or Depth 0, envelopes "
+                 "with all depths 0): %d samples bit-identical to the patch without modulation"
+                 % len(base), "max difference %g" % max(abs(a - b) for a, b in zip(quiet, base)))
+
+    # 2. Every source to every target changes the sound.
+    weak = []
+    table = []
+    for source, make in (
+            ("LFO 1", lambda t: {"LFO 1 Rate": 6.0, "LFO 1 Dest": t + 1.0, "LFO 1 Depth": 0.5}),
+            ("LFO 2", lambda t: {"LFO 2 Rate": 6.0, "LFO 2 Dest": t + 1.0, "LFO 2 Depth": 0.5}),
+            ("Env 1", lambda t: {"Env 1 Sustain": 1.0,
+                                 "Env 1 " + mote_targets[t]: 0.5}),
+            ("Env 2", lambda t: {"Env 2 Sustain": 1.0,
+                                 "Env 2 " + mote_targets[t]: 0.5})):
+        row = []
+        for t in range(len(mote_targets)):
+            other, _ = play(make(t), held)
+            diff = relative_difference(base, other)
+            row.append(diff)
+            if not diff > 0.02:
+                weak.append("%s -> %s (%.3f)" % (source, mote_targets[t], diff))
+        table.append((source, row))
+    for source, row in table:
+        report.info("%-6s -> %s" % (source, "  ".join(
+            "%s %.2f" % (mote_targets[t], row[t]) for t in range(len(row)))))
+    report.check(not weak, "each of the 4 sources changes the sound through each of the 5 "
+                 "targets (20 routes, relative difference from the unmodulated render above)",
+                 ", ".join(weak))
+
+    # 3. Depth sign, heard: an envelope holding Pitch an octave up or down.
+    tone = {"Position": 0.5, "Pos Random": 0.0, "Jitter": 0.0, "Size": 0.08,
+            "Density": 10.0, "Texture": 0.0, "Amp Attack": 0.002, "Env 1 Sustain": 1.0,
+            "Env 1 Attack": 0.002}   # at its peak for the first grain
+    measured = {}
+    for depth in (0.5, -0.5, 0.0):
+        out, _ = play(dict(tone, **{"Env 1 Pitch": depth}), [("on", 60), ("render", 16)],
+                      use_sample=False)
+        # flatten() lays each block out as 128 left then 128 right samples.
+        left = [v for k in range(16) for v in out[k * 256:k * 256 + 128]][256:]
+        expect = 261.63 * 2.0 ** (depth * 24.0 / 12.0)
+        measured[depth] = (estimate_frequency(left, expect * 0.6, expect * 1.7), expect)
+    cents = {d: 1200.0 * math.log2(f / e) for d, (f, e) in measured.items()}
+    report.check(all(abs(c) < 35.0 for c in cents.values()),
+                 "Env 1 -> Pitch on the built-in C-4 tone: depth +12 st plays %.1f Hz, -12 st "
+                 "%.1f Hz, 0 %.1f Hz (expected 523.3 / 130.8 / 261.6)"
+                 % (measured[0.5][0], measured[-0.5][0], measured[0.0][0]),
+                 "off by %s cents" % {d: round(c) for d, c in cents.items()})
+
+    # 4. Tempo sync. A square LFO on Pitch: the render only depends on which
+    #    block the LFO flips in, so two LFOs at the same rate render the same.
+    square = {"LFO 1 Shape": 3.0, "LFO 1 Dest": 4.0, "LFO 1 Depth": 0.25}
+    long_note = [("on", 60), ("render", 200)]
+    def synced(bpm):
+        return play(dict(square, **{"LFO 1 Sync": 1.0, "LFO 1 Rate": 1.0}),
+                    [("tempo", bpm)] + long_note)[0]
+    def free(hz, bpm=120.0):
+        return play(dict(square, **{"LFO 1 Rate": hz}), [("tempo", bpm)] + long_note)[0]
+    at_120, at_60, free_2, free_1 = synced(120.0), synced(60.0), free(2.0), free(1.0)
+    report.check(at_120 == free_2 and at_60 == free_1 and at_120 != at_60,
+                 "LFO Sync = Tempo, Rate at 1/4: at 120 BPM it renders exactly like a free "
+                 "2 Hz LFO, at 60 BPM exactly like a free 1 Hz LFO (tempo taken from the "
+                 "voice context)",
+                 "120 BPM vs 2 Hz: %.3f, 60 BPM vs 1 Hz: %.3f, 120 vs 60 BPM: %.3f"
+                 % (relative_difference(free_2, at_120), relative_difference(free_1, at_60),
+                    relative_difference(at_120, at_60)))
+    report.check(free(2.0, 60.0) == free_2 and free(2.0, 240.0) == free_2,
+                 "LFO Sync = Free: the tempo does not change the render")
+
+    # 5. Retrigger vs free-running, through silence. 86 blocks = 0.25 s: a
+    #    quarter cycle of a 1 Hz LFO.
+    sweep = {"LFO 1 Rate": 1.0, "LFO 1 Dest": 1.0, "LFO 1 Depth": 0.5, "Position": 0.5}
+    free_run = dict(sweep, **{"LFO 1 Retrig": 0.0})
+    direct, _ = play(free_run, held)
+    ticked, dm = play(free_run, [("tick", 86)] + held)
+    idled, _ = play(free_run, [("idle", 86)] + held)
+    half_ticked, _ = play(free_run, [("tick", 43)] + held)
+    report.check(direct != ticked and ticked != half_ticked,
+                 "LFO Retrig = Free run: 86 voice_tick_idle calls (0.25 s of silence with "
+                 "Voice Sleep off) move the LFO on, so the note that follows starts somewhere "
+                 "else in the cycle (relative difference %.3f; after 43 ticks %.3f)"
+                 % (relative_difference(direct, ticked), relative_difference(direct, half_ticked)))
+    report.check(idled == ticked,
+                 "rendering an idle voice advances the LFO exactly as voice_tick_idle does "
+                 "(a host without tick-idle support gets the same result)")
+    retrig_direct, _ = play(sweep, held)
+    retrig_ticked, _ = play(sweep, [("tick", 86)] + held)
+    report.check(retrig_direct == retrig_ticked,
+                 "LFO Retrig = On note: silence before the note changes nothing, the cycle "
+                 "starts with the note")
+    twice, _ = play(sweep, [("on", 60), ("render", 40), ("off", 60), ("on", 62), ("render", 40)])
+    twice_free, _ = play(free_run, [("on", 60), ("render", 40), ("off", 60), ("on", 62),
+                                    ("render", 40)])
+    report.check(twice != twice_free,
+                 "a second note restarts a retriggered LFO and not a free-running one "
+                 "(relative difference %.3f)" % relative_difference(twice, twice_free))
+    # Synced and idle: the tick follows the tempo it is given.
+    synced_free = dict(free_run, **{"LFO 1 Sync": 1.0})
+    slow, _ = play(synced_free, [("tempo", 60.0), ("tick", 86), ("tempo", 120.0)] + held)
+    fast, _ = play(synced_free, [("tempo", 120.0), ("tick", 43), ("tempo", 120.0)] + held)
+    unticked, _ = play(synced_free, [("tempo", 120.0)] + held)
+    # Not bit-identical: 86 half steps and 43 whole steps round differently.
+    report.check(relative_difference(fast, slow) < 0.01 < relative_difference(fast, unticked),
+                 "a tempo-synced free-running LFO ticks at the host tempo while idle: 86 "
+                 "ticks at 60 BPM leave it where 43 ticks at 120 BPM do (relative difference "
+                 "%.5f; against no ticks %.3f)"
+                 % (relative_difference(fast, slow), relative_difference(fast, unticked)))
+
+    # 6. What voice_tick_idle costs, and that it stays off the forbidden list.
+    d = Machine(path)
+    d.create_metadata()
+    dv = d.create_voice(0)
+    d.apply_defaults([dv])
+    for name, value in free_run.items():
+        d.set_param([dv], names[name], value)
+    d.set_param([dv], names["LFO 2 Retrig"], 0.0)
+    d.instructions = 0
+    d.count_instructions = True
+    hook = d.uc.hook_add(UC_HOOK_BLOCK, d._on_block, begin=d.arena_base,
+                         end=d.arena_base + ARENA_SIZE)
+    d.uc.ctl_flush_tb()
+    for _ in range(64):
+        d.tick_idle(dv)
+    d.uc.hook_del(hook)
+    d.uc.ctl_flush_tb()
+    d.count_instructions = False
+    per_tick = d.instructions / 64.0
+    results["tick_idle_instructions"] = per_tick
+    report.check(per_tick < 400 and not d.is_active(dv) and not d.violations
+                 and not d.forbidden_calls,
+                 "voice_tick_idle with both LFOs free-running: %.0f instructions per call, "
+                 "the voice stays inactive (idle sleep is unaffected), no host call"
+                 % per_tick, "; ".join(d.violations[:2] + d.forbidden_calls[:2]))
+
+    # 7. Each of the 30 modulation parameters does something. Scenes are
+    #    built so the parameter under test matters.
+    lfo_scene = {"Rate": 3.0, "Dest": 1.0, "Depth": 0.5}
+    lfo_tweaks = [("Rate", 9.0, held), ("Shape", 3.0, held), ("Sync", 1.0, held),
+                  ("Retrig", 0.0, [("tick", 60)] + held), ("Dest", 2.0, held),
+                  ("Depth", -0.5, held)]
+    env_scene = {"Attack": 0.05, "Decay": 0.3, "Sustain": 0.5, "Pitch": 0.3}
+    released = [("on", 60), ("render", 30), ("off", 60), ("render", 60)]
+    env_tweaks = [("Attack", 1.0, held), ("Decay", 0.02, held), ("Sustain", 1.0, held),
+                  ("Release", 0.02, released), ("Position", 0.4, held), ("Size", 0.4, held),
+                  ("Texture", 0.3, held), ("Pitch", -0.3, held), ("Density", 0.4, held)]
+    weak = []
+    tested = 0
+    for prefix, scene, tweaks in (("LFO 1 ", lfo_scene, lfo_tweaks),
+                                  ("LFO 2 ", lfo_scene, lfo_tweaks),
+                                  ("Env 1 ", env_scene, env_tweaks),
+                                  ("Env 2 ", env_scene, env_tweaks)):
+        named = {prefix + k: v for k, v in scene.items()}
+        for key, value, script in tweaks:
+            extra = {"Amp Release": 2.0} if key == "Release" else {}
+            a, _ = play(dict(named, **extra), script)
+            b, _ = play(dict(named, **extra, **{prefix + key: value}), script)
+            diff = relative_difference(a, b)
+            tested += 1
+            if not diff > 0.02:
+                weak.append("%s%s (%.3f)" % (prefix, key, diff))
+    report.check(not weak and tested == mote_params.PARAM_COUNT - mote_params.V010_PARAM_COUNT,
+                 "all %d modulation parameters measurably change the output" % tested,
+                 "no effect: " + ", ".join(weak))
+
+    # 8. What the screen shows for the two parameters whose unit depends on
+    #    another parameter.
+    d = Machine(path)
+    d.create_metadata()
+    shown = {}
+    d.patch_values[names["LFO 1 Sync"]] = 0.0
+    shown["rate free"] = d.format_param(names["LFO 1 Rate"], 1.0)
+    d.patch_values[names["LFO 1 Sync"]] = 1.0
+    shown["rate synced"] = d.format_param(names["LFO 1 Rate"], 1.0)
+    shown["rate synced max"] = d.format_param(names["LFO 1 Rate"], 40.0)
+    shown["rate synced min"] = d.format_param(names["LFO 1 Rate"], 0.02)
+    d.patch_values[names["LFO 2 Dest"]] = 4.0
+    shown["depth pitch"] = d.format_param(names["LFO 2 Depth"], 0.5)
+    d.patch_values[names["LFO 2 Dest"]] = 1.0
+    shown["depth position"] = d.format_param(names["LFO 2 Depth"], 0.5)
+    shown["env pitch"] = d.format_param(names["Env 2 Pitch"], -0.25)
+    shown["env size"] = d.format_param(names["Env 1 Size"], 1.0)
+    shown["dest"] = "/".join(d.format_param(names["LFO 1 Dest"], float(i)) for i in range(6))
+    shown["shape"] = "/".join(d.format_param(names["LFO 1 Shape"], float(i)) for i in range(6))
+    want = {"rate free": "1.00 Hz", "rate synced": "1/4", "rate synced max": "1/32",
+            "rate synced min": "8 bars", "depth pitch": "+12.0 st", "depth position": "+50 %",
+            "env pitch": "-6.0 st", "env size": "+100 %",
+            "dest": "Off/Position/Size/Texture/Pitch/Density",
+            "shape": "Sine/Triangle/Saw/Square/S&H/Smooth Rnd"}
+    report.check(shown == want and not d.violations,
+                 "value strings: Rate reads %r free and %r synced; a depth reads %r on Pitch "
+                 "and %r elsewhere; destinations %s"
+                 % (shown["rate free"], shown["rate synced"], shown["depth pitch"],
+                    shown["depth position"], shown["dest"]),
+                 "got %r" % {k: v for k, v in shown.items() if want[k] != v})
+
+    # 9. The ARM binary against the natively compiled engine, modulation on.
+    if mod_reference_path and os.path.exists(mod_reference_path):
+        out, _ = play(MOD_REFERENCE_SCENE, [("on", 60), ("render", 200)])
+        emu = []
+        for k in range(200):
+            left = out[k * 256:k * 256 + 128]
+            right = out[k * 256 + 128:k * 256 + 256]
+            for i in range(BLOCK_SIZE):
+                emu.append(left[i])
+                emu.append(right[i])
+        raw = open(mod_reference_path, "rb").read()
+        ref = struct.unpack("<%df" % (len(raw) // 4), raw)
+        n = min(len(ref), len(emu))
+        ea = sum(a * a for a in ref[:n])
+        eb = sum(b * b for b in emu[:n])
+        dot = sum(a * b for a, b in zip(ref[:n], emu[:n]))
+        corr = dot / math.sqrt(ea * eb) if ea > 0 and eb > 0 else 0.0
+        ratio = math.sqrt(eb / ea) if ea > 0 else 0.0
+        maxdiff = max(abs(a - b) for a, b in zip(ref[:n], emu[:n]))
+        report.check(n == 2 * BLOCK_SIZE * 200 and len(ref) == n and corr > 0.98
+                     and 0.97 < ratio < 1.03,
+                     "ARM binary matches the natively compiled engine with every modulation "
+                     "source routed: correlation %.6f, level ratio %.4f, max sample "
+                     "difference %.2e over %d samples" % (corr, ratio, maxdiff, n))
+        results["native_match_modulated"] = {"correlation": corr, "ratio": ratio,
+                                             "max_diff": maxdiff}
+    else:
+        report.fail("no native reference render of the modulated scene (--mod-reference)")
+
+    report.check(not violations, "no memory-safety violation or forbidden host call in the "
+                 "modulation scenes", "; ".join(violations[:4]))
+
+
+mote_targets = ["Position", "Size", "Texture", "Pitch", "Density"]
+
+
+def run_legacy_patches(path, report, legacy_dir, sample_dir, results=None):
+    """[12b] Patches saved by Mote 0.1.0 (22 parameters + Voice Sleep) loaded
+    by this build the way the firmware loads them: by position."""
+    import patch_codec
+    print("\n[12b] Backward compatibility: Mote 0.1.0 patches in this build")
+    names = sorted(n for n in os.listdir(legacy_dir) if n.endswith(".patch"))
+    report.check(len(names) == 5, "%d patches from the 0.1.0 release in %s"
+                 % (len(names), os.path.relpath(legacy_dir)))
+    m = Machine(path)
+    meta = m.create_metadata()
+    params = firmware_params(meta)
+    v010 = mote_params.V010_PARAM_COUNT
+    report.check(len(params) == mote_params.PARAM_COUNT_WITH_VOICE_SLEEP
+                 and params[-1]["name"] == "Voice Sleep",
+                 "the firmware's parameter list for this build: %d of Mote's + Voice Sleep at "
+                 "index %d (it was at index %d in 0.1.0)" % (len(params) - 1, len(params) - 1, v010))
+    landing = params[v010]
+    report.info("index %d now holds %r: range %g..%g, default %g"
+                % (v010, landing["name"], landing["min"], landing["max"], landing["default"]))
+
+    all_ok = True
+    for name in names:
+        patch, _tail = patch_codec.decode_patch(open(os.path.join(legacy_dir, name), "rb").read())
+        stored = [p["value"] for p in patch["params"]]
+        accepted, values, notes = firmware_deserialize(
+            params, stored, patch["instrumentTypeId"] == m.header.type_id_play_tracker)
+        problems = []
+        if not accepted:
+            problems.append("the firmware would reject it")
+        if len(stored) != mote_params.V010_PARAM_COUNT_WITH_VOICE_SLEEP:
+            problems.append("%d stored values, expected %d" % (len(stored), v010 + 1))
+        if accepted:
+            # Every 0.1.0 knob lands on the same parameter with the same value.
+            for i in range(v010):
+                if values[i] != stored[i]:
+                    problems.append("%s: stored %r, loaded %r" % (params[i]["name"], stored[i],
+                                                                 values[i]))
+                if params[i]["name"] != mote_params.GOLDEN_PARAMS[i][1]:
+                    problems.append("index %d is now %s" % (i, params[i]["name"]))
+            # Every 0.2 parameter, and Voice Sleep, at its default.
+            for i in range(v010, len(params)):
+                if values[i] != params[i]["default"]:
+                    problems.append("%s loads as %r, default is %r"
+                                    % (params[i]["name"], values[i], params[i]["default"]))
+        all_ok = all_ok and not problems
+        report.check(not problems,
+                     "%-20s %d values: indices 0-%d land on the same 22 parameters unchanged; "
+                     "stored Voice Sleep %g at index %d -> %s; all %d new parameters and Voice "
+                     "Sleep at their defaults"
+                     % (name, len(stored), v010 - 1, stored[v010], v010,
+                        "default LFO 1 Rate" if not notes else notes[0],
+                        len(params) - 1 - v010), "; ".join(problems[:4]))
+
+    # The other value a 0.1.0 patch can hold at index 22: Voice Sleep Off.
+    patch, _tail = patch_codec.decode_patch(open(os.path.join(legacy_dir, names[0]), "rb").read())
+    stored = [p["value"] for p in patch["params"]]
+    stored[v010] = 0.0
+    _acc, values, notes = firmware_deserialize(params, stored, True)
+    report.check(values[v010] == landing["default"] and values[-1] == 1.0 and len(notes) == 1,
+                 "a 0.1.0 patch saved with Voice Sleep Off (0 at index %d): %s. "
+                 "Voice Sleep itself comes back On - the one thing such a patch loses"
+                 % (v010, notes[0] if notes else "?"))
+    # Control: the argument depends on the range of the parameter at index
+    # 22. With a parameter whose range includes 0 there, the stored 0 would
+    # be taken as a real value.
+    fake = list(params)
+    fake[v010] = dict(landing, min=0.0, default=0.5)
+    _acc, values, notes = firmware_deserialize(fake, stored, True)
+    report.check(values[v010] == 0.0 and not notes,
+                 "control: if index %d had a range that includes 0, the stale Voice Sleep "
+                 "value would stick (so this check can fail)" % v010)
+
+    # Heard: each 0.1.0 patch plays identically whether loaded by position
+    # (as above) or with every new parameter pushed explicitly to default.
+    worst = 0.0
+    for name in names:
+        patch, _tail = patch_codec.decode_patch(open(os.path.join(legacy_dir, name), "rb").read())
+        stored = [p["value"] for p in patch["params"]]
+        _acc, values, _notes = firmware_deserialize(params, stored, True)
+        leaf = patch["samples"][0]["filePath"].partition("/")[2]
+        pcm, channels, rate = read_wav_pcm(os.path.join(sample_dir, leaf))
+        renders = []
+        for use_loader in (True, False):
+            d = Machine(path)
+            d.create_metadata()
+            dv = d.create_voice(0)
+            d.apply_defaults([dv])
+            if use_loader:
+                for i in range(len(params) - 1):
+                    d.set_param([dv], i, values[i])
+            else:
+                for i in range(v010):
+                    d.set_param([dv], i, stored[i])
+            d.set_sample(pcm, channels=channels, rate=rate, guard="after")
+            d.note_on(dv, 60, 100)
+            renders.append(flatten([d.render(dv) for _ in range(120)]))
+            all_ok = all_ok and not d.violations
+        worst = max(worst, max(abs(a - b) for a, b in zip(*renders)))
+        all_ok = all_ok and stats_of(renders[0]) > 0.003
+    report.check(worst == 0.0 and all_ok,
+                 "the five 0.1.0 patches, loaded by position, render bit-identically to the "
+                 "same 22 values on an otherwise default patch (modulation off)",
+                 "max difference %g" % worst)
+
+
+def stats_of(samples):
+    return math.sqrt(sum(v * v for v in samples) / max(1, len(samples)))
+
+
 def run_mote(path, report, sample_path, reference_path=None, json_out=None,
-             map_path=None, cpu_baseline=None):
+             map_path=None, cpu_baseline=None, mod_reference_path=None,
+             legacy_dir=None, sample_dir=None):
     results = {}
     h = Header(open(path, "rb").read())
 
@@ -1002,13 +1564,15 @@ def run_mote(path, report, sample_path, reference_path=None, json_out=None,
                  "randomize_patch present <=> HAS_RANDOMIZE_PATCH flag")
     report.check(not (h.flags & FLAG_TICK_IDLE) and m.api_tick_idle_raw == 0
                  if not (h.flags & FLAG_TICK_IDLE) else bool(m.api.get("voice_tick_idle")),
-                 "voice_tick_idle NULL <=> HAS_VOICE_TICK_IDLE flag clear")
+                 "voice_tick_idle present <=> HAS_VOICE_TICK_IDLE flag (flag is %s)"
+                 % ("set" if h.flags & FLAG_TICK_IDLE else "clear"))
     report.check(m.api.get("voice_render_post_process", 0) == 0,
                  "voice_render_post_process is NULL (voice sleeps without a 32-block tail)")
 
     print("\n[2] create_metadata (what the Patch Editor will show)")
     meta = m.create_metadata()
-    check_metadata(m, report, {"param_count": 22})
+    check_metadata(m, report, {"param_count": mote_params.PARAM_COUNT, "golden": True,
+                               "tiles": mote_params.EXPECTED_TILES})
     results["params"] = [{"id": pid, **p} for pid, p in sorted(meta["params"].items())]
     results["pages"] = meta["flat"]
     results["macros"] = [{"index": i, **mac} for i, mac in sorted(meta["macros"].items())]
@@ -1020,7 +1584,7 @@ def run_mote(path, report, sample_path, reference_path=None, json_out=None,
     bad = []
     for pid, p in sorted(meta["params"].items()):
         texts = [m.format_param(pid, v) for v in (p["min"], p["default"], p["max"])]
-        report.info("%2d %-14s %-12s | %-12s | %-12s" % (pid, p["name"], *texts))
+        report.info("%2d %-15s %-12s | %-12s | %-12s" % (pid, p["name"], *texts))
         for t in texts:
             if not t or len(t) > 31 or any(ord(c) < 32 or ord(c) > 126 for c in t):
                 bad.append("%s -> %r" % (p["name"], t))
@@ -1186,9 +1750,12 @@ def run_mote(path, report, sample_path, reference_path=None, json_out=None,
     report.info("Amp Release    0.05 s -> idle after %d blocks; 2 s -> %d blocks" % (short, long_))
     if not long_ > 4 * short:
         weak.append("Amp Release")
-    report.check(not weak, "all %d parameters measurably change the output" % len(meta["params"]),
-                 "no effect: " + ", ".join(weak))
+    report.check(not weak, "all %d parameters of 0.1.0 measurably change the output "
+                 "(the 30 modulation parameters are checked in [7b])"
+                 % mote_params.V010_PARAM_COUNT, "no effect: " + ", ".join(weak))
     m.apply_defaults(voices)
+
+    run_modulation(path, report, meta, (pcm, channels, rate), mod_reference_path, results)
 
     print("\n[8] Bounds: awkward samples, extreme parameters, source swapped mid-note")
     before = len(m.violations)
@@ -1281,9 +1848,10 @@ def run_mote(path, report, sample_path, reference_path=None, json_out=None,
         if d.violations or not after["finite"] or silent:
             stuck.append("%r: rms %.4f -> %.4f finite=%s %s"
                          % (value, good["rms"], after["rms"], after["finite"], d.violations[:1]))
-    report.check(not stuck, "NaN / +inf / -inf written to all 22 parameters of a sounding "
+    report.check(not stuck, "NaN / +inf / -inf written to all %d parameters of a sounding "
                  "voice: output stays finite, and with NaN it stays audible (NaN is "
-                 "replaced by the default instead of sticking)", "; ".join(stuck))
+                 "replaced by the default instead of sticking)" % len(meta["params"]),
+                 "; ".join(stuck))
 
     before = len(m.violations)
     m.apply_defaults(voices)
@@ -1407,15 +1975,35 @@ def run_mote(path, report, sample_path, reference_path=None, json_out=None,
     scenes = [
         ("default patch, 1 voice", {}, 1),
         ("default patch, %d voices" % len(voices), {}, len(voices)),
+        # Routed so that the grain load stays that of the default patch: the
+        # difference from the first line is the cost of the modulation.
+        ("default patch + 2 LFOs + 2 envelopes routed, 1 voice",
+         {"LFO 1 Rate": 5.0, "LFO 1 Dest": 1.0, "LFO 1 Depth": 0.3,
+          "LFO 2 Rate": 9.0, "LFO 2 Shape": 5.0, "LFO 2 Sync": 1.0, "LFO 2 Dest": 3.0,
+          "LFO 2 Depth": 0.2,
+          "Env 1 Sustain": 1.0, "Env 1 Position": 0.1, "Env 1 Texture": 0.1,
+          "Env 2 Sustain": 1.0, "Env 2 Position": -0.1, "Env 2 Texture": -0.1}, 1),
         ("dense cloud (120 Hz, 250 ms, filter on), 1 voice",
          {"Density": 120.0, "Size": 0.25, "Cutoff": 2000.0, "Jitter": 1.0}, 1),
         ("dense cloud (120 Hz, 250 ms, filter on), %d voices" % len(voices),
          {"Density": 120.0, "Size": 0.25, "Cutoff": 2000.0, "Jitter": 1.0}, len(voices)),
+        # The same cloud with both LFOs and both envelopes routed. Density is
+        # pushed up (it clamps at its maximum) and Size stays long, so the
+        # grain pool is as full as it gets.
+        ("dense cloud + 2 LFOs + 2 envelopes routed, %d voices" % len(voices),
+         {"Density": 120.0, "Size": 0.25, "Cutoff": 2000.0, "Jitter": 1.0,
+          "LFO 1 Rate": 5.0, "LFO 1 Dest": 1.0, "LFO 1 Depth": 0.3,
+          "LFO 2 Rate": 9.0, "LFO 2 Shape": 5.0, "LFO 2 Sync": 1.0, "LFO 2 Dest": 4.0,
+          "LFO 2 Depth": 0.05,
+          "Env 1 Sustain": 1.0, "Env 1 Size": 0.2, "Env 1 Density": 1.0, "Env 1 Position": 0.1,
+          "Env 1 Texture": 0.1, "Env 1 Pitch": 0.02,
+          "Env 2 Sustain": 1.0, "Env 2 Texture": 0.2, "Env 2 Size": 0.1, "Env 2 Density": 0.5,
+          "Env 2 Position": -0.1, "Env 2 Pitch": -0.02}, len(voices)),
     ]
     for label, changes, nvoices in scenes:
         per_block = measure(changes, nvoices)
         cpu[label] = per_block
-        report.info("%-52s %8.0f instr/block = %6.1f instr/sample/voice = %4.1f %% of a "
+        report.info("%-56s %8.0f instr/block = %6.1f instr/sample/voice = %4.1f %% of a "
                     "600 MHz core at 1 cycle/instr"
                     % (label, per_block, per_block / BLOCK_SIZE / nvoices,
                        100.0 * per_block / budget))
@@ -1433,9 +2021,9 @@ def run_mote(path, report, sample_path, reference_path=None, json_out=None,
                 b.render(voice)
         base = instructions_per_block(b, bv)
         label = "%s default patch, %d voices (its maximum)" % (b.header.code_name, len(bv))
-        report.info("%-52s %8.0f instr/block = %6.1f instr/sample/voice = %4.1f %% of a "
+        report.info("%-56s %8.0f instr/block = %6.1f instr/sample/voice = %4.1f %% of a "
                     "600 MHz core at 1 cycle/instr"
-                    % (label[:52], base, base / BLOCK_SIZE / len(bv), 100.0 * base / budget))
+                    % (label[:56], base, base / BLOCK_SIZE / len(bv), 100.0 * base / budget))
         results["cpu_baseline"] = {"engine": b.header.code_name, "voices": len(bv),
                                    "instructions_per_block": base}
         report.check(worst <= 1.5 * base,
@@ -1524,8 +2112,11 @@ def run_mote(path, report, sample_path, reference_path=None, json_out=None,
                 m.midi(v, MIDI_PITCH_BEND, pitch_bend=(next(cov_rng) % 16384) - 8192)
             elif kind == 4 and step % 50 == 4:
                 m.set_sample(None if step % 100 == 4 else pcm, channels=channels, rate=rate)
+            elif kind == 5:
+                m.set_tempo(40.0 + next(cov_rng) % 200)
             m.render(v)
-            m.is_active(v)
+            if not m.is_active(v):
+                m.tick_idle(v)
         m.uc.hook_del(hook)
         m.uc.ctl_flush_tb()
         coverage, m.coverage = m.coverage, None
@@ -1537,9 +2128,10 @@ def run_mote(path, report, sample_path, reference_path=None, json_out=None,
                     if start <= offset < end:
                         found.add(origin.split("(")[1].rstrip(")").replace("lib_a-", "").replace(".o", ""))
             return sorted(found)
-        render_blocks = coverage.get("voice_render_audio", set()) | coverage.get("voice_is_active", set())
+        render_blocks = coverage.get("voice_render_audio", set()) | \
+            coverage.get("voice_is_active", set()) | coverage.get("voice_tick_idle", set())
         report.check(len(render_blocks) > 100 and not libraries(render_blocks),
-                     "voice_render_audio and voice_is_active: %d distinct code blocks executed "
+                     "voice_render_audio, voice_tick_idle and voice_is_active: %d distinct code blocks executed "
                      "over 400 randomized steps, none inside a runtime library (%d library "
                      "code ranges checked) - the render path calls no libc, libm or libgcc"
                      % (len(render_blocks), len(ranges)),
@@ -1558,6 +2150,11 @@ def run_mote(path, report, sample_path, reference_path=None, json_out=None,
             m.plugin("voice_reset", [voice])
         m.set_sample(pcm, channels=channels, rate=rate, guard="after")
         m.apply_defaults(voices)
+
+    if legacy_dir and sample_dir:
+        run_legacy_patches(path, report, legacy_dir, sample_dir, results)
+    else:
+        report.fail("no 0.1.0 patches given (--legacy-patch-dir and --sample-dir)")
 
     print("\n[12] Teardown, eviction and reload")
     before = len(m.violations)
@@ -1625,32 +2222,40 @@ def run_patches(path, report, patch_dir, sample_dir):
     import patch_codec
     print("\n[13] Factory patches played through the plugin")
     names = sorted(n for n in os.listdir(patch_dir) if n.endswith(".patch"))
-    report.check(3 <= len(names) <= 5, "%d factory patches found" % len(names))
+    report.check(5 <= len(names) <= 8, "%d factory patches found" % len(names))
     renders = {}
+    modulated = 0
     for name in names:
         patch, _tail = patch_codec.decode_patch(open(os.path.join(patch_dir, name), "rb").read())
         m = Machine(path)
         meta = m.create_metadata()
+        names_by = {d["name"]: pid for pid, d in meta["params"].items()}
         h = m.header
         voices = [m.create_voice(i) for i in range(h.max_voices)]
         m.apply_defaults(voices)
-        count = min(len(meta["params"]), len(patch["params"]))
-        reset = []
-        for pid in range(count):
-            p = meta["params"][pid]
-            value = patch["params"][pid]["value"]
-            if value is None:
-                value = p["default"]
-            if not (p["min"] <= value <= p["max"]):
-                reset.append(p["name"])       # the firmware would restore the default
-                value = p["default"]
-            m.set_param(voices, pid, value)
+        params = firmware_params(meta)
+        stored = [p["value"] for p in patch["params"]]
+        legacy = len(stored) == mote_params.V010_PARAM_COUNT_WITH_VOICE_SLEEP
+        accepted, values, reset = firmware_deserialize(
+            params, stored, patch["instrumentTypeId"] == h.type_id_play_tracker)
+        if legacy:
+            # A 0.1.0 file: its Voice Sleep value sits on LFO 1 Rate. "On"
+            # (1) is that parameter's default; nothing may be reset.
+            reset = reset + ([] if stored[-1] == 1.0 else ["Voice Sleep was not On"])
+        for pid in range(len(meta["params"]) if accepted else 0):
+            m.set_param(voices, pid, values[pid])
+        routed = accepted and (
+            any(values[names_by["LFO %d Dest" % i]] > 0 and values[names_by["LFO %d Depth" % i]] != 0
+                for i in (1, 2)) or
+            any(values[names_by["Env %d %s" % (i, t)]] != 0 for i in (1, 2) for t in mote_targets))
         sample_path = patch["samples"][0]["filePath"]
         folder, _, leaf = sample_path.partition("/")
         local = os.path.join(sample_dir, leaf)
-        okay = (patch["instrumentTypeId"] == h.type_id_play_tracker and folder == h.code_name
-                and os.path.exists(local) and not reset
-                and len(patch["params"]) in (len(meta["params"]), len(meta["params"]) + 1))
+        okay = (accepted and patch["instrumentTypeId"] == h.type_id_play_tracker
+                and folder == h.code_name and os.path.exists(local) and not reset
+                and len(stored) in (len(params), mote_params.V010_PARAM_COUNT_WITH_VOICE_SLEEP)
+                and routed == (not legacy))
+        modulated += 1 if routed else 0
         if os.path.exists(local):
             pcm, channels, rate = read_wav_pcm(local)
             m.set_sample(pcm, channels=channels, rate=rate, guard="after")
@@ -1669,10 +2274,11 @@ def run_patches(path, report, patch_dir, sample_dir):
         st = stats(mix)
         renders[name] = [v for left, right in mix for v in left + right]
         report.check(okay and not m.violations and st["finite"] and st["rms"] > 0.003,
-                     "%-20s type id %d, %d params, sample %s: 4-note chord for 1.2 s "
+                     "%-20s type id %d, %d params (%s), sample %s: 4-note chord for 1.2 s "
                      "rms=%.4f peak=%.4f (sum of %d voices)"
-                     % (name, patch["instrumentTypeId"], len(patch["params"]), sample_path,
-                        st["rms"], st["peak"], len(voices)),
+                     % (name, patch["instrumentTypeId"], len(patch["params"]),
+                        "0.1.0 file, no modulation" if legacy else "0.2 file, modulation routed",
+                        sample_path, st["rms"], st["peak"], len(voices)),
                      "; ".join(m.violations[:2]) or "reset=%s exists=%s" % (reset, os.path.exists(local)))
     keys = sorted(renders)
     distinct = True
@@ -1683,6 +2289,9 @@ def run_patches(path, report, patch_dir, sample_dir):
             if math.sqrt(sum((x - y) ** 2 for x, y in zip(a, b)) / energy) < 0.2:
                 distinct = False
     report.check(distinct, "the patches sound different from one another")
+    report.check(2 <= modulated <= 3 and len(names) - modulated == 5,
+                 "%d patches use the modulation, %d are the 0.1.0 patches"
+                 % (modulated, len(names) - modulated))
 
 
 def run_self_test(path, report):
@@ -1761,6 +2370,9 @@ def main():
     parser.add_argument("psyn", help="plugin under test (MOTE.psyn)")
     parser.add_argument("--sample", help="16-bit WAV to load into the sample slot")
     parser.add_argument("--reference", help="native float32 stereo render of scene [6]")
+    parser.add_argument("--mod-reference", help="native float32 stereo render of the "
+                        "modulated scene of [7b]")
+    parser.add_argument("--legacy-patch-dir", help="patches saved by Mote 0.1.0")
     parser.add_argument("--baseline", action="append", default=[],
                         help="known-good .psyn to run first (repeatable)")
     parser.add_argument("--json", help="write measurements to this file")
@@ -1793,7 +2405,8 @@ def main():
         elif os.path.basename(args.psyn).upper().startswith("MOTE") and args.sample:
             run_self_test(args.psyn, report)
             run_mote(args.psyn, report, args.sample, args.reference, args.json,
-                     args.map, args.cpu_baseline)
+                     args.map, args.cpu_baseline, args.mod_reference,
+                     args.legacy_patch_dir, args.sample_dir)
             if args.patch_dir and args.sample_dir:
                 run_patches(args.psyn, report, args.patch_dir, args.sample_dir)
         else:
