@@ -43,6 +43,21 @@ Working name: code name `MOTE`, display name `Mote`. **Do not** use the names "M
 - Everything committed in small, logical commits (`git add <files>` by name, never `git add -A`). No push (no remote).
 - Final report written to `~/projects/Tracker/REPORT.md`: what was built, how it was verified, section sizes, CPU estimate (cycles or ops per sample per voice, rough is fine), deviations from this brief, and what still needs hardware testing.
 
+## Addendum: ship it to a device (owner: Fable)
+
+A previous worker made one commit (`3643ee6`: `dependencies.sh` pinning tracker-ce, beads and stmlib sparse checkouts, LICENSE, .gitignore). Review it, keep what is right, fix what is not, then carry the work all the way to an **installable release**, on top of everything in the Definition of done above:
+
+1. **Binary compatibility with the real loader.** The `.psyn` must be loadable by the firmware's actual loader, not just produced by `psyn_builder.py`. Fetch the loader source (`synth/source/synths/PsynLoader.*` and whatever it depends on in tracker-ce, at the pinned SHA) and verify against it: header magic/version/flags, ABI version, required exported entry points, relocation types used by your ELF (only types the loader handles), section sizes within `PsynLoader::kArenaSize`, alignment, and that no unresolved/forbidden symbols are pulled in (e.g. libc calls the host API does not provide, `__aeabi_*` helpers, static constructors the loader does not run). If practical, build a host-side harness that runs the loader's header parsing + relocation logic over `MOTE.psyn` (compiled natively, with hardware bits stubbed) and confirms it accepts the file. Also compare header fields against a factory prebuilt (`synth/prebuilt/*.psyn`) and the SDK's own `OXIDE.psyn` built with the same toolchain. If the host toolchain (GCC 15.3) vs the SDK's expected 10.3 is a risk, say so and prefer whichever the loader evidence supports.
+2. **Release bundle.** Produce `dist/Mote-<version>/` and a matching `dist/Mote-<version>.zip` laid out as the **SD-card root**, so the user unzips it onto the card:
+   - `System/Synths/MOTE.psyn` (check the exact path the CE firmware scans — the docs mention both `/System/Synths/` and `/.system/Synths/` on Tracker CE; resolve it from the firmware source and use the right one; if the firmware checks both, say so)
+   - `System/Synths/Samples/MOTE/` with 2–3 small, license-clean demo samples you generate yourself (16-bit WAV)
+   - `System/Synths/Patches/MOTE/` with 3–5 factory `.patch` files whose format you verify against the firmware/SDK patch serializer (only include them if you can prove the format; otherwise omit and say why)
+   - `INSTALL.md`: requirements (Tracker+ or Tracker Mini on Tracker CE firmware, the minimum CE version that has `.psyn` support — find it in CHANGELOG), step-by-step install, how to pick the engine on a synth track and load a sample into the Source slot, parameter page guide, uninstall, and troubleshooting (engine not listed, sample slot empty, silence).
+3. **`make release`** reproduces the bundle and zip from a clean checkout after `./dependencies.sh`.
+4. **REPORT.md** gains a section "Ready to install?" listing exactly what was verified on the desktop (with commands and outputs) and what can only be checked on the device, plus a short on-device test checklist the user can follow in 5 minutes.
+
+The user will install this on real hardware. Treat "it builds" as nowhere near done: anything that would make the firmware reject or crash on the file is the main risk to retire.
+
 ## Out of scope / do not
 
 - Do not flash or touch any hardware. Hardware verification is explicitly unverified — say so in REPORT.md.
