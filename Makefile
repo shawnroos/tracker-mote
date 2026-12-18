@@ -269,7 +269,8 @@ RELEASE_INPUTS := --psyn $(BUILD)/MOTE.psyn --samples $(BUILD)/samples \
 
 # make_release.py must not leave an unverified zip behind when it fails.
 test-release: check
-	$(VENV_PY) $(ROOT)/tools/test_release.py --python $(VENV_PY) $(RELEASE_INPUTS)
+	$(VENV_PY) $(ROOT)/tools/test_release.py --python $(VENV_PY) $(RELEASE_INPUTS) \
+	  --expect-version $(VERSION)
 
 release: all test render check test-release
 	$(VENV_PY) $(ROOT)/tools/make_release.py --version $(VERSION) \
@@ -279,6 +280,13 @@ release: all test render check test-release
 # released firmware tags.
 check-releases:
 	$(ROOT)/tools/compare_releases.sh
+
+# Not part of `make verify` (it takes a few minutes): applies each deliberate
+# defect listed in tools/mutants.py to a scratch copy and requires the tests
+# to fail. Needs a finished `make check` (it reuses build/ for the release
+# script tests).
+mutants: check
+	$(VENV_PY) $(ROOT)/tools/mutants.py --root $(ROOT) --python $(VENV_PY)
 
 verify: release
 	@echo "All builds, tests and checks passed. Bundle: $(DIST)/Mote-$(VERSION).zip"
