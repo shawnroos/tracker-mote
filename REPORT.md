@@ -413,7 +413,7 @@ a mono sample.
 
 Not addressed, because the brief did not ask: the review's residual notes on
 the `SdPaths` fallback root, worst-case pitch and stereo sources in the CPU
-measurement, and the length of `psyn_emu.py` (now 2,388 lines).
+measurement, and the length of `psyn_emu.py` (now 2,424 lines).
 
 ## Deviations and decisions
 
