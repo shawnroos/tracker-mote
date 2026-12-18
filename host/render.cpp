@@ -7,6 +7,8 @@
 // that goes into MOTE.psyn (src/mote_engine.h), prints peak / RMS for each,
 // and fails (non-zero exit) if a scene is silent, clips, contains a
 // non-finite value, or does not differ measurably from the reference scene.
+// Scenes 07-12 show the modulation: for each, the range every target covered
+// and the difference from the same scene with the modulation off.
 
 #include <cmath>
 #include <cstdio>
@@ -31,6 +33,16 @@ struct Scene {
   mote::Params params;
   std::vector<NoteEvent> events;
   double seconds;
+  float tempo = 120.0f;
+  bool use_tone = false;  // play the built-in tone instead of the sample
+};
+
+// What the modulation did to the first voice during a scene: the lowest and
+// highest value each target took while that voice was sounding.
+struct ModTrace {
+  float lo[mote::kNumModTargets];
+  float hi[mote::kNumModTargets];
+  bool any = false;
 };
 
 struct Stats {
@@ -41,7 +53,9 @@ struct Stats {
 
 constexpr int kVoices = 4;
 
-std::vector<float> RenderScene(const Scene& scene, const mote::SampleView& sample) {
+std::vector<float> RenderScene(const Scene& scene, const mote::SampleView& loaded,
+                               ModTrace* trace = nullptr) {
+  const mote::SampleView sample = scene.use_tone ? mote::SampleView() : loaded;
   std::vector<std::unique_ptr<mote::Engine>> owned;
   std::vector<mote::Engine*> engine_list;
   for (int v = 0; v < kVoices; ++v) {
@@ -81,7 +95,15 @@ std::vector<float> RenderScene(const Scene& scene, const mote::SampleView& sampl
       if (!engines[v].active()) {
         continue;
       }
-      engines[v].Render(sample, l, r, n);
+      engines[v].Render(sample, l, r, n, scene.tempo);
+      if (v == 0 && trace) {
+        for (int t = 0; t < mote::kNumModTargets; ++t) {
+          const float value = engines[v].modulated(t);
+          trace->lo[t] = trace->any ? std::min(trace->lo[t], value) : value;
+          trace->hi[t] = trace->any ? std::max(trace->hi[t], value) : value;
+        }
+        trace->any = true;
+      }
       for (int i = 0; i < n; ++i) {
         out[(start + i) * 2] += l[i];
         out[(start + i) * 2 + 1] += r[i];
@@ -317,6 +339,208 @@ int main(int argc, char** argv) {
     std::printf("  %-26s %.3f\n", tweak.name, d);
     if (d < 0.02) {
       std::printf("  FAIL: parameter has no measurable effect\n");
+      ok = false;
+    }
+  }
+
+  // ---- Modulation scenes ------------------------------------------------
+  // One scene per kind of routing. For each: level, the range every target
+  // covered on the first voice, and the difference from the same scene with
+  // the modulation switched off. A routed target must move, an unrouted one
+  // must stay exactly on its knob, and the audio must change.
+  std::vector<Scene> mod_scenes;
+  const auto lfo = [](mote::Params* p, int index, float rate, int shape, int target,
+                      float depth, bool sync = false, bool retrigger = true) {
+    p->lfo[index].rate = rate;
+    p->lfo[index].shape = shape;
+    p->lfo[index].destination = target + 1;
+    p->lfo[index].depth = depth;
+    p->lfo[index].sync = sync;
+    p->lfo[index].retrigger = retrigger;
+  };
+  {
+    Scene s{"07_lfo1_sine_position", "LFO 1 sine 0.5 Hz -> Position +/-30 %", {}, {}, 6.0};
+    s.params.position = 0.5f;
+    s.params.position_random = 0.02f;
+    lfo(&s.params, 0, 0.5f, mote::LFO_SHAPE_SINE, mote::MOD_TARGET_POSITION, 0.3f);
+    s.events = {{0.0, 60, 0.8f}, {5.0, -1, 0.0f}};
+    mod_scenes.push_back(s);
+  }
+  {
+    Scene s{"08_lfo1_square_pitch_sync", "LFO 1 square, tempo 1/4 at 120 BPM -> Pitch +/-7 st (built-in tone)",
+            {}, {}, 4.0};
+    s.use_tone = true;
+    s.params.position = 0.5f;
+    s.params.position_random = 0.0f;
+    s.params.jitter = 0.0f;
+    s.params.size = 0.12f;
+    s.params.density = 20.0f;
+    s.params.texture = 0.0f;
+    lfo(&s.params, 0, 1.0f, mote::LFO_SHAPE_SQUARE, mote::MOD_TARGET_PITCH, 7.0f / 24.0f, true);
+    s.events = {{0.0, 60, 0.8f}, {3.5, -1, 0.0f}};
+    mod_scenes.push_back(s);
+  }
+  {
+    Scene s{"09_lfo2_sh_density_lfo1_texture", "LFO 2 S&H 4 Hz -> Density, LFO 1 smooth random -> Texture",
+            {}, {}, 6.0};
+    s.params.size = 0.05f;
+    lfo(&s.params, 1, 4.0f, mote::LFO_SHAPE_SAMPLE_HOLD, mote::MOD_TARGET_DENSITY, 0.4f);
+    lfo(&s.params, 0, 1.5f, mote::LFO_SHAPE_SMOOTH_RANDOM, mote::MOD_TARGET_TEXTURE, 0.6f, false, false);
+    s.events = {{0.0, 60, 0.8f}, {5.0, -1, 0.0f}};
+    mod_scenes.push_back(s);
+  }
+  {
+    Scene s{"10_env1_pitch_density_size", "Env 1 (A 3 ms, D 400 ms) -> Pitch +12 st, Density, Size at once",
+            {}, {}, 5.0};
+    s.params.density = 8.0f;
+    s.params.size = 0.12f;
+    s.params.env[0].attack = 0.003f;
+    s.params.env[0].decay = 0.4f;
+    s.params.env[0].sustain = 0.0f;
+    s.params.env[0].depth[mote::MOD_TARGET_PITCH] = 0.5f;
+    s.params.env[0].depth[mote::MOD_TARGET_DENSITY] = 0.5f;
+    s.params.env[0].depth[mote::MOD_TARGET_SIZE] = -0.08f;
+    s.events = {{0.0, 60, 0.9f}, {1.0, -1, 0.0f}, {1.5, 55, 0.9f}, {2.5, -1, 0.0f},
+                {3.0, 67, 0.9f}, {4.0, -1, 0.0f}};
+    mod_scenes.push_back(s);
+  }
+  {
+    Scene s{"11_env2_position_sweep", "Env 2 (A 2 s, S 100 %) -> Position +50 %", {}, {}, 6.0};
+    s.params.position = 0.1f;
+    s.params.position_random = 0.02f;
+    s.params.env[1].attack = 2.0f;
+    s.params.env[1].sustain = 1.0f;
+    s.params.env[1].depth[mote::MOD_TARGET_POSITION] = 0.5f;
+    s.events = {{0.0, 60, 0.8f}, {4.5, -1, 0.0f}};
+    mod_scenes.push_back(s);
+  }
+  {
+    Scene s{"12_all_sources", "both LFOs and both envelopes routed, 3 notes", {}, {}, 6.0};
+    lfo(&s.params, 0, 0.3f, mote::LFO_SHAPE_TRIANGLE, mote::MOD_TARGET_POSITION, 0.25f, false, false);
+    lfo(&s.params, 1, 2.6f, mote::LFO_SHAPE_SAW, mote::MOD_TARGET_SIZE, 0.15f, true);
+    s.params.env[0].attack = 0.003f;
+    s.params.env[0].decay = 0.3f;
+    s.params.env[0].depth[mote::MOD_TARGET_PITCH] = 0.25f;
+    s.params.env[0].depth[mote::MOD_TARGET_DENSITY] = 0.3f;
+    s.params.env[1].attack = 1.0f;
+    s.params.env[1].sustain = 1.0f;
+    s.params.env[1].depth[mote::MOD_TARGET_TEXTURE] = -0.4f;
+    s.events = {{0.0, 60, 0.9f}, {0.5, 67, 0.8f}, {1.0, 72, 0.8f}, {4.5, -1, 0.0f}};
+    mod_scenes.push_back(s);
+  }
+
+  const char* target_names[mote::kNumModTargets] = {"Position", "Size", "Texture", "Pitch",
+                                                    "Density"};
+  const char* target_format[mote::kNumModTargets] = {"%.3f..%.3f", "%.0f..%.0f ms",
+                                                     "%.2f..%.2f", "%+.1f..%+.1f st",
+                                                     "%.1f..%.1f Hz"};
+  std::printf("\nmodulation scenes:\n%-32s %8s %8s %10s  %s\n", "scene", "peak", "rms",
+              "vs no mod", "description");
+  for (const Scene& scene : mod_scenes) {
+    ModTrace trace;
+    const std::vector<float> out = RenderScene(scene, sample, &trace);
+    Scene plain = scene;
+    for (int i = 0; i < mote::kNumLfos; ++i) {
+      plain.params.lfo[i].destination = mote::kLfoDestinationOff;
+    }
+    for (int i = 0; i < mote::kNumModEnvelopes; ++i) {
+      for (int t = 0; t < mote::kNumModTargets; ++t) {
+        plain.params.env[i].depth[t] = 0.0f;
+      }
+    }
+    ModTrace plain_trace;
+    const std::vector<float> reference = RenderScene(plain, sample, &plain_trace);
+    const Stats st = Measure(out);
+    const double difference = RelativeDifference(reference, out);
+    std::printf("%-32s %8.4f %8.4f %10.3f  %s\n", scene.name, st.peak, st.rms, difference,
+                scene.what);
+    if (!st.finite || st.rms < 0.005 || st.peak >= 0.999) {
+      std::printf("  FAIL: silent, clipping or non-finite\n");
+      ok = false;
+    }
+    if (difference < 0.05) {
+      std::printf("  FAIL: the modulation does not change the audio\n");
+      ok = false;
+    }
+    // Which targets this scene routes.
+    bool routed[mote::kNumModTargets] = {false, false, false, false, false};
+    for (int i = 0; i < mote::kNumLfos; ++i) {
+      const mote::LfoParams& p = scene.params.lfo[i];
+      if (p.destination > 0 && p.depth != 0.0f) {
+        routed[p.destination - 1] = true;
+      }
+    }
+    for (int i = 0; i < mote::kNumModEnvelopes; ++i) {
+      for (int t = 0; t < mote::kNumModTargets; ++t) {
+        routed[t] = routed[t] || scene.params.env[i].depth[t] != 0.0f;
+      }
+    }
+    for (int t = 0; t < mote::kNumModTargets; ++t) {
+      const float scale = t == mote::MOD_TARGET_SIZE ? 1000.0f : 1.0f;
+      const bool moved = trace.hi[t] != trace.lo[t];
+      if (routed[t]) {
+        char range[64];
+        std::snprintf(range, sizeof(range), target_format[t], trace.lo[t] * scale,
+                      trace.hi[t] * scale);
+        std::printf("    %-8s moved over %s (knob at ", target_names[t], range);
+        std::printf(target_format[t], plain_trace.lo[t] * scale, plain_trace.hi[t] * scale);
+        std::printf(")\n");
+      }
+      if (moved != routed[t]) {
+        std::printf("  FAIL: %s %s\n", target_names[t],
+                    routed[t] ? "is routed but did not move" : "moved without being routed");
+        ok = false;
+      }
+      if (plain_trace.hi[t] != plain_trace.lo[t]) {
+        std::printf("  FAIL: %s moved with the modulation off\n", target_names[t]);
+        ok = false;
+      }
+    }
+    if (!WriteFloatStereo(out_dir + "/" + scene.name + ".wav", out)) {
+      std::printf("  FAIL: cannot write output\n");
+      ok = false;
+    }
+  }
+
+  // Heard, not just reported by the engine: in scene 08 the square LFO holds
+  // Pitch at +7 st for a quarter of a second, then at -7 st. Measure both
+  // on the built-in tone (C-4 = 261.63 Hz).
+  {
+    const std::vector<float> out = RenderScene(mod_scenes[1], sample);
+    const auto pitch_at = [&out](double seconds, double expect) {
+      std::vector<float> window;
+      const size_t start = static_cast<size_t>(seconds * mote::kSampleRate);
+      for (size_t i = start; i < start + 4096; ++i) {
+        window.push_back(out[i * 2]);
+      }
+      const int lag_min = static_cast<int>(mote::kSampleRate / (expect * 1.7));
+      const int lag_max = static_cast<int>(mote::kSampleRate / (expect * 0.6));
+      double best = -1.0;
+      int best_lag = lag_min;
+      for (int lag = lag_min; lag <= lag_max; ++lag) {
+        double acc = 0.0;
+        for (size_t i = 0; i + lag < window.size(); ++i) {
+          acc += static_cast<double>(window[i]) * window[i + lag];
+        }
+        acc /= static_cast<double>(window.size() - lag);
+        if (acc > best) {
+          best = acc;
+          best_lag = lag;
+        }
+      }
+      return mote::kSampleRate / best_lag;
+    };
+    const double up_expect = 261.63 * std::pow(2.0, 7.0 / 12.0);
+    const double down_expect = 261.63 * std::pow(2.0, -7.0 / 12.0);
+    // Cycle = 0.5 s. Windows sit late in each half, when the grains of the
+    // other half (120 ms long) are gone.
+    const double up = pitch_at(1.14, up_expect);
+    const double down = pitch_at(1.39, down_expect);
+    const double interval = 12.0 * std::log2(up / down);
+    std::printf("    08 measured on the audio: %.1f Hz in the high half, %.1f Hz in the low half "
+                "= %.2f semitones apart (expect 14)\n", up, down, interval);
+    if (std::fabs(interval - 14.0) > 0.5) {
+      std::printf("  FAIL: the pitch LFO is not +/-7 semitones\n");
       ok = false;
     }
   }
