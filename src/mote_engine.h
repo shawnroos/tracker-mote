@@ -18,6 +18,7 @@
 #include "dsp/sample_view.h"
 #include "dsp/trigger_generator.h"
 #include "dsp/util.h"
+#include "mote_mod.h"
 
 namespace mote {
 
@@ -69,9 +70,22 @@ struct Params {
   int trigger_mode = TRIGGER_MODE_RETRIG;
   int direction = GRAIN_DIRECTION_FORWARD;
   float volume = 1.0f;         // 0..2
+
+  // Modulation (added in 0.2). Everything defaults to "no modulation".
+  LfoParams lfo[kNumLfos];
+  ModEnvParams env[kNumModEnvelopes];
 };
 
 constexpr float kFilterOffHz = 16000.0f;
+
+// Knob ranges of the modulation targets (the same numbers as the parameter
+// metadata in src/mote.cpp): modulation is clamped to them.
+constexpr float kSizeMin = 0.008f;
+constexpr float kSizeMax = 4.0f;
+constexpr float kDensityMin = 0.25f;
+constexpr float kDensityMax = 120.0f;
+constexpr float kPitchKnobRange = 24.0f;  // semitones, +/-
+constexpr float kDefaultTempo = 120.0f;   // BPM, the firmware's default
 
 inline SampleView FallbackView() {
   return SampleView::Make(
@@ -87,6 +101,10 @@ class Engine {
  public:
   explicit Engine(int voice_index = 0) {
     rng_.Seed(0x51a7c3e1u ^ (static_cast<uint32_t>(voice_index + 1) * 0x9e3779b9u));
+    for (int i = 0; i < kNumLfos; ++i) {
+      lfo_[i].Seed(0x7f4a7c15u ^
+                   (static_cast<uint32_t>(voice_index * kNumLfos + i + 1) * 0x85ebca6bu));
+    }
     player_.Init(kSampleRate);
     trigger_.Init(kSampleRate);
     fallback_ = FallbackView();
@@ -112,6 +130,16 @@ class Engine {
         trigger_.Reset();
         scan_offset_ = 0.0f;
       }
+      // Modulation: the envelopes always restart with the note, an LFO only
+      // when its Retrigger is on.
+      for (int i = 0; i < kNumModEnvelopes; ++i) {
+        env_[i].Trigger();
+      }
+      for (int i = 0; i < kNumLfos; ++i) {
+        if (params.lfo[i].retrigger) {
+          lfo_[i].Retrigger();
+        }
+      }
     }
   }
 
@@ -119,19 +147,41 @@ class Engine {
     if (stage_ != STAGE_IDLE) {
       stage_ = STAGE_RELEASE;
     }
+    for (int i = 0; i < kNumModEnvelopes; ++i) {
+      env_[i].Release();
+    }
   }
 
   void SetPitchBend(float semitones) {
     pitch_bend_ = IsFinite(semitones) ? Clamp(semitones, -48.0f, 48.0f) : 0.0f;
   }
 
-  // Immediate silence.
+  // Immediate silence. The LFO phases are kept: a free-running LFO does not
+  // restart because a voice was stolen or reset.
   void Reset() {
     stage_ = STAGE_IDLE;
     amp_ = 0.0f;
     player_.KillAll();
     ResetFilter();
     scan_offset_ = 0.0f;
+    ResetModulation();
+  }
+
+  // Called instead of Render() for a block in which the voice is idle: keeps
+  // the free-running LFOs moving so they are where a listener expects them
+  // when the next note starts. Costs a few dozen instructions.
+  void TickIdle(int size, float tempo_bpm = kDefaultTempo) {
+    if (size <= 0) {
+      return;
+    }
+    if (size > kMaxBlockSize) {
+      size = kMaxBlockSize;
+    }
+    for (int i = 0; i < kNumLfos; ++i) {
+      if (!params.lfo[i].retrigger) {
+        lfo_[i].Advance(LfoFrequency(params.lfo[i], tempo_bpm), size, kSampleRate);
+      }
+    }
   }
 
   // Renders `size` (<= kMaxBlockSize) samples, overwriting out_l / out_r.
@@ -140,7 +190,9 @@ class Engine {
   // note that started on a sample and then loses it (the user is loading
   // another one, which empties the slot for a moment) goes quiet until a
   // sample is back, instead of blurting out the tone.
-  void Render(const SampleView& sample, float* out_l, float* out_r, int size) {
+  // `tempo_bpm` is the host tempo, used by tempo-synced LFOs.
+  void Render(const SampleView& sample, float* out_l, float* out_r, int size,
+              float tempo_bpm = kDefaultTempo) {
     if (size <= 0) {
       return;
     }
@@ -152,9 +204,11 @@ class Engine {
       out_r[i] = 0.0f;
     }
     if (stage_ == STAGE_IDLE) {
+      TickIdle(size, tempo_bpm);
       return;
     }
     SanitizeParams();
+    ComputeModulation(size, tempo_bpm);
 
     const bool have_sample = sample.valid();
     if (!source_chosen_ || have_sample) {
@@ -177,25 +231,25 @@ class Engine {
 
     // ---- Per-block grain parameters ------------------------------------
     GrainParameters& gp = grain_parameters_;
-    float position = Clamp(params.position, 0.0f, 1.0f) + scan_offset_;
+    float position = modulated_[MOD_TARGET_POSITION] + scan_offset_;
     position -= static_cast<float>(static_cast<int32_t>(position));
     if (position < 0.0f) {
       position += 1.0f;
     }
     gp.position.base = position;
     gp.position.amount = Clamp(params.position_random, 0.0f, 1.0f);
-    gp.size = params.size;
+    gp.size = modulated_[MOD_TARGET_SIZE];
     gp.size_random = params.size_random;
-    gp.shape = params.texture;
+    gp.shape = modulated_[MOD_TARGET_TEXTURE];
     const float semitones = note_ - view.root_note +
-        Clamp(params.pitch, -48.0f, 48.0f) +
+        modulated_[MOD_TARGET_PITCH] +
         Clamp(params.fine, -100.0f, 100.0f) * 0.01f + pitch_bend_;
     gp.pitch_ratio = SemitonesToRatio(Clamp(semitones, -72.0f, 72.0f));
     gp.pitch_random = params.pitch_random;
     gp.spread = params.spread;
     gp.direction = params.direction;
 
-    trigger_.Configure(params.density, params.jitter);
+    trigger_.Configure(modulated_[MOD_TARGET_DENSITY], params.jitter);
 
     // Position scan: `scan` times real time through the sample.
     const float frames_per_block =
@@ -301,6 +355,7 @@ class Engine {
         }
         player_.KillAll();
         ResetFilter();
+        ResetModulation();
         break;
       }
       const float a = amp_ * gain;
@@ -310,6 +365,17 @@ class Engine {
   }
 
   int active_grains() const { return player_.CountActiveGrains(); }
+
+  // For tests and measurements: the state of the modulation after the last
+  // rendered block.
+  float lfo_phase(int index) const { return lfo_[index].phase(); }
+  float lfo_value(int index) const { return lfo_value_[index]; }
+  float env_value(int index) const { return env_[index].value(); }
+  // Summed modulation of a target, before clamping (0 when nothing is routed).
+  float modulation(int target) const { return mod_[target]; }
+  // Value the grain engine used: Position 0..1, Size in seconds, Texture
+  // 0..1, Pitch in semitones (the Pitch knob plus modulation), Density in Hz.
+  float modulated(int target) const { return modulated_[target]; }
 
  private:
   enum Stage {
@@ -352,6 +418,85 @@ class Engine {
     Fix(&params.release, kDefaults.release);
     Fix(&params.volume, kDefaults.volume);
     Fix(&scan_offset_, 0.0f);
+    for (int i = 0; i < kNumLfos; ++i) {
+      Fix(&params.lfo[i].rate, kDefaults.lfo[i].rate);
+      Fix(&params.lfo[i].depth, kDefaults.lfo[i].depth);
+    }
+    for (int i = 0; i < kNumModEnvelopes; ++i) {
+      Fix(&params.env[i].attack, kDefaults.env[i].attack);
+      Fix(&params.env[i].decay, kDefaults.env[i].decay);
+      Fix(&params.env[i].sustain, kDefaults.env[i].sustain);
+      Fix(&params.env[i].release, kDefaults.env[i].release);
+      for (int t = 0; t < kNumModTargets; ++t) {
+        Fix(&params.env[i].depth[t], kDefaults.env[i].depth[t]);
+      }
+    }
+  }
+
+  // Runs the LFOs and envelopes for one block and works out the five target
+  // values the grain engine will use. Control rate: grains latch Position,
+  // Size, Texture and Pitch when they start, and the grain clock takes
+  // Density once per block, so there is nothing to interpolate.
+  void ComputeModulation(int size, float tempo_bpm) {
+    for (int t = 0; t < kNumModTargets; ++t) {
+      mod_[t] = 0.0f;
+    }
+    for (int i = 0; i < kNumLfos; ++i) {
+      const LfoParams& p = params.lfo[i];
+      // The value at the start of the block, then move on.
+      lfo_value_[i] = lfo_[i].Value(p.shape);
+      lfo_[i].Advance(LfoFrequency(p, tempo_bpm), size, kSampleRate);
+      const float depth = Clamp(p.depth, -1.0f, 1.0f);
+      if (p.destination > kLfoDestinationOff && p.destination < kNumLfoDestinations &&
+          depth != 0.0f) {
+        mod_[p.destination - 1] += lfo_value_[i] * depth;
+      }
+    }
+    for (int i = 0; i < kNumModEnvelopes; ++i) {
+      const ModEnvParams& p = params.env[i];
+      // Advance first: an envelope with a short attack is already at its
+      // peak for the first grain of the note.
+      const float value = env_[i].Process(p, size, kSampleRate);
+      for (int t = 0; t < kNumModTargets; ++t) {
+        const float depth = Clamp(p.depth[t], -1.0f, 1.0f);
+        if (depth != 0.0f) {
+          mod_[t] += value * depth;
+        }
+      }
+    }
+
+    // Knob value + modulation, clamped to the knob's range. A target with
+    // no modulation keeps its knob value bit for bit.
+    float m = mod_[MOD_TARGET_POSITION];
+    const float position = Clamp(params.position, 0.0f, 1.0f);
+    modulated_[MOD_TARGET_POSITION] =
+        m != 0.0f ? Clamp(position + m, 0.0f, 1.0f) : position;
+
+    m = mod_[MOD_TARGET_SIZE];
+    modulated_[MOD_TARGET_SIZE] = m != 0.0f
+        ? ModulateExponentialKnob(params.size, m, kSizeMin, kSizeMax)
+        : params.size;
+
+    m = mod_[MOD_TARGET_TEXTURE];
+    modulated_[MOD_TARGET_TEXTURE] =
+        m != 0.0f ? Clamp(params.texture + m, 0.0f, 1.0f) : params.texture;
+
+    m = mod_[MOD_TARGET_PITCH];
+    const float pitch = Clamp(params.pitch, -48.0f, 48.0f);
+    modulated_[MOD_TARGET_PITCH] = m != 0.0f
+        ? Clamp(pitch + m * kModPitchSemitones, -kPitchKnobRange, kPitchKnobRange)
+        : pitch;
+
+    m = mod_[MOD_TARGET_DENSITY];
+    modulated_[MOD_TARGET_DENSITY] = m != 0.0f
+        ? ModulateExponentialKnob(params.density, m, kDensityMin, kDensityMax)
+        : params.density;
+  }
+
+  void ResetModulation() {
+    for (int i = 0; i < kNumModEnvelopes; ++i) {
+      env_[i].Reset();
+    }
   }
 
   static inline void Fix(float* value, float fallback) {
@@ -388,6 +533,12 @@ class Engine {
   SampleView view_;       // source of the grains currently playing
   SampleView fallback_;   // the built-in tone
   GrainParameters grain_parameters_;
+
+  Lfo lfo_[kNumLfos];
+  ModEnvelope env_[kNumModEnvelopes];
+  float lfo_value_[kNumLfos] = {0.0f, 0.0f};
+  float mod_[kNumModTargets] = {0.0f, 0.0f, 0.0f, 0.0f, 0.0f};
+  float modulated_[kNumModTargets] = {0.25f, 0.15f, 0.66f, 0.0f, 16.0f};
 
   Stage stage_ = STAGE_IDLE;
   float amp_ = 0.0f;
