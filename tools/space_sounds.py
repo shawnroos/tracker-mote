@@ -19,10 +19,11 @@ def routes(source, a, b=('Off', 0)):
             for key, value in [('Dest', TARGETS.index(target)), ('Depth', depth)]}
 
 
-def lfo(rate, shape, *sends):
+def lfo(rate, shape, *sends, number=1):
     sync = isinstance(rate, str)
-    return {'LFO 1 Rate': division_rate(rate) if sync else rate, 'LFO 1 Sync': int(sync),
-            'LFO 1 Shape': shape, **routes('LFO 1', *sends)}
+    source = f'LFO {number}'
+    return {source + ' Rate': division_rate(rate) if sync else rate, source + ' Sync': int(sync),
+            source + ' Shape': shape, **routes(source, *sends)}
 
 
 def sound(name, sample, about, notes, volume, grain, amp, filter_, space, motion, contour,
@@ -121,4 +122,45 @@ EXPERIMENTS = [
 for group, family in zip((EVERYDAY, EXPERIMENTS), FAMILIES):
     for preset in group:
         preset['family'] = family
-PRESETS = EVERYDAY + EXPERIMENTS
+# Six additions for 0.3.1. Keep these at the end to preserve audition
+# numbering and let existing installations add just the new patches.
+ROOMS = [
+    sound('Dub Stab', 'Basic_SuperSaw', 'Play short offbeat chords. A dark room hangs behind the filter snap.',
+          KEYS, 1.8, (.19, 23, .45), (.005, .83, .13, .34), (820, .34), (.27, .69, .32, .06),
+          lfo('1/8.', SINE, ('Cutoff', .11), ('Amp', .22)), (.006, .54, ('Cutoff', .4), ('Texture', -.28)),
+          ('Skank', {'Env 1 Decay': -.56, 'Env 2 Decay': -.32, 'Reverb Mix': .21}), spread=.53),
+    sound('Cane Flute', 'Pad_HarmoniumReed', 'A quick breath gives way to a narrow, wavering lead with a light plate tail.',
+          LEAD, 1.28, (.26, 16, .71), (.074, .72, .72, .39), (2300, .18), (.23, .61, .61, .13),
+          lfo(5.1, SINE, ('Fine', .19), ('Amp', .09)), (.01, .35, ('Pitch Random', .15), ('Cutoff', .29)),
+          ('Breath', {'Env 2 Decay': .8, 'Env 2 Depth A': .25, 'Tone': .29}), pitch=12, spread=.18),
+    sound('Rosewood', 'Basic_Triangle', 'A hollow mallet with a falling strike and a short, bright reflection.',
+          LEAD, 1.97, (.23, 19, .49), (.003, 2.0, .24, .42), (1800, .28), (.2, .37, .77, .12),
+          lfo(3.3, TRIANGLE, ('Texture', .17)), (.003, .17, ('Pitch', .79), ('Density', .36)),
+          ('Mallet', {'Env 2 Decay': .24, 'Env 2 Depth A': -.46, 'Diffusion': -.42}), jitter=.03),
+]
+HALOS = [
+    sound('Glass Canon', 'Tex_GlassShimmer', 'Two clocks divide a held note into a pitched pattern. Freeze between repeats.',
+          PAD, 1.39, (.16, 28, .63), (.018, 1.1, .8, 1.7), (5900, .19), (.38, .89, .72, .82),
+          lfo('1/8', SQUARE, ('Pitch', .25), ('Stereo Spread', .33)) |
+          lfo('1/4.', SQUARE, ('Pitch', 3.5/24), ('Amp', .26), number=2),
+          (.4, 3.2, ('Position', .49)), ('Canon', {'LFO 2 Rate': 1.1, 'LFO 2 Depth A': .15}),
+          pitch=2, spread=.6, jitter=.02),
+    sound('Undertow', 'Pad_AnalogStrings', 'Low reverse strings wash in slowly, leaving a high octave in the reverb.',
+          PAD, 1.14, (.9, 7, .96), (.84, 2.1, .9, 2.4), (1150, .35), (.49, .97, .56, .94),
+          lfo(.19, SINE, ('Scan', .87), ('Cutoff', .28)) |
+          lfo(.33, SMOOTH_RANDOM, ('Size Random', .62), ('Fine', .59), number=2),
+          (1.9, 3.7, ('Pitch', -.5), ('Stereo Spread', .66)),
+          ('Surface', {'Env 2 Depth A': .5, 'Cutoff': 3800, 'Tone': .3}), pitch=-12, reverse=1, scan=-.36),
+    sound('Morse Choir', 'Pad_HollowChoir', 'A chopped choir leaves a smooth, sustained chord behind each burst.',
+          PAD, 1.05, (.095, 37, .41), (.006, .65, .63, .84), (3600, .22), (.4, .93, .67, .6),
+          lfo('1/8T', SQUARE, ('Amp', .92), ('Texture', .31)) |
+          lfo('1/4', SAMPLE_HOLD, ('Position', .5), ('Cutoff', .21), number=2),
+          (.13, 1.6, ('Pitch', .5), ('Jitter', .72)),
+          ('Signal', {'LFO 1 Rate': 3.8, 'Decay': -.45, 'Reverb Mix': -.28}), spread=.77),
+]
+for preset in ROOMS:
+    preset['family'] = 'Rooms and plates'
+for preset in HALOS:
+    preset['family'] = 'Shimmer and freeze'
+ADDITIONS = ROOMS + HALOS
+PRESETS = EVERYDAY + EXPERIMENTS + ADDITIONS

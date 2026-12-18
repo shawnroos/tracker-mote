@@ -55,6 +55,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import patch_codec  # noqa: E402
 import presets as preset_data  # noqa: E402
+from mote_params import SPACE_PATCH_COUNT
 
 SAMPLE_RATE = 44100
 BLOCK = 128
@@ -450,6 +451,12 @@ def job_preset(job):
     out["stats"] = level_stats(left, right)
     if job.get("wav"):
         write_wav(job["wav"], left, right)
+    if job.get("check_reverb"):
+        dry = player()
+        dry.set("Reverb Mix", 0.0)
+        dry_l, dry_r = dry.perform(preset["play"])
+        out["reverb_change"] = relative_difference(dry_l + dry_r, left + right)
+        out["problems"].extend(dry.problems)
     with_mod = band_levels(left, right)
 
     p = player()
@@ -622,7 +629,7 @@ def main():
 
     print("\n[14] Presets played through the plugin with the Tracker CE samples they name")
     missing = [p["name"] for p in presets if p["name"] not in patch_bytes]
-    report.check(not missing and len(presets) == (36 if space else 20),
+    report.check(not missing and len(presets) == (SPACE_PATCH_COUNT - 8 if space else 20),
                  "%d presets defined, each with a .patch in the bundle (%d patches in all)"
                  % (len(presets), len(names)), "missing: %s" % missing)
     if missing:
@@ -640,6 +647,7 @@ def main():
             file_name = "%02d %s.wav" % (number, preset["name"])
             jobs.append(dict(common, kind="preset", name=preset["name"], preset=preset,
                              patch_bytes=patch_bytes[preset["name"]],
+                             check_reverb=space and preset in space_sounds.ADDITIONS,
                              wav=os.path.join(args.out, file_name),
                              wav_nomod=os.path.join(args.out, "no-mod", file_name)))
     for name in ([] if args.only else names):
@@ -708,6 +716,10 @@ def main():
             if preset["family"] != family or r is None:
                 continue
             by_preset[preset["name"]] = r
+            if space and preset in space_sounds.ADDITIONS:
+                amount = r["reverb_change"]
+                report.check(amount >= .10, "%s: reverb vs dry relative difference %.3f"
+                             % (preset["name"], amount))
             s = r["stats"]
             sound = (s["finite"] and not r["problems"] and s["gated_rms"] > 0.01)
             report.check(

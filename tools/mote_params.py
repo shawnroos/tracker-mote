@@ -92,6 +92,7 @@ PARAM_COUNT = len(GOLDEN_PARAMS)
 
 # Patches in the bundle: 5 from 0.1.0, 3 added in 0.2.0, 20 presets in 0.2.1.
 FACTORY_PATCH_COUNT = 5 + 3 + 20
+SPACE_PATCH_COUNT = 50  # independent release count, including eight starter patches
 
 # The firmware appends "Voice Sleep" after the engine's own parameters.
 PARAM_COUNT_WITH_VOICE_SLEEP = PARAM_COUNT + 1

@@ -2,6 +2,7 @@
 from pathlib import Path
 import patch_codec as codec
 import space_sounds
+from mote_params import SPACE_PATCH_COUNT
 from make_patches import build_patch
 from emu.firmware import firmware_deserialize, firmware_params
 from emu.machine import Machine
@@ -120,9 +121,9 @@ def build(build_dir):
         patch = build_patch(meta, preset['sample'], preset['params'], preset['macros'], preset['sleep'])
         (target / (name + '.patch')).write_bytes(codec.encode_patch(patch))
         names.add(name)
-    if len(names) != 44 or len(list(target.glob('*.patch'))) != 44:
+    if len(names) != SPACE_PATCH_COUNT or {p.stem for p in target.glob('*.patch')} != names:
         raise ValueError('Unexpected extra files in space-patches')
-    print('ok 28 revoiced patches + 8 everyday + 8 experimental patches')
+    print(f'ok {len(names)} Mote 3 patches including {len(space_sounds.ADDITIONS)} new sounds')
 
 
 if __name__ == '__main__':

@@ -146,7 +146,7 @@ def run_patches(path, report, patch_dir, sample_dir, ce_samples=None):
     import patch_codec
     print("\n[13] Factory patches played through the plugin")
     names = sorted(n for n in os.listdir(patch_dir) if n.endswith(".patch"))
-    expected = 44 if os.path.basename(path) == "MOTE3.psyn" else mote_params.FACTORY_PATCH_COUNT
+    expected = mote_params.SPACE_PATCH_COUNT if os.path.basename(path) == "MOTE3.psyn" else mote_params.FACTORY_PATCH_COUNT
     report.check(len(names) == expected,
                  "%d factory patches found" % len(names),
                  "expected %d" % expected)
