@@ -37,6 +37,9 @@ HOST_FLAGS = ["-std=c++20", "-Wall", "-Wextra", "-O1", "-g",
               "-fsanitize=address,undefined", "-fno-sanitize-recover=undefined",
               "-fno-omit-frame-pointer"]
 
+# The engine 0.2.1 must ship (Makefile: ENGINE_SHA256).
+ENGINE_SHA256 = "949d5fed88bc78c1e8b9ea3d7284c84965ca4a2c7862289120658daa69707f12"
+
 ENGINE = "src/mote_engine.h"
 MOD = "src/mote_mod.h"
 PLUGIN = "src/mote.cpp"
@@ -271,13 +274,47 @@ MUTANTS = [
      "    if problems:\n        for p in problems:\n            print(\"  FAIL  \" + p)\n",
      "release", "the check fails"),
     ("INSTALL.md update command overwrites the Patches folder", "INSTALL.md",
-     "unzip -n Mote-0.2.0.zip 'System/Synths/Samples/*' 'System/Synths/Patches/*' -d /Volumes/TRACKER",
-     "unzip -o Mote-0.2.0.zip 'System/Synths/Samples/*' 'System/Synths/Patches/*' -d /Volumes/TRACKER",
+     "unzip -n Mote-0.2.1.zip 'System/Synths/Samples/*' 'System/Synths/Patches/*' -d /Volumes/TRACKER",
+     "unzip -o Mote-0.2.1.zip 'System/Synths/Samples/*' 'System/Synths/Patches/*' -d /Volumes/TRACKER",
      "release", "every other file that was on the card is byte-identical"),
     ("INSTALL.md .system update copies with overwrite", "INSTALL.md",
      "cp -Rn /tmp/mote/System/Synths/Samples /tmp/mote/System/Synths/Patches",
      "cp -R /tmp/mote/System/Synths/Samples /tmp/mote/System/Synths/Patches",
      "release", "every other file that was on the card is byte-identical"),
+    # ---- presets (0.2.1) -------------------------------------------------------
+    ("presets with a free-running LFO are written with Voice Sleep On", "tools/make_patches.py",
+     'sleep["value"] = 1.0 if voice_sleep else 0.0', 'sleep["value"] = 1.0',
+     "presets", "runs free but Voice Sleep is On"),
+    ("presets store the sample's file name without its folder", "tools/make_patches.py",
+     'patch["samples"][0]["filePath"] = sample\n',
+     'patch["samples"][0]["filePath"] = sample.split("/")[-1] if macros else sample\n',
+     "presets", "finds the sample of all"),
+    ("the path-resolution replica looks in the engine's own folder only", "tools/check_patches.py",
+     "    found = opens(stored_path)\n", '    found = opens(engine_name + "/" + stored_path)\n',
+     "presets", "finds the sample of all"),
+    ("INSTALL.md names a preset that does not exist", "INSTALL.md",
+     "| `Glass Rain` | Tex_GlassShimmer |", "| `Glass Rein` | Tex_GlassShimmer |",
+     "presets", "INSTALL.md lists all 20 presets"),
+    ("a preset whose modulation is too shallow to hear", "tools/presets.py",
+     'lfo(1, SQUARE, PITCH, -0.25, sync="1/4"),\n           lfo(2, SAMPLE_HOLD, POSITION, 0.3, sync="1/4")),',
+     'lfo(1, SQUARE, PITCH, -0.0005, sync="1/4"),\n           lfo(2, SAMPLE_HOLD, POSITION, 0.0005, sync="1/4")),',
+     "presets:Octave Stepper", "modulation changes the sound by"),
+    ("a preset three times too loud", "tools/presets.py",
+     '"Amp Attack": 0.15, "Amp Release": 1.0, "Volume": 0.6,',
+     '"Amp Attack": 0.15, "Amp Release": 1.0, "Volume": 1.8,',
+     "presets:Dust Swarm", "Dust Swarm      Tex_TapeDustBed"),
+    ("a macro on an envelope that is routed nowhere", "tools/presets.py",
+     '("Stops", False, {"LFO 1 Rate": 0.6}),', '("Stops", False, {"Env 2 Decay": 2.0}),',
+     "presets:Sub Cathedral", "no effect: Stops"),
+    ("make_release.py accepts a preset whose sample Tracker CE does not ship",
+     "tools/make_release.py",
+     "                        or not os.path.isfile(os.path.join(args.ce_samples, path)):",
+     "                        or False:",
+     "release", "a preset naming a sample that the Tracker CE SD-card content does not have"),
+    ("make_release.py ignores the engine pin", "tools/make_release.py",
+     "    if args.engine_sha256 and sha256(args.psyn) != args.engine_sha256:",
+     "    if False:",
+     "release", "an engine whose SHA-256 is not the pinned one"),
     ("dependencies.sh keeps an archive that failed its checksum", "dependencies.sh",
      "        rm -f \"$archive\"\n        echo \"Checksum mismatch", "        echo \"Checksum mismatch",
      "deps", "an archive that fails its checksum stops the script and is deleted"),
@@ -354,7 +391,47 @@ class Scratch:
                              "--install", self.path("INSTALL.md"),
                              "--license", self.path("LICENSE"),
                              "--emulator", self.path("tools/psyn_emu.py"),
+                             "--ce-samples", os.path.join(
+                                 self.root, "third_party/tracker-ce/sd-card/System/Synths/Samples"),
+                             "--engine-sha256", ENGINE_SHA256,
                              "--expect-version", open(self.path("VERSION")).read().strip()])
+        if kind.startswith("presets"):
+            # Write the patches with the scratch copy's tools, check them,
+            # then play the presets (all of them, or the one named after
+            # "presets:"). Stops at the first stage that fails.
+            build = os.path.join(self.root, "build")
+            ce = os.path.join(self.root, "third_party/tracker-ce")
+            ce_samples = os.path.join(ce, "sd-card/System/Synths/Samples")
+            patches = self.path("build/patches")
+            shutil.rmtree(patches, ignore_errors=True)
+            code, out = self.run([
+                sys.executable, self.path("tools/make_patches.py"),
+                "--meta", os.path.join(build, "emu.json"),
+                "--samples", os.path.join(build, "samples"),
+                "--legacy", self.path("patches/0.1.0"), "--ce-samples", ce_samples,
+                "--out", patches])
+            if code != 0:
+                return code, out
+            code, more = self.run([
+                sys.executable, self.path("tools/check_patches.py"),
+                "--decoder", os.path.join(build, "host/patch_decode"),
+                "--meta", os.path.join(build, "emu.json"), "--patches", patches,
+                "--samples", os.path.join(build, "samples"),
+                "--factory", os.path.join(ce, "sd-card/System/Synths/Patches"),
+                "--tmp", self.path("build/tmp"), "--legacy", self.path("patches/0.1.0"),
+                "--ce-samples", ce_samples, "--tracker-ce", ce,
+                "--install", self.path("INSTALL.md")])
+            out += more
+            if code != 0:
+                return code, out
+            only = ["--only", kind.split(":", 1)[1]] if ":" in kind else []
+            code, more = self.run([
+                self.python, self.path("tools/preset_audition.py"),
+                "--psyn", os.path.join(build, "MOTE.psyn"), "--patches", patches,
+                "--samples", os.path.join(build, "samples"), "--ce-samples", ce_samples,
+                "--out", self.path("build/presets-out"),
+                "--json", self.path("build/presets.json")] + only)
+            return code, out + more
         if kind == "deps":
             return self.run(["sh", self.path("tools/test_dependencies.sh")])
         raise ValueError(kind)
