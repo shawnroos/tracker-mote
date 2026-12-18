@@ -55,6 +55,7 @@ def main():
     parser.add_argument("--samples", required=True)
     parser.add_argument("--factory", required=True, help="firmware's sd-card/System/Synths/Patches")
     parser.add_argument("--tmp", required=True)
+    parser.add_argument("--legacy", required=True, help="patches/0.1.0: the 0.1.0 patches")
     args = parser.parse_args()
 
     meta = json.load(open(args.meta))
@@ -102,7 +103,17 @@ def main():
     check(code != 0, "rejects a patch with 3 instead of 4 sample entries (%s)" % fields.get("error"))
 
     print("\n[3] Mote factory patches")
-    check(3 <= len(names) <= 5, "%d patches: %s" % (len(names), ", ".join(n[:-6] for n in names)))
+    check(5 <= len(names) <= 8, "%d patches: %s" % (len(names), ", ".join(n[:-6] for n in names)))
+    legacy_names = sorted(n for n in os.listdir(args.legacy) if n.endswith(".patch"))
+    unchanged = [n for n in legacy_names if n in names and
+                 open(os.path.join(args.legacy, n), "rb").read() ==
+                 open(os.path.join(args.patches, n), "rb").read()]
+    check(len(legacy_names) == 5 and unchanged == legacy_names,
+          "the 5 patches of Mote 0.1.0 are in the set, byte-identical to the 0.1.0 release: %s"
+          % ", ".join(n[:-6] for n in unchanged),
+          "changed or missing: %s" % sorted(set(legacy_names) - set(unchanged)))
+    legacy_count = 23     # 22 parameters + Voice Sleep
+    kinds = {}
     for name in names:
         path = os.path.join(args.patches, name)
         code, f = decode(args.decoder, path)
@@ -115,9 +126,18 @@ def main():
             count = int(f["params_count"])
             # PatchImpl::deserialize(): same type id, or the engine's count,
             # or the engine's count without the injected Voice Sleep.
-            if count not in (len(params), len(params) + 1):
-                problems.append("%d params (engine has %d + Voice Sleep)" % (count, len(params)))
-            for p in params:
+            is_legacy = name in legacy_names
+            kinds[name] = "0.1.0 file" if is_legacy else "0.2 file"
+            # A 0.1.0 file is accepted through the type id; its 23rd value
+            # (Voice Sleep) lands on LFO 1 Rate and must be 1 = that
+            # parameter's default.
+            if count != (legacy_count if is_legacy else len(params) + 1):
+                problems.append("%d params (expected %d)"
+                                % (count, legacy_count if is_legacy else len(params) + 1))
+            if is_legacy and f.get("param.%d" % (legacy_count - 1)) != "1,1":
+                problems.append("0.1.0 file with Voice Sleep %s"
+                                % f.get("param.%d" % (legacy_count - 1)))
+            for p in params[:min(count, len(params))]:
                 has, value = f["param.%d" % p["id"]].split(",")
                 value = float(value)
                 if has != "1":
@@ -153,9 +173,9 @@ def main():
                 problems.append("sequencer %s" % f["sequencer"])
             if len(name) - 6 > 31 or any(ord(c) < 32 or ord(c) > 126 for c in name):
                 problems.append("file name")
-        check(not problems, "%-20s %s bytes: type id %s, %s params, sample %s"
+        check(not problems, "%-20s %s bytes: type id %s, %s params (%s), sample %s"
               % (name, f.get("size"), f.get("instrumentTypeId"), f.get("params_count"),
-                 f.get("sample.0", "").split("|")[0]), "; ".join(problems))
+                 kinds.get(name, "?"), f.get("sample.0", "").split("|")[0]), "; ".join(problems))
 
     print("\n%s (%d failure%s)" % ("PATCH CHECKS FAILED" if failures else "PATCH CHECKS PASSED",
                                   failures, "" if failures == 1 else "s"))

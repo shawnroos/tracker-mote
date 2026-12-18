@@ -10,7 +10,18 @@ an unknown parameter, or sets a value outside the range the engine declares,
 is an error. The files are written with tools/patch_codec.py, whose encoder
 is checked byte-for-byte against the firmware's own factory patches.
 
-Layout of each file, same as a patch saved on the device:
+Two kinds of file end up in the output directory:
+
+  * The five patches of Mote 0.1.0 are NOT regenerated. They are copied
+    unchanged from patches/0.1.0/ (taken from the 0.1.0 release zip), so a
+    card that already has them gets the same bytes. They hold 22 parameter
+    values + Voice Sleep; README "Patch compatibility" explains why they load
+    correctly in 0.2. LEGACY_PATCHES below records what they contain, and the
+    copy is refused if a file no longer matches that record.
+  * The patches that use the 0.2 modulation are written here, in the 0.2
+    layout (52 parameter values + Voice Sleep).
+
+Layout of each generated file, same as a patch saved on the device:
   instrumentTypeId   the engine's Tracker type id (from the .psyn header)
   params             one entry per engine parameter, then the host's
                      "Voice Sleep" switch (On)
@@ -21,6 +32,7 @@ Layout of each file, same as a patch saved on the device:
 """
 
 import argparse
+import hashlib
 import json
 import os
 import sys
@@ -28,8 +40,9 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import patch_codec as codec  # noqa: E402
 
-# name -> (sample file, {parameter display name: value})
-PATCHES = {
+# The 0.1.0 patches: name -> (sample file, {parameter display name: value}).
+# A record of the shipped files, used to check the copies; not written out.
+LEGACY_PATCHES = {
     "Frozen Drone": ("Mote_Chord.wav", {
         "Position": 0.42, "Size": 0.45, "Density": 12.0, "Texture": 0.70,
         "Pos Random": 0.0, "Jitter": 0.0, "Stereo Spread": 0.30,
@@ -56,6 +69,56 @@ PATCHES = {
         "Size Random": 0.2, "Stereo Spread": 0.7, "Scan": -0.5,
         "Cutoff": 2500.0, "Resonance": 0.3, "Key Track": 0.5,
         "Amp Attack": 0.3, "Amp Release": 1.8, "Direction": 1.0,
+    }),
+}
+
+# SHA-256 of the five files as shipped in Mote-0.1.0.zip (its
+# CHECKSUMS.sha256). The copies must match.
+LEGACY_SHA256 = {
+    "Frozen Drone": "8aa893e86e72d1bdf03804bbe20139aa392787846162c2547da8304a71eee63a",
+    "Reverse Haze": "fc32f603f2e67fe9619d95661ac253d4b122e99d0a88ac80e3f69638f0f64d48",
+    "Scatter Cloud": "7f4c28e49d8156c98116182b8a248cb4e5ac5238cc87f5fc15837f1efda73d12",
+    "Sparse Stars": "d5ed403af81d2b569d36b9896b70d4e6a7cdea96bec18744e6df2869776ba666",
+    "Vox Stretch": "435e92c2016c4d24422a947375ac5969b9510b822dbc9f4d515e74e385b7d210",
+}
+
+# New in 0.2: patches that use the LFOs and the modulation envelopes.
+# LFO Shape: 0 Sine, 1 Triangle, 2 Saw, 3 Square, 4 S&H, 5 Smooth Random.
+# LFO Dest:  0 Off, 1 Position, 2 Size, 3 Texture, 4 Pitch, 5 Density.
+PATCHES = {
+    # A slow free-running sweep through the chord, with the grain shape
+    # wandering on its own.
+    "Tide Drift": ("Mote_Chord.wav", {
+        "Position": 0.45, "Size": 0.35, "Density": 14.0, "Texture": 0.6,
+        "Pos Random": 0.03, "Jitter": 0.2, "Stereo Spread": 0.6,
+        "Amp Attack": 0.6, "Amp Release": 2.0,
+        "LFO 1 Rate": 0.12, "LFO 1 Shape": 0.0, "LFO 1 Retrig": 0.0,
+        "LFO 1 Dest": 1.0, "LFO 1 Depth": 0.35,
+        "LFO 2 Rate": 0.4, "LFO 2 Shape": 5.0, "LFO 2 Retrig": 0.0,
+        "LFO 2 Dest": 3.0, "LFO 2 Depth": 0.25,
+    }),
+    # Each note starts as a dense, high burst and settles: one envelope
+    # drives Pitch, Density and Size together, a slower one opens Position.
+    "Pluck Bloom": ("Mote_Bells.wav", {
+        "Position": 0.15, "Size": 0.12, "Density": 10.0, "Texture": 0.4,
+        "Pos Random": 0.1, "Jitter": 0.4, "Stereo Spread": 0.7,
+        "Amp Attack": 0.005, "Amp Release": 1.5,
+        "Env 1 Attack": 0.003, "Env 1 Decay": 0.35, "Env 1 Sustain": 0.0,
+        "Env 1 Release": 0.3, "Env 1 Pitch": 0.25, "Env 1 Density": 0.45,
+        "Env 1 Size": -0.08,
+        "Env 2 Attack": 1.2, "Env 2 Decay": 2.0, "Env 2 Sustain": 1.0,
+        "Env 2 Release": 1.0, "Env 2 Position": 0.4,
+    }),
+    # Tempo-locked: an eighth-note gate on Density and a new place in the
+    # sample every sixteenth.
+    "Tempo Stutter": ("Mote_Vox.wav", {
+        "Position": 0.3, "Size": 0.07, "Density": 30.0, "Pos Random": 0.02,
+        "Jitter": 0.1, "Stereo Spread": 0.5, "Amp Attack": 0.01,
+        "Amp Release": 0.3,
+        "LFO 1 Rate": 3.72, "LFO 1 Shape": 3.0, "LFO 1 Sync": 1.0,
+        "LFO 1 Dest": 5.0, "LFO 1 Depth": 0.45,
+        "LFO 2 Rate": 7.72, "LFO 2 Shape": 4.0, "LFO 2 Sync": 1.0,
+        "LFO 2 Dest": 1.0, "LFO 2 Depth": 0.3,
     }),
 }
 
@@ -99,15 +162,58 @@ def build_patch(meta, sample, values):
     return patch
 
 
+def copy_legacy(meta, legacy_dir, samples_dir, out_dir):
+    """Copies the 0.1.0 patches unchanged, after checking each against its
+    record in LEGACY_PATCHES."""
+    import struct
+    by_name = {p["name"]: p for p in meta["params"]}
+    found = sorted(n[:-6] for n in os.listdir(legacy_dir) if n.endswith(".patch"))
+    if found != sorted(LEGACY_PATCHES):
+        raise SystemExit("%s holds %s, expected %s" % (legacy_dir, found, sorted(LEGACY_PATCHES)))
+
+    def f32(x):
+        return struct.unpack("<f", struct.pack("<f", x))[0]
+
+    for name, (sample, values) in sorted(LEGACY_PATCHES.items()):
+        data = open(os.path.join(legacy_dir, name + ".patch"), "rb").read()
+        if hashlib.sha256(data).hexdigest() != LEGACY_SHA256[name]:
+            raise SystemExit("%s/%s.patch is not the file shipped in Mote 0.1.0 (SHA-256 "
+                             "differs)" % (legacy_dir, name))
+        patch, _tail = codec.decode_patch(data)
+        stored = [p["value"] for p in patch["params"]]
+        if len(stored) != 23 or stored[22] != 1.0:
+            raise SystemExit("%s: not a 0.1.0 patch with Voice Sleep On" % name)
+        if patch["samples"][0]["filePath"] != "%s/%s" % (meta["header"]["code_name"], sample):
+            raise SystemExit("%s: sample is %s" % (name, patch["samples"][0]["filePath"]))
+        if not os.path.exists(os.path.join(samples_dir, sample)):
+            raise SystemExit("%s references a missing sample %s" % (name, sample))
+        for p in meta["params"][:22]:
+            want = f32(values.get(p["name"], p["default"]))
+            if stored[p["id"]] != want:
+                raise SystemExit("%s: %s is %r in the file, %r in its record"
+                                 % (name, p["name"], stored[p["id"]], want))
+        unknown = sorted(set(values) - set(by_name))
+        if unknown:
+            raise SystemExit("%s: unknown parameter(s) %s" % (name, unknown))
+        with open(os.path.join(out_dir, name + ".patch"), "wb") as f:
+            f.write(data)
+        print("[make_patches] %s: copied unchanged from %s (%d bytes, 22 params + Voice Sleep)"
+              % (os.path.join(out_dir, name + ".patch"), os.path.relpath(legacy_dir), len(data)))
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--meta", required=True, help="JSON written by psyn_emu.py --json")
     parser.add_argument("--samples", required=True, help="directory holding the demo samples")
+    parser.add_argument("--legacy", required=True, help="patches/0.1.0: the 0.1.0 patches")
     parser.add_argument("--out", required=True, help="output directory")
     args = parser.parse_args()
 
     meta = json.load(open(args.meta))
     os.makedirs(args.out, exist_ok=True)
+    if set(PATCHES) & set(LEGACY_PATCHES):
+        raise SystemExit("a new patch reuses the name of a 0.1.0 patch")
+    copy_legacy(meta, args.legacy, args.samples, args.out)
     for name, (sample, values) in PATCHES.items():
         if not os.path.exists(os.path.join(args.samples, sample)):
             raise SystemExit("%s references a missing sample %s" % (name, sample))
