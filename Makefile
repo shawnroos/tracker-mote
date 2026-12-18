@@ -68,23 +68,39 @@ MAX_VOICES       := 4
 .PHONY: all size sdk-reference host test render check check-releases emu \
         emu-deps patches presets samples release test-release mutants verify clean distclean
 
-all: $(BUILD)/MOTE.psyn size
+all: $(BUILD)/MOTE.psyn size $(BUILD)/MOTE3.psyn
+.PHONY: mote3
+mote3: $(BUILD)/MOTE3.psyn
+
+$(BUILD)/host/test_space: $(ROOT)/host/test_space.cpp $(MOTE_HEADERS) $(ROOT)/src/mote_routes.h
+	@mkdir -p $(@D)
+	$(HOST_CXX) $(HOST_CXXFLAGS) $(HOST_SAN) -DMOTE3 -I$(ROOT)/src $< -o $@
+
+.PHONY: test-space
+test-space: $(BUILD)/host/test_space
+	$<
 
 # ---------------------------------------------------------------------------
 # Plugin
 # ---------------------------------------------------------------------------
-$(BUILD)/MOTE.elf: $(MOTE_SOURCES) $(MOTE_HEADERS) $(SDK_DEPS)
+$(BUILD)/MOTE3.elf: $(ROOT)/src/mote3_controls.h $(ROOT)/src/mote_routes.h
+$(BUILD)/MOTE3.elf: EDITION_FLAGS := -DMOTE3
+$(BUILD)/MOTE.elf $(BUILD)/MOTE3.elf: $(MOTE_SOURCES) $(MOTE_HEADERS) $(SDK_DEPS)
 	@mkdir -p $(BUILD)
 	@test -x $(CXX_ARM) || command -v $(CXX_ARM) >/dev/null || \
 	  { echo "error: $(CXX_ARM) not found. Run ./dependencies.sh or pass TOOLCHAIN=<prefix>"; exit 1; }
-	$(CXX_ARM) $(SDK_CXXFLAGS) -I$(ROOT)/src $(MOTE_SOURCES) $(SDK_LDFLAGS) \
-	  -Wl,-Map=$(BUILD)/MOTE.map -o $@
+	$(CXX_ARM) $(SDK_CXXFLAGS) $(EDITION_FLAGS) -I$(ROOT)/src $(MOTE_SOURCES) $(SDK_LDFLAGS) \
+	  -Wl,-Map=$(@:.elf=.map) -o $@
 
 # The header fields below come from variables in this file, so the Makefile
 # itself is a prerequisite: change one and MOTE.psyn is packed again.
-$(BUILD)/MOTE.psyn: $(BUILD)/MOTE.elf $(ROOT)/Makefile $(ROOT)/VERSION
+$(BUILD)/MOTE3.psyn: CODE_NAME := MOTE3
+$(BUILD)/MOTE3.psyn: DISPLAY_NAME := Mote 3
+$(BUILD)/MOTE3.psyn: PATCH_FOLDER := MOTE3
+$(BUILD)/MOTE3.psyn: TYPE_ID_TRACKER := 78
+$(BUILD)/MOTE3.psyn $(BUILD)/MOTE.psyn: $(BUILD)/%.psyn: $(BUILD)/%.elf $(ROOT)/Makefile $(ROOT)/VERSION
 	$(PYTHON) $(SDK_DIR)/tools/psyn_builder.py \
-		--elf $(BUILD)/MOTE.elf \
+		--elf $< \
 		--out $@ \
 		--code-name "$(CODE_NAME)" \
 		--display-name "$(DISPLAY_NAME)" \

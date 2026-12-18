@@ -19,6 +19,9 @@
 #include "dsp/trigger_generator.h"
 #include "dsp/util.h"
 #include "mote_params.h"
+#ifdef MOTE3
+#include "mote_routes.h"
+#endif
 
 namespace mote {
 
@@ -56,9 +59,18 @@ class Engine {
     player_.Init(kSampleRate);
     trigger_.Init(kSampleRate);
     fallback_ = FallbackView();
+#ifdef MOTE3
+    params.env[0].attack = params.attack;
+    params.env[0].decay = params.decay;
+    params.env[0].sustain = params.sustain;
+    params.env[0].release = params.release;
+#endif
   }
 
   Params params;
+#ifdef MOTE3
+  Router router;
+#endif
 
   bool active() const { return stage_ != STAGE_IDLE; }
 
@@ -156,7 +168,12 @@ class Engine {
       return;
     }
     SanitizeParams();
+#ifdef MOTE3
+    ComputeRoutes(size, tempo_bpm);
+    const auto& params = router.working;
+#else
     ComputeModulation(size, tempo_bpm);
+#endif
 
     const bool have_sample = sample.valid();
     if (!source_chosen_ || have_sample) {
@@ -256,6 +273,19 @@ class Engine {
     }
 
     // ---- Amp envelope, gain and safety limiter -------------------------
+#ifdef MOTE3
+    // Slew each control-rate gain step over one block, including the fallback
+    // gate. Do not stop the voice until its final fade has actually run.
+    const float step = (router.gain - amp_) / static_cast<float>(size);
+    const float gain = (0.3f + 0.7f * velocity_) * Clamp(params.volume, 0, 2) * kOutputGain;
+    for (int i = 0; i < size; ++i) {
+      amp_ += step;
+      out_l[i] = SoftLimit(out_l[i] * amp_ * gain);
+      out_r[i] = SoftLimit(out_r[i] * amp_ * gain);
+    }
+    amp_ = router.gain;
+    if (stage_ == STAGE_RELEASE && !router.tail) Reset();
+#else
     const float attack_coefficient = TimeToCoefficient(params.attack);
     const float decay_coefficient = TimeToCoefficient(params.decay);
     const float release_coefficient = TimeToCoefficient(params.release);
@@ -310,6 +340,7 @@ class Engine {
       out_l[i] = SoftLimit(out_l[i] * a);
       out_r[i] = SoftLimit(out_r[i] * a);
     }
+#endif
   }
 
   int active_grains() const { return player_.CountActiveGrains(); }
@@ -359,6 +390,23 @@ class Engine {
     Fix(&scan_offset_, 0.0f);
   }
 
+#ifdef MOTE3
+  void ComputeRoutes(int size, float tempo) {
+    float sources[4];
+    for (int i = 0; i < 2; ++i) {
+      sources[i] = lfo_value_[i] = lfo_[i].Value(params.lfo[i].shape);
+      lfo_[i].Advance(LfoFrequency(params.lfo[i], tempo), size, kSampleRate);
+      sources[i + 2] = env_[i].Process(params.env[i], size, kSampleRate);
+    }
+    router.Compute(params, sources, stage_ == STAGE_RELEASE);
+    const auto& p = router.working;
+    modulated_[MOD_TARGET_POSITION] = p.position;
+    modulated_[MOD_TARGET_SIZE] = p.size;
+    modulated_[MOD_TARGET_TEXTURE] = p.texture;
+    modulated_[MOD_TARGET_PITCH] = p.pitch;
+    modulated_[MOD_TARGET_DENSITY] = p.density;
+  }
+#else
   // Runs the LFOs and envelopes for one block and works out the five target
   // values the grain engine will use. Control rate: grains latch Position,
   // Size, Texture and Pitch when they start, and the grain clock takes
@@ -437,6 +485,8 @@ class Engine {
     }
     modulated_[t] = value;
   }
+
+#endif
 
   void ResetModulation() {
     for (int i = 0; i < kNumModEnvelopes; ++i) {

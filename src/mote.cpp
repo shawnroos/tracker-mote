@@ -29,6 +29,10 @@
 #include <vector>
 
 #include "mote_engine.h"
+#ifdef MOTE3
+#include "dsp/mote_reverb.h"
+#include <memory>
+#endif
 
 namespace polysynth
 {
@@ -178,15 +182,50 @@ Param definition(int id)
     return p;
 }
 
+#ifdef MOTE3
+#include "mote3_controls.h"
+using HostId = routed::Id;
+constexpr int kHostCount = routed::kCount;
+constexpr int kAttackId = routed::kEnv;
+constexpr const char* kSourceName = "Load WAV";
+constexpr const char* kSourceSection = "Samples";
+constexpr const char* kSourceShort = "Samples";
+constexpr const char* kFourthGroup = "Reverb";
+constexpr const char* kFourthName = "Reverb";
+constexpr const char* kFourthShort = "Reverb";
+#else
+using HostId = MoteParamId;
+constexpr int kHostCount = kMoteParamCount;
+constexpr int kAttackId = static_cast<int>(MoteParamId::kAttack);
+constexpr const char* kSourceName = "Source";
+constexpr const char* kSourceSection = "Grain Oscillator";
+constexpr const char* kSourceShort = "Osc";
+constexpr const char* kFourthGroup = "Amp";
+constexpr const char* kFourthName = "Amp Envelope";
+constexpr const char* kFourthShort = "Amp Env";
+#endif
+
 } // namespace
 
-class MoteSynthVoice : public sdk::CustomSynthVoice<MoteSynthVoice, MoteParamId>
+class MoteSynthVoice : public sdk::CustomSynthVoice<MoteSynthVoice, HostId>
 {
   public:
     explicit MoteSynthVoice(int voiceIdx = 0)
       : engine(voiceIdx)
     {
+#ifdef MOTE3
+        // CE calls only voice 0 after summing the part. Use the host arena
+        // during construction; exhaustion degrades to dry audio.
+        if (voiceIdx == 0) reverb.reset(new (std::nothrow) mote::Reverb);
+#endif
     }
+
+#ifdef MOTE3
+    void renderPostProcessAudio(const InstrumentVoiceContext&, AudioBufferStereoRef out) final
+    {
+        if (reverb) reverb->Process(out[0].data(), out[1].data(), out[0].size(), space);
+    }
+#endif
 
     /// True from note-on until the amp envelope has finished its release.
     /// MOTE.psyn is packaged with --supports-idle-sleep 1 on that basis.
@@ -205,6 +244,9 @@ class MoteSynthVoice : public sdk::CustomSynthVoice<MoteSynthVoice, MoteParamId>
     void reset() final
     {
         engine.Reset();
+#ifdef MOTE3
+        if (reverb) reverb->Reset();
+#endif
         std::fill(lastGraphSamples.begin(), lastGraphSamples.end(), 0.0f);
     }
 
@@ -325,32 +367,34 @@ class MoteSynthVoice : public sdk::CustomSynthVoice<MoteSynthVoice, MoteParamId>
     {
         using namespace polysynth::sdk;
 
-        static_assert(enumutil::EnumMax<MoteParamId>::value + 1 == kMoteParamCount,
-                      "MoteParamId and kMoteParamCount are out of sync");
-
-        metadata.params.resize(kMoteParamCount);
+        static_assert(enumutil::EnumMax<HostId>::value + 1 == kHostCount);
+        metadata.params.resize(kHostCount);
         metadata.params.shrink_to_fit();
 
         if (paramHandlers.empty())
         {
-            paramHandlers.resize(kMoteParamCount);
-            installHandlers(mote::kParamIndices);
+            paramHandlers.resize(kHostCount);
+            installHandlers(std::make_index_sequence<kHostCount>{});
         }
 
         // One SampleSlot ("Source") - requires --has-sample-slots 1 in psyn_builder.py.
         // No default sample path, exactly like the SDK's reference engine: the
         // built-in tone plays until the user picks a sample.
         metadata.sampleSlots.push_back({
-          .displayName = "Source",
+          .displayName = kSourceName,
           .type = Patch::Metadata::SampleSlot::Type::kSample,
           .section = 0,
           .subsection = 0,
           .defaultSamplePath = "",
         });
 
-        for (int id = 0; id < kMoteParamCount; ++id)
+        for (int id = 0; id < kHostCount; ++id)
         {
+#ifdef MOTE3
+            metadata.params[id] = routed::describe(id);
+#else
             metadata.params[id] = definition(id);
+#endif
         }
 
         // =====================================================================
@@ -392,23 +436,42 @@ class MoteSynthVoice : public sdk::CustomSynthVoice<MoteSynthVoice, MoteParamId>
             param(MoteParamId::kFine),    param(MoteParamId::kPitchRandom),
         };
         const std::vector<Element> filterElements = run(MoteParamId::kCutoff, 3);
-        const std::vector<Element> ampElements = run(MoteParamId::kAttack, 4);
+
+#ifndef MOTE3
+        const std::vector<Element> fourthElements = run(MoteParamId::kAttack, 4);
+#endif
         const std::vector<Element> voiceElements = {
             param(MoteParamId::kTrigger),
             param(MoteParamId::kSpread),
             param(MoteParamId::kVolume),
         };
+#ifdef MOTE3
+        const auto controls = [](int first, int count) {
+            std::vector<Element> result;
+            for (int id = first; id < first + count; ++id)
+                result.push_back({.type = Element::Type::kParam, .id = id});
+            return result;
+        };
+        auto fourthElements = controls(routed::kReverb, 4);
+        fourthElements.push_back({.type = Element::Type::kParam, .id = routed::kShimmer});
+        fourthElements.push_back({.type = Element::Type::kParam, .id = routed::kFreeze});
+        const auto lfo1Elements = controls(routed::kLfo, 8);
+        const auto lfo2Elements = controls(routed::kLfo + 8, 8);
+        const auto env1Elements = controls(routed::kEnv, 8);
+        const auto env2Elements = controls(routed::kEnv + 8, 8);
+#else
         const std::vector<Element> lfo1Elements = run(MoteParamId::kLfo1Rate, kLfoParamCount);
         const std::vector<Element> lfo2Elements = run(MoteParamId::kLfo2Rate, kLfoParamCount);
         const std::vector<Element> env1Elements = run(MoteParamId::kEnv1Attack, kEnvParamCount);
         const std::vector<Element> env2Elements = run(MoteParamId::kEnv2Attack, kEnvParamCount);
+#endif
 
         metadata.layoutFlat = Patch::Metadata::EditorLayout{
             .sections = {
-              { .name = "Grain Oscillator", .shortName = "Osc", .elements = sourceElements },
+              { .name = kSourceSection, .shortName = kSourceShort, .elements = sourceElements },
               { .name = "Grain", .shortName = "Grain", .elements = grainElements },
               { .name = "Filter", .shortName = "Filter", .elements = filterElements },
-              { .name = "Amp Envelope", .shortName = "Amp Env", .elements = ampElements },
+              { .name = kFourthName, .shortName = kFourthShort, .elements = fourthElements },
               { .name = "Voice", .shortName = "Voice", .elements = voiceElements },
               { .name = "LFO 1", .shortName = "LFO 1", .elements = lfo1Elements },
               { .name = "LFO 2", .shortName = "LFO 2", .elements = lfo2Elements },
@@ -437,10 +500,10 @@ class MoteSynthVoice : public sdk::CustomSynthVoice<MoteSynthVoice, MoteParamId>
                 },
               },
               {
-                .name = "Amp Envelope",
-                .shortName = "Amp Env",
+                .name = kFourthName,
+                .shortName = kFourthShort,
                 .subsections = {
-                  { .name = "Amp", .elements = ampElements },
+                  { .name = kFourthGroup, .elements = fourthElements },
                 },
               },
               {
@@ -512,8 +575,8 @@ class MoteSynthVoice : public sdk::CustomSynthVoice<MoteSynthVoice, MoteParamId>
             macros[5] = Patch::Metadata::Macro{
                 .displayName = "Bloom",
                 .modifiers = {
-                  { *MoteParamId::kAttack, 0.5f },
-                  { *MoteParamId::kRelease, 0.5f },
+                  { kAttackId, 0.5f },
+                  { kAttackId + 3, 0.5f },
                 },
                 .bipolar = true,
             };
@@ -528,7 +591,13 @@ class MoteSynthVoice : public sdk::CustomSynthVoice<MoteSynthVoice, MoteParamId>
     static void installHandlers(std::index_sequence<I...>)
     {
         ((paramHandlers[I] = [](MoteSynthVoice& voice, Patch::optional_paramvalue_t value)
-            { mote::ApplyParam(voice.engine.params, mote::kSpecs[I], *value); }), ...);
+            {
+#ifdef MOTE3
+                routed::set(voice.engine, voice.space, I, *value);
+#else
+                mote::ApplyParam(voice.engine.params, mote::kSpecs[I], *value);
+#endif
+            }), ...);
     }
 
     /// Safely fetch SampleSlot 0 if loaded and ready.
@@ -548,6 +617,10 @@ class MoteSynthVoice : public sdk::CustomSynthVoice<MoteSynthVoice, MoteParamId>
     }
 
     mote::Engine engine;
+#ifdef MOTE3
+    mote::Space space;
+    std::unique_ptr<mote::Reverb> reverb;
+#endif
     std::array<float, kAudioBufferSize> lastGraphSamples{};
 };
 
