@@ -25,6 +25,8 @@
 #include <array>
 #include <cmath>
 #include <cstdint>
+#include <string>
+#include <vector>
 
 #include "mote_engine.h"
 
@@ -34,13 +36,37 @@ namespace polysynth
 namespace
 {
 
-/// Parameter IDs, grouped as the five Tracker Patch Editor pages.
-/// The count (22) is deliberately different from every factory engine's:
-/// the firmware accepts a .patch whose parameter count matches the active
-/// engine, so a unique count keeps other engines' patches from loading here.
+/// Parameter IDs.
+///
+/// THE RULE: IDS ARE APPEND-ONLY. A .patch file and a patch saved inside a
+/// project store parameter values by position, with no names, and the
+/// firmware loads them by index (PatchImpl::deserialize). So:
+///   * never renumber, reorder or remove an existing id;
+///   * never change what an existing id means, its unit or its range in a
+///     way that makes an old value mean something else;
+///   * add new parameters at the END only, each with a default that leaves
+///     an old patch sounding as it did;
+///   * which tile a parameter is shown on is free to change (the layouts
+///     below refer to ids, patches do not store layouts).
+/// `make verify` enforces this: tools/mote_params.py holds the golden
+/// (id, name, min, max, default) table and tools/psyn_emu.py compares the
+/// running plugin against it.
+///
+/// Ids 0-21 are Mote 0.1.0. The comments on them name the 0.1.0 pages, which
+/// is why the order no longer matches the tiles.
+///
+/// The firmware appends its own "Voice Sleep" switch after the last id (22
+/// in 0.1.0, 52 now). A 0.1.0 patch therefore carries a Voice Sleep value
+/// (0 or 1) at index 22, which is now kLfo1Rate. That is why kLfo1Rate has
+/// the range 0.02..40 with default 1.0: a stored 1 ("On", the default) is
+/// exactly the default rate, and a stored 0 is out of range, which makes the
+/// firmware restore the default. Either way a 0.1.0 patch loads with every
+/// 0.2 parameter at its default; the only thing it loses is a Voice Sleep
+/// "Off" setting, which comes back as "On". Do not change kLfo1Rate's range
+/// or default without redoing that argument (README "Patch compatibility").
 enum class MoteParamId : int
 {
-    // Page 1: Grain Oscillator (Source slot + 6 knobs)
+    // 0.1.0 page 1: Grain Oscillator (Source slot + 6 knobs)
     kPosition = 0,
     kSize,
     kDensity,
@@ -71,9 +97,96 @@ enum class MoteParamId : int
     kTrigger,
     kDirection,
     kVolume,
+
+    // ---- added in 0.2.0 (ids 22-51) ------------------------------------
+    // LFO 1 (kLfo1Rate must stay id 22, see above)
+    kLfo1Rate = 22,
+    kLfo1Shape,
+    kLfo1Sync,
+    kLfo1Retrigger,
+    kLfo1Destination,
+    kLfo1Depth,
+
+    // LFO 2
+    kLfo2Rate,
+    kLfo2Shape,
+    kLfo2Sync,
+    kLfo2Retrigger,
+    kLfo2Destination,
+    kLfo2Depth,
+
+    // Mod Envelope 1: ADSR + one depth per target
+    kEnv1Attack,
+    kEnv1Decay,
+    kEnv1Sustain,
+    kEnv1Release,
+    kEnv1ToPosition,
+    kEnv1ToSize,
+    kEnv1ToTexture,
+    kEnv1ToPitch,
+    kEnv1ToDensity,
+
+    // Mod Envelope 2
+    kEnv2Attack,
+    kEnv2Decay,
+    kEnv2Sustain,
+    kEnv2Release,
+    kEnv2ToPosition,
+    kEnv2ToSize,
+    kEnv2ToTexture,
+    kEnv2ToPitch,
+    kEnv2ToDensity,
 };
 
-constexpr int kMoteParamCount = 22;
+constexpr int kMoteParamCount = 52;
+constexpr int kMoteParamCountV010 = 22;
+constexpr int kLfoParamCount = 6;
+constexpr int kEnvParamCount = 9;
+
+static_assert(static_cast<int>(MoteParamId::kVolume) == kMoteParamCountV010 - 1,
+              "ids 0-21 are frozen (Mote 0.1.0)");
+static_assert(static_cast<int>(MoteParamId::kLfo1Rate) == kMoteParamCountV010,
+              "kLfo1Rate must be the id a 0.1.0 patch stores Voice Sleep at");
+static_assert(static_cast<int>(MoteParamId::kLfo2Rate) ==
+                static_cast<int>(MoteParamId::kLfo1Rate) + kLfoParamCount &&
+              static_cast<int>(MoteParamId::kEnv2Attack) ==
+                static_cast<int>(MoteParamId::kEnv1Attack) + kEnvParamCount,
+              "the two LFOs and the two envelopes use the same parameter order");
+
+/// A float from the host as an index 0..maxIndex. NaN and negatives give 0.
+inline int toIndex(float value, int maxIndex)
+{
+    if (!(value > 0.0f))
+    {
+        return 0;
+    }
+    if (value >= static_cast<float>(maxIndex))
+    {
+        return maxIndex;
+    }
+    return static_cast<int>(value + 0.5f);
+}
+
+constexpr const char* kLfoShapeNames[mote::kNumLfoShapes] = {
+    "Sine", "Triangle", "Saw", "Square", "S&H", "Smooth Rnd",
+};
+constexpr const char* kLfoDestinationNames[mote::kNumLfoDestinations] = {
+    "Off", "Position", "Size", "Texture", "Pitch", "Density",
+};
+constexpr const char* kModTargetNames[mote::kNumModTargets] = {
+    "Position", "Size", "Texture", "Pitch", "Density",
+};
+
+/// A modulation depth (-1..1) as the user reads it: semitones for Pitch,
+/// percent of the knob's travel for everything else.
+inline std::string formatDepth(float value, bool pitch)
+{
+    if (pitch)
+    {
+        return fmt::format("{:+.1f} st", value * mote::kModPitchSemitones);
+    }
+    return fmt::format("{:+.0f} %", value * 100.0f);
+}
 
 } // namespace
 
@@ -88,6 +201,16 @@ class MoteSynthVoice : public sdk::CustomSynthVoice<MoteSynthVoice, MoteParamId>
     /// True from note-on until the amp envelope has finished its release.
     /// MOTE.psyn is packaged with --supports-idle-sleep 1 on that basis.
     bool isActive() final { return engine.active(); }
+
+    /// Called by the firmware for an idle voice when the patch's Voice Sleep
+    /// is Off (MOTE.psyn is packaged with --has-voice-tick-idle 1): keeps
+    /// free-running LFOs moving through silence. With Voice Sleep On the
+    /// firmware calls nothing at all while the part is idle, so a
+    /// free-running LFO pauses there and carries on from the same phase.
+    void tickIdle(const InstrumentVoiceContext& ctx) final
+    {
+        engine.TickIdle(static_cast<int>(kAudioBufferSize), ctx.tempo);
+    }
 
     void reset() final
     {
@@ -108,7 +231,7 @@ class MoteSynthVoice : public sdk::CustomSynthVoice<MoteSynthVoice, MoteParamId>
         engine.NoteOff();
     }
 
-    void renderVoiceAudio(const InstrumentVoiceContext& /*ctx*/,
+    void renderVoiceAudio(const InstrumentVoiceContext& ctx,
                           AudioBufferStereoRef outputBuffer) final
     {
         auto outLeft = outputBuffer[0];
@@ -116,6 +239,8 @@ class MoteSynthVoice : public sdk::CustomSynthVoice<MoteSynthVoice, MoteParamId>
 
         if (!engine.active())
         {
+            // A host that renders idle voices instead of calling tickIdle().
+            engine.TickIdle(static_cast<int>(outLeft.size()), ctx.tempo);
             std::fill(outLeft.begin(), outLeft.end(), 0.0f);
             std::fill(outRight.begin(), outRight.end(), 0.0f);
             std::fill(lastGraphSamples.begin(), lastGraphSamples.end(), 0.0f);
@@ -138,7 +263,11 @@ class MoteSynthVoice : public sdk::CustomSynthVoice<MoteSynthVoice, MoteParamId>
                                           sdk::kSampleRate);
         }
 
-        engine.Render(view, outLeft.data(), outRight.data(), static_cast<int>(outLeft.size()));
+        engine.Render(view,
+                      outLeft.data(),
+                      outRight.data(),
+                      static_cast<int>(outLeft.size()),
+                      ctx.tempo);
 
         for (size_t i = 0; i < outLeft.size(); ++i)
         {
@@ -168,6 +297,7 @@ class MoteSynthVoice : public sdk::CustomSynthVoice<MoteSynthVoice, MoteParamId>
 
     /// Shift + Randomize Patch. Keeps tuning (Pitch / Fine), Volume and the
     /// Trigger mode untouched so a randomized patch stays playable in key.
+    /// The LFOs and mod envelopes are left as the user set them.
     static void randomizePatch(Patch& patch, uint32_t seed)
     {
         psyn::Rng rng(seed);
@@ -229,6 +359,8 @@ class MoteSynthVoice : public sdk::CustomSynthVoice<MoteSynthVoice, MoteParamId>
 
         ParamHelper<MoteSynthVoice> helper(metadata, paramHandlers);
 
+        // The comments below name the 0.1.0 pages, in id order. Where each
+        // parameter is shown today is decided by the layouts further down.
         // =====================================================================
         // Page 1: Grain Oscillator
         // =====================================================================
@@ -530,7 +662,7 @@ class MoteSynthVoice : public sdk::CustomSynthVoice<MoteSynthVoice, MoteParamId>
           { voice.engine.params.release = std::clamp(*val, 0.01f, 8.0f); });
 
         // =====================================================================
-        // Page 5: Voice (+ host-injected Voice Sleep)
+        // Page 5: Voice
         // =====================================================================
         helper.addParam(
           *MoteParamId::kTrigger,
@@ -586,138 +718,117 @@ class MoteSynthVoice : public sdk::CustomSynthVoice<MoteSynthVoice, MoteParamId>
           { voice.engine.params.volume = std::clamp(*val, 0.0f, 2.0f); });
 
         // =====================================================================
-        // Editor Layouts (5 Tracker tiles + Polyend Synth 3x3 grid)
+        // Added in 0.2.0: two LFOs and two modulation envelopes (ids 22-51)
         // =====================================================================
+        addLfoParams<0>(helper, *MoteParamId::kLfo1Rate, *MidiCCs::kLfo1Frequency);
+        addLfoParams<1>(helper, *MoteParamId::kLfo2Rate, *MidiCCs::kLfo2Frequency);
+        addEnvParams<0>(helper, *MoteParamId::kEnv1Attack, *MidiCCs::kUserEnv1Attack);
+        addEnvParams<1>(helper, *MoteParamId::kEnv2Attack, *MidiCCs::kUserEnv2Attack);
+
+        // =====================================================================
+        // Editor Layouts
+        //
+        // Tracker Patch Editor: a 4x4 grid of tiles, sections first, then the
+        // 7 macro tiles (6 user macros + Velocity). 9 sections + 7 = 16, so
+        // this is the most sections that keep every macro tile. The tile's
+        // icon and label come from substrings of the section name
+        // (SynthPatchEditor.cpp): "Grain Oscillator" -> Osc, "Grain" -> gear
+        // + shortName, "Filter", "Amp Envelope" -> Amp Env, "Voice" -> gear,
+        // "LFO n" -> LFO 1 / LFO 2, "Mod Envelope n" -> Env 1 / Env 2. The
+        // firmware adds its Voice Sleep switch to the section named "Voice".
+        // =====================================================================
+        using Element = EditorElement;
+        const auto param = [](MoteParamId id)
+        { return Element{ .type = Element::Type::kParam, .id = *id }; };
+        const auto run = [](MoteParamId first, int count)
+        {
+            std::vector<Element> elements;
+            for (int i = 0; i < count; ++i)
+            {
+                elements.push_back(Element{ .type = Element::Type::kParam, .id = *first + i });
+            }
+            return elements;
+        };
+
+        const std::vector<Element> sourceElements = {
+            { .type = Element::Type::kSampleSlot, .id = 0 },
+            param(MoteParamId::kPosition),
+            param(MoteParamId::kPositionRandom),
+            param(MoteParamId::kScan),
+            param(MoteParamId::kDirection),
+        };
+        const std::vector<Element> grainElements = {
+            param(MoteParamId::kSize),    param(MoteParamId::kSizeRandom),
+            param(MoteParamId::kDensity), param(MoteParamId::kJitter),
+            param(MoteParamId::kTexture), param(MoteParamId::kPitch),
+            param(MoteParamId::kFine),    param(MoteParamId::kPitchRandom),
+        };
+        const std::vector<Element> filterElements = run(MoteParamId::kCutoff, 3);
+        const std::vector<Element> ampElements = run(MoteParamId::kAttack, 4);
+        const std::vector<Element> voiceElements = {
+            param(MoteParamId::kTrigger),
+            param(MoteParamId::kSpread),
+            param(MoteParamId::kVolume),
+        };
+        const std::vector<Element> lfo1Elements = run(MoteParamId::kLfo1Rate, kLfoParamCount);
+        const std::vector<Element> lfo2Elements = run(MoteParamId::kLfo2Rate, kLfoParamCount);
+        const std::vector<Element> env1Elements = run(MoteParamId::kEnv1Attack, kEnvParamCount);
+        const std::vector<Element> env2Elements = run(MoteParamId::kEnv2Attack, kEnvParamCount);
+
         metadata.layoutFlat = Patch::Metadata::EditorLayout{
             .sections = {
-              {
-                .name = "Grain Oscillator",
-                .shortName = "Grain",
-                .elements = {
-                  { .type = EditorElement::Type::kSampleSlot, .id = 0 },
-                  { .type = EditorElement::Type::kParam, .id = *MoteParamId::kPosition },
-                  { .type = EditorElement::Type::kParam, .id = *MoteParamId::kSize },
-                  { .type = EditorElement::Type::kParam, .id = *MoteParamId::kDensity },
-                  { .type = EditorElement::Type::kParam, .id = *MoteParamId::kPitch },
-                  { .type = EditorElement::Type::kParam, .id = *MoteParamId::kFine },
-                  { .type = EditorElement::Type::kParam, .id = *MoteParamId::kTexture },
-                },
-              },
-              {
-                .name = "Modulation",
-                .shortName = "Random",
-                .elements = {
-                  { .type = EditorElement::Type::kParam, .id = *MoteParamId::kPositionRandom },
-                  { .type = EditorElement::Type::kParam, .id = *MoteParamId::kSizeRandom },
-                  { .type = EditorElement::Type::kParam, .id = *MoteParamId::kPitchRandom },
-                  { .type = EditorElement::Type::kParam, .id = *MoteParamId::kJitter },
-                  { .type = EditorElement::Type::kParam, .id = *MoteParamId::kSpread },
-                  { .type = EditorElement::Type::kParam, .id = *MoteParamId::kScan },
-                },
-              },
-              {
-                .name = "Filter",
-                .shortName = "Filter",
-                .elements = {
-                  { .type = EditorElement::Type::kParam, .id = *MoteParamId::kCutoff },
-                  { .type = EditorElement::Type::kParam, .id = *MoteParamId::kResonance },
-                  { .type = EditorElement::Type::kParam, .id = *MoteParamId::kKeyTrack },
-                },
-              },
-              {
-                .name = "Amp Envelope",
-                .shortName = "Amp Env",
-                .elements = {
-                  { .type = EditorElement::Type::kParam, .id = *MoteParamId::kAttack },
-                  { .type = EditorElement::Type::kParam, .id = *MoteParamId::kDecay },
-                  { .type = EditorElement::Type::kParam, .id = *MoteParamId::kSustain },
-                  { .type = EditorElement::Type::kParam, .id = *MoteParamId::kRelease },
-                },
-              },
-              {
-                .name = "Voice",
-                .shortName = "Voice",
-                .elements = {
-                  { .type = EditorElement::Type::kParam, .id = *MoteParamId::kTrigger },
-                  { .type = EditorElement::Type::kParam, .id = *MoteParamId::kDirection },
-                  { .type = EditorElement::Type::kParam, .id = *MoteParamId::kVolume },
-                },
-              },
+              { .name = "Grain Oscillator", .shortName = "Osc", .elements = sourceElements },
+              { .name = "Grain", .shortName = "Grain", .elements = grainElements },
+              { .name = "Filter", .shortName = "Filter", .elements = filterElements },
+              { .name = "Amp Envelope", .shortName = "Amp Env", .elements = ampElements },
+              { .name = "Voice", .shortName = "Voice", .elements = voiceElements },
+              { .name = "LFO 1", .shortName = "LFO 1", .elements = lfo1Elements },
+              { .name = "LFO 2", .shortName = "LFO 2", .elements = lfo2Elements },
+              { .name = "Mod Envelope 1", .shortName = "Env 1", .elements = env1Elements },
+              { .name = "Mod Envelope 2", .shortName = "Env 2", .elements = env2Elements },
             },
         };
 
+        // Polyend Synth: sections of 3x3 pages (at most 9 knobs per page).
         metadata.layout33 = Patch::Metadata::EditorLayout{
             .sections = {
               {
                 .name = "Grain Oscillator",
                 .shortName = "Grain",
                 .subsections = {
-                  {
-                    .name = "Grain",
-                    .elements = {
-                      { .type = EditorElement::Type::kSampleSlot, .id = 0 },
-                      { .type = EditorElement::Type::kParam, .id = *MoteParamId::kPosition },
-                      { .type = EditorElement::Type::kParam, .id = *MoteParamId::kSize },
-                      { .type = EditorElement::Type::kParam, .id = *MoteParamId::kDensity },
-                      { .type = EditorElement::Type::kParam, .id = *MoteParamId::kPitch },
-                      { .type = EditorElement::Type::kParam, .id = *MoteParamId::kFine },
-                      { .type = EditorElement::Type::kParam, .id = *MoteParamId::kTexture },
-                    },
-                  },
-                  {
-                    .name = "Voice",
-                    .elements = {
-                      { .type = EditorElement::Type::kParam, .id = *MoteParamId::kTrigger },
-                      { .type = EditorElement::Type::kParam, .id = *MoteParamId::kDirection },
-                      { .type = EditorElement::Type::kParam, .id = *MoteParamId::kVolume },
-                    },
-                  },
-                },
-              },
-              {
-                .name = "Modulation",
-                .shortName = "Random",
-                .subsections = {
-                  {
-                    .name = "Random",
-                    .elements = {
-                      { .type = EditorElement::Type::kParam, .id = *MoteParamId::kPositionRandom },
-                      { .type = EditorElement::Type::kParam, .id = *MoteParamId::kSizeRandom },
-                      { .type = EditorElement::Type::kParam, .id = *MoteParamId::kPitchRandom },
-                      { .type = EditorElement::Type::kParam, .id = *MoteParamId::kJitter },
-                      { .type = EditorElement::Type::kParam, .id = *MoteParamId::kSpread },
-                      { .type = EditorElement::Type::kParam, .id = *MoteParamId::kScan },
-                    },
-                  },
+                  { .name = "Source", .elements = sourceElements },
+                  { .name = "Grain", .elements = grainElements },
+                  { .name = "Voice", .elements = voiceElements },
                 },
               },
               {
                 .name = "Filter",
                 .shortName = "Filter",
                 .subsections = {
-                  {
-                    .name = "Low-Pass",
-                    .elements = {
-                      { .type = EditorElement::Type::kParam, .id = *MoteParamId::kCutoff },
-                      { .type = EditorElement::Type::kParam, .id = *MoteParamId::kResonance },
-                      { .type = EditorElement::Type::kParam, .id = *MoteParamId::kKeyTrack },
-                    },
-                  },
+                  { .name = "Low-Pass", .elements = filterElements },
                 },
               },
               {
                 .name = "Amp Envelope",
                 .shortName = "Amp Env",
                 .subsections = {
-                  {
-                    .name = "Amp",
-                    .elements = {
-                      { .type = EditorElement::Type::kParam, .id = *MoteParamId::kAttack },
-                      { .type = EditorElement::Type::kParam, .id = *MoteParamId::kDecay },
-                      { .type = EditorElement::Type::kParam, .id = *MoteParamId::kSustain },
-                      { .type = EditorElement::Type::kParam, .id = *MoteParamId::kRelease },
-                    },
-                  },
+                  { .name = "Amp", .elements = ampElements },
+                },
+              },
+              {
+                .name = "LFO",
+                .shortName = "LFO",
+                .subsections = {
+                  { .name = "LFO 1", .elements = lfo1Elements },
+                  { .name = "LFO 2", .elements = lfo2Elements },
+                },
+              },
+              {
+                .name = "Mod Envelope",
+                .shortName = "Mod Env",
+                .subsections = {
+                  { .name = "Env 1", .elements = env1Elements },
+                  { .name = "Env 2", .elements = env2Elements },
                 },
               },
             },
@@ -784,6 +895,219 @@ class MoteSynthVoice : public sdk::CustomSynthVoice<MoteSynthVoice, MoteParamId>
     }
 
   private:
+    /// The six parameters of LFO `L` (0 or 1), ids firstId .. firstId + 5.
+    /// A template so each handler is a stateless lambda that knows its LFO.
+    template<int L>
+    static void addLfoParams(sdk::ParamHelper<MoteSynthVoice>& helper, int firstId, int rateCC)
+    {
+        using namespace polysynth::sdk;
+        const std::string prefix = fmt::format("LFO {} ", L + 1);
+        const int syncId = firstId + 2;
+        const int destinationId = firstId + 4;
+
+        // Free: Hz. Sync on: the same knob position picks a note length.
+        // Range and default are part of the 0.1.0 compatibility argument at
+        // the top of this file when firstId is 22.
+        helper.addParam(
+          firstId,
+          {
+            .displayName = prefix + "Rate",
+            .defaultValue = 1.0f,
+            .minValue = mote::kLfoMinHz,
+            .maxValue = mote::kLfoMaxHz,
+            .editCurve = Patch::Metadata::Param::Curve::kExponential,
+            .midiCC = rateCC,
+            .valueFormatter =
+              [syncId](const Patch& patch, Patch::paramvalue_t value)
+            {
+                if (patch.getParamValue(syncId).value_or(0.0f) >= 0.5f)
+                {
+                    return std::string(mote::kLfoDivisionNames[mote::LfoDivisionIndex(value)]);
+                }
+                return (value < 10.0f) ? fmt::format("{:.2f} Hz", value)
+                                       : fmt::format("{:.1f} Hz", value);
+            },
+          },
+          [](auto& voice, Patch::optional_paramvalue_t val)
+          {
+              voice.engine.params.lfo[L].rate =
+                std::clamp(*val, mote::kLfoMinHz, mote::kLfoMaxHz);
+          });
+
+        helper.addParam(
+          firstId + 1,
+          {
+            .displayName = prefix + "Shape",
+            .defaultValue = 0,
+            .minValue = 0,
+            .maxValue = mote::kNumLfoShapes - 1,
+            .isEnum = true,
+            .valueFormatter =
+              [](const Patch& /*patch*/, Patch::paramvalue_t value)
+            { return std::string(kLfoShapeNames[toIndex(value, mote::kNumLfoShapes - 1)]); },
+          },
+          [](auto& voice, Patch::optional_paramvalue_t val)
+          { voice.engine.params.lfo[L].shape = toIndex(*val, mote::kNumLfoShapes - 1); });
+
+        helper.addParam(
+          syncId,
+          {
+            .displayName = prefix + "Sync",
+            .defaultValue = 0,
+            .minValue = 0,
+            .maxValue = 1,
+            .isEnum = true,
+            .valueFormatter =
+              [](const Patch& /*patch*/, Patch::paramvalue_t value)
+            { return std::string(value >= 0.5f ? "Tempo" : "Free"); },
+          },
+          [](auto& voice, Patch::optional_paramvalue_t val)
+          { voice.engine.params.lfo[L].sync = (*val >= 0.5f); });
+
+        helper.addParam(
+          firstId + 3,
+          {
+            .displayName = prefix + "Retrig",
+            .defaultValue = 1,
+            .minValue = 0,
+            .maxValue = 1,
+            .isEnum = true,
+            .valueFormatter =
+              [](const Patch& /*patch*/, Patch::paramvalue_t value)
+            { return std::string(value >= 0.5f ? "On note" : "Free run"); },
+          },
+          [](auto& voice, Patch::optional_paramvalue_t val)
+          { voice.engine.params.lfo[L].retrigger = (*val >= 0.5f); });
+
+        helper.addParam(
+          destinationId,
+          {
+            .displayName = prefix + "Dest",
+            .defaultValue = 0,
+            .minValue = 0,
+            .maxValue = mote::kNumLfoDestinations - 1,
+            .isEnum = true,
+            .valueFormatter =
+              [](const Patch& /*patch*/, Patch::paramvalue_t value)
+            {
+                return std::string(
+                  kLfoDestinationNames[toIndex(value, mote::kNumLfoDestinations - 1)]);
+            },
+          },
+          [](auto& voice, Patch::optional_paramvalue_t val)
+          {
+              voice.engine.params.lfo[L].destination =
+                toIndex(*val, mote::kNumLfoDestinations - 1);
+          });
+
+        helper.addParam(
+          firstId + 5,
+          {
+            .displayName = prefix + "Depth",
+            .defaultValue = 0.0f,
+            .minValue = -1.0f,
+            .maxValue = 1.0f,
+            .valueFormatter =
+              [destinationId](const Patch& patch, Patch::paramvalue_t value)
+            {
+                const int destination = toIndex(patch.getParamValue(destinationId).value_or(0.0f),
+                                                mote::kNumLfoDestinations - 1);
+                return formatDepth(value, destination == mote::MOD_TARGET_PITCH + 1);
+            },
+          },
+          [](auto& voice, Patch::optional_paramvalue_t val)
+          { voice.engine.params.lfo[L].depth = std::clamp(*val, -1.0f, 1.0f); });
+    }
+
+    /// One depth knob of envelope `E` for target `T`.
+    template<int E, int T>
+    static void addEnvDepthParam(sdk::ParamHelper<MoteSynthVoice>& helper, int paramId)
+    {
+        helper.addParam(
+          paramId,
+          {
+            .displayName = fmt::format("Env {} {}", E + 1, kModTargetNames[T]),
+            .defaultValue = 0.0f,
+            .minValue = -1.0f,
+            .maxValue = 1.0f,
+            .valueFormatter =
+              [](const Patch& /*patch*/, Patch::paramvalue_t value)
+            { return formatDepth(value, T == mote::MOD_TARGET_PITCH); },
+          },
+          [](auto& voice, Patch::optional_paramvalue_t val)
+          { voice.engine.params.env[E].depth[T] = std::clamp(*val, -1.0f, 1.0f); });
+    }
+
+    /// The nine parameters of modulation envelope `E` (0 or 1): ADSR, then a
+    /// depth for each of the five targets. Ids firstId .. firstId + 8.
+    template<int E>
+    static void addEnvParams(sdk::ParamHelper<MoteSynthVoice>& helper, int firstId, int attackCC)
+    {
+        using namespace polysynth::sdk;
+        const std::string prefix = fmt::format("Env {} ", E + 1);
+
+        helper.addParam(
+          firstId,
+          {
+            .displayName = prefix + "Attack",
+            .defaultValue = 0.01f,
+            .minValue = 0.002f,
+            .maxValue = 6.0f,
+            .editCurve = Patch::Metadata::Param::Curve::kExponential,
+            .midiCC = attackCC,
+            .valueFormatter = createTimeFormatter(),
+          },
+          [](auto& voice, Patch::optional_paramvalue_t val)
+          { voice.engine.params.env[E].attack = std::clamp(*val, 0.002f, 6.0f); });
+
+        helper.addParam(
+          firstId + 1,
+          {
+            .displayName = prefix + "Decay",
+            .defaultValue = 0.5f,
+            .minValue = 0.005f,
+            .maxValue = 6.0f,
+            .editCurve = Patch::Metadata::Param::Curve::kExponential,
+            .midiCC = attackCC + 1,
+            .valueFormatter = createTimeFormatter(),
+          },
+          [](auto& voice, Patch::optional_paramvalue_t val)
+          { voice.engine.params.env[E].decay = std::clamp(*val, 0.005f, 6.0f); });
+
+        helper.addParam(
+          firstId + 2,
+          {
+            .displayName = prefix + "Sustain",
+            .defaultValue = 0.0f,
+            .minValue = 0.0f,
+            .maxValue = 1.0f,
+            .midiCC = attackCC + 2,
+            .valueFormatter = createPercentFormatter(),
+          },
+          [](auto& voice, Patch::optional_paramvalue_t val)
+          { voice.engine.params.env[E].sustain = std::clamp(*val, 0.0f, 1.0f); });
+
+        helper.addParam(
+          firstId + 3,
+          {
+            .displayName = prefix + "Release",
+            .defaultValue = 0.5f,
+            .minValue = 0.01f,
+            .maxValue = 8.0f,
+            .editCurve = Patch::Metadata::Param::Curve::kExponential,
+            .midiCC = attackCC + 3,
+            .valueFormatter = createTimeFormatter(),
+          },
+          [](auto& voice, Patch::optional_paramvalue_t val)
+          { voice.engine.params.env[E].release = std::clamp(*val, 0.01f, 8.0f); });
+
+        addEnvDepthParam<E, mote::MOD_TARGET_POSITION>(helper, firstId + 4);
+        addEnvDepthParam<E, mote::MOD_TARGET_SIZE>(helper, firstId + 5);
+        addEnvDepthParam<E, mote::MOD_TARGET_TEXTURE>(helper, firstId + 6);
+        addEnvDepthParam<E, mote::MOD_TARGET_PITCH>(helper, firstId + 7);
+        addEnvDepthParam<E, mote::MOD_TARGET_DENSITY>(helper, firstId + 8);
+    }
+
     /// Safely fetch SampleSlot 0 if loaded and ready.
     const Sample* getActiveSample() const
     {
