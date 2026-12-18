@@ -1,4 +1,7 @@
 /build/
+/dist/
 /third_party/
 /host/out/
+/.venv/
+__pycache__/
 .DS_Store
