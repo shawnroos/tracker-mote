@@ -167,7 +167,7 @@ MUTANTS = [
      "mod", "the attack took"),
     # ---- playing response (review: testing gaps) ---------------------------
     ("velocity does not scale the level", ENGINE,
-     "const float gain = (0.3f + 0.7f * velocity_) *", "const float gain = 1.0f *",
+     "const float gain = (0.3f + 0.7f * velocity_) *\n", "const float gain = 1.0f *\n",
      "engine", "velocity 0.5 should give"),
     ("Volume does not scale the level", ENGINE,
      "Clamp(params.volume, 0.0f, 2.0f) * kOutputGain;", "kOutputGain;",
