@@ -6,6 +6,7 @@
 #   make render          render demo WAVs to host/out/ and check them
 #   make check           verify MOTE.psyn against the firmware's loader
 #   make release         build dist/Mote-<version>/ and dist/Mote-<version>.zip
+#   make mutants         break the code on purpose and watch the tests fail
 #   make verify          everything above
 #   make check-releases  compare the pinned firmware source with release tags
 
@@ -63,7 +64,7 @@ DEFAULT_VOICES   := 2
 MAX_VOICES       := 4
 
 .PHONY: all size sdk-reference host test render check check-releases emu \
-        emu-deps patches samples release verify clean distclean
+        emu-deps patches samples release test-release mutants verify clean distclean
 
 all: $(BUILD)/MOTE.psyn size
 
@@ -187,6 +188,7 @@ test: $(BUILD)/host/test_engine $(BUILD)/host/test_mod $(BUILD)/host/regress_new
 	@cmp $(BUILD)/host/regress_new.f32 $(BUILD)/host/regress_v010.f32 && \
 	  echo "  ok    with no modulation routed, this engine renders byte for byte what Mote 0.1.0 ($(V010_COMMIT)) rendered" || \
 	  { echo "  FAIL  this engine no longer renders what Mote 0.1.0 rendered"; exit 1; }
+	sh $(ROOT)/tools/test_dependencies.sh
 
 render: $(BUILD)/host/render $(BUILD)/samples/.ready
 	@mkdir -p $(ROOT)/host/out
@@ -261,11 +263,17 @@ check: $(BUILD)/emu.json $(BUILD)/patches/.checked
 # ---------------------------------------------------------------------------
 # Release bundle (laid out as the SD card root)
 # ---------------------------------------------------------------------------
-release: all test render check
+RELEASE_INPUTS := --psyn $(BUILD)/MOTE.psyn --samples $(BUILD)/samples \
+                  --patches $(BUILD)/patches --install $(ROOT)/INSTALL.md \
+                  --license $(ROOT)/LICENSE --emulator $(ROOT)/tools/psyn_emu.py
+
+# make_release.py must not leave an unverified zip behind when it fails.
+test-release: check
+	$(VENV_PY) $(ROOT)/tools/test_release.py --python $(VENV_PY) $(RELEASE_INPUTS)
+
+release: all test render check test-release
 	$(VENV_PY) $(ROOT)/tools/make_release.py --version $(VERSION) \
-	  --psyn $(BUILD)/MOTE.psyn --samples $(BUILD)/samples \
-	  --patches $(BUILD)/patches --install $(ROOT)/INSTALL.md \
-	  --license $(ROOT)/LICENSE --dist $(DIST) --emulator $(ROOT)/tools/psyn_emu.py
+	  $(RELEASE_INPUTS) --dist $(DIST)
 
 # Needs network: compares the firmware files the checks rely on with the
 # released firmware tags.
