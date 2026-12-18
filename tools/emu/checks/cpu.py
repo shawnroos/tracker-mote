@@ -65,7 +65,9 @@ def check_libraries(m, report, voices, sample, map_path):
                 m.set_sample(None if step % 100 == 4 else pcm, channels=channels, rate=rate)
             elif kind == 5:
                 m.set_tempo(40.0 + next(cov_rng) % 200)
-            m.render(v)
+            block = m.render(v)
+            if m.api.get("voice_render_post_process"):
+                m.post_process(voices[0], *block)
             if not m.is_active(v):
                 m.tick_idle(v)
         m.uc.hook_del(hook)
@@ -80,7 +82,8 @@ def check_libraries(m, report, voices, sample, map_path):
                         found.add(origin.split("(")[1].rstrip(")").replace("lib_a-", "").replace(".o", ""))
             return sorted(found)
         render_blocks = coverage.get("voice_render_audio", set()) | \
-            coverage.get("voice_is_active", set()) | coverage.get("voice_tick_idle", set())
+            coverage.get("voice_is_active", set()) | coverage.get("voice_tick_idle", set()) | \
+            coverage.get("voice_render_post_process", set())
         report.check(len(render_blocks) > 100 and not libraries(render_blocks),
                      "voice_render_audio, voice_tick_idle and voice_is_active: %d distinct code blocks executed "
                      "over 400 randomized steps, none inside a runtime library (%d library "

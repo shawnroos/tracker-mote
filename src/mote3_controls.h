@@ -109,6 +109,8 @@ inline void set(mote::Engine& engine, mote::Space& space, int id, float v) {
     }
     const int offset = (id - kLfo) % kStride;
     if (id < kLfo || offset < 4) {
+        if (id >= kEnv && id < kEnv + 4 && !mote::IsFinite(v))
+            v = mote::kSpecs[15 + offset].initial;
         mote::ApplyParam(engine.params, mote::kSpecs[original(id)], v);
         return;
     }

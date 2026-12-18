@@ -460,6 +460,17 @@ class Machine:
         right = struct.unpack("<%df" % BLOCK_SIZE, self.uc.mem_read(self.out_r, 4 * BLOCK_SIZE))
         return left, right
 
+    def post_process(self, voice, left, right):
+        """CE invokes this once on voice zero after summing the whole part."""
+        if not self.api.get("voice_render_post_process"):
+            return left, right
+        block = struct.Struct("<%df" % BLOCK_SIZE)
+        self.uc.mem_write(self.out_l, block.pack(*left))
+        self.uc.mem_write(self.out_r, block.pack(*right))
+        self.audio("voice_render_post_process", [voice, self.ctx, self.out_l, self.out_r])
+        return tuple(block.unpack(self.uc.mem_read(addr, block.size))
+                     for addr in (self.out_l, self.out_r))
+
     def tick_idle(self, voice):
         """PsynVoiceWrapper::tickIdle(): what the firmware calls instead of a
         render for an idle voice when the patch's Voice Sleep is Off."""

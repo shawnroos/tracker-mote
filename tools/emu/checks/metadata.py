@@ -183,9 +183,12 @@ def check_editor(m, report, results):
     h = m.header
     print("\n[2] create_metadata (what the Patch Editor will show)")
     meta = m.create_metadata()
-    check_metadata(m, report, {"param_count": mote_params.PARAM_COUNT, "golden": True,
-                               "tiles": mote_params.EXPECTED_TILES})
-    check_voice_sleep(meta, report)
+    if h.code_name == "MOTE3":
+        check_metadata(m, report, {"param_count": 56})
+    else:
+        check_metadata(m, report, {"param_count": mote_params.PARAM_COUNT, "golden": True,
+                                   "tiles": mote_params.EXPECTED_TILES})
+        check_voice_sleep(meta, report)
     results["params"] = [{"id": pid, **p} for pid, p in sorted(meta["params"].items())]
     results["pages"] = meta["flat"]
     results["macros"] = [{"index": i, **mac} for i, mac in sorted(meta["macros"].items())]

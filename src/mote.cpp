@@ -334,7 +334,11 @@ class MoteSynthVoice : public sdk::CustomSynthVoice<MoteSynthVoice, HostId>
     {
         psyn::Rng rng(seed);
         auto set = [&](MoteParamId id, float val)
-        { patch.setParamValue(*id, val, Patch::ParamChangeSource::kPatchAssign); };
+        {
+            const int host = *id >= *MoteParamId::kAttack && *id <= *MoteParamId::kRelease
+                ? kAttackId + *id - *MoteParamId::kAttack : *id;
+            patch.setParamValue(host, val, Patch::ParamChangeSource::kPatchAssign);
+        };
 
         const bool cloud = rng.chance(0.5f);
 

@@ -123,6 +123,7 @@ def check_load(path, report):
                  if not (h.flags & FLAG_TICK_IDLE) else bool(m.api.get("voice_tick_idle")),
                  "voice_tick_idle present <=> HAS_VOICE_TICK_IDLE flag (flag is %s)"
                  % ("set" if h.flags & FLAG_TICK_IDLE else "clear"))
-    report.check(m.api.get("voice_render_post_process", 0) == 0,
-                 "voice_render_post_process is NULL (voice sleeps without a 32-block tail)")
+    shared = h.code_name == "MOTE3"
+    report.check(bool(m.api.get("voice_render_post_process")) == shared,
+                 "voice_render_post_process is present only on Mote 3")
     return m

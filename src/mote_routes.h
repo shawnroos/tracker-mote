@@ -27,9 +27,13 @@ class Router {
   bool tail = false;
 
   // Always start from the knobs; never feed a modulated value back into a knob.
-  void Compute(const Params& knobs, const float* sources, bool releasing) {
-    working = knobs;
-    float sums[kDestinationCount]{};
+  void Compute(Params& knobs, const float* sources, bool releasing) {
+    working.key_track = knobs.key_track;
+    working.volume = knobs.volume;
+    working.direction = knobs.direction;
+    float sums[kDestinationCount];
+    // Fixed-size expansion keeps libgcc's memset out of the interrupt.
+    Clear(sums, std::make_index_sequence<kDestinationCount>{});
     float envelopeGain = 1;
     tail = false;
     for (int i = 0; i < 4; ++i) {
@@ -63,9 +67,10 @@ class Router {
     static_assert(std::size(knobsByTarget) + 2 == kDestinationCount);
     for (int i = 1; i < static_cast<int>(Destination::Amp); ++i) {
       const float depth = sums[i];
-      if (depth == 0) continue;
       const auto& spec = kSpecs[static_cast<int>(knobsByTarget[i - 1])];
       float& v = spec.field(working);
+      v = spec.field(knobs);
+      if (depth == 0) continue;
       // Bipolar controls travel one side of their range at full depth.
       if (spec.curve == Curve::Exponential) {
         v = ModulateExponentialKnob(v, depth, spec.lo, spec.hi);
@@ -80,6 +85,12 @@ class Router {
         v = Clamp(v + depth * spec.hi, spec.lo, spec.hi);
       }
     }
+  }
+
+ private:
+  template<size_t... I>
+  static void Clear(float* sums, std::index_sequence<I...>) {
+    ((sums[I] = 0), ...);
   }
 };
 }  // namespace mote

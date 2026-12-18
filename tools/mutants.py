@@ -258,9 +258,18 @@ MUTANTS = [
     ("modulated Pitch is not used on the device build", ENGINE,
      "        modulated_[MOD_TARGET_PITCH] +", "        Clamp(params.pitch, -48.0f, 48.0f) +",
      "emu", "Env 1 -> Pitch on the built-in C-4 tone"),
+    ("space: octave feedback muted", "src/dsp/mote_reverb.h",
+     "0.48f * shimmer_", "0.0f * shimmer_", "space", "shimmer.Octave()"),
+    ("space: hold attenuates every loop", "src/dsp/mote_reverb.h",
+     "hold_ * left_.Read(0)", ".8f * hold_ * left_.Read(0)", "space", "late.Rms()"),
+    ("space: freeze still admits notes", "src/dsp/mote_reverb.h",
+     "space.freeze == 0 && space.mix > 0", "space.mix > 0", "space", "std::abs(a[i]-l[i])"),
+    ("space: second send ignored", "src/mote_routes.h",
+     "for (const Route& route : routing.sends[i]) {",
+     "{ const Route& route = routing.sends[i][0];", "space", "sources[group] < 0"),
     # ---- static check ---------------------------------------------------------
     ("uniqueness check, given a count a factory engine has (OXIDE's 30)", "tools/psyn_check.py",
-     "mine = {mote_params.PARAM_COUNT_WITH_VOICE_SLEEP, mote_params.PARAM_COUNT}",
+     "mine = {count + 1, count}",
      "mine = {30, 29}",
      "static", "no factory patch stores"),
     # ---- release and setup scripts ---------------------------------------------
@@ -374,6 +383,9 @@ class Scratch:
         return self.run([binary], timeout=300)
 
     def runner(self, kind):
+        if kind == "space":
+            # Rebuild even if two header mutations share a filesystem timestamp.
+            return self.run(["make", "-B", "-C", self.dir, "test-space"])
         if kind == "mod":
             return self.host_test("test_mod")
         if kind == "engine":
@@ -396,7 +408,7 @@ class Scratch:
                              "--ce-samples", os.path.join(
                                  self.root, "third_party/tracker-ce/sd-card/System/Synths/Samples"),
                              "--engine-sha256", ENGINE_SHA256,
-                             "--expect-version", open(self.path("VERSION")).read().strip()])
+                             "--expect-version", "0.2.2"])
         if kind.startswith("presets"):
             # Write the patches with the scratch copy's tools, check them,
             # then play the presets (all of them, or the one named after

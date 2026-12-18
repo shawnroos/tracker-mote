@@ -450,7 +450,8 @@ def main():
         # PatchImpl::deserialize() accepts a file when its type id is
         # compatible with the engine's, OR its parameter count equals the
         # engine's, OR equals the engine's minus the injected Voice Sleep.
-        mine = {mote_params.PARAM_COUNT_WITH_VOICE_SLEEP, mote_params.PARAM_COUNT}
+        count = args.expect_param_count or mote_params.PARAM_COUNT
+        mine = {count + 1, count}
         counts = {}      # engine folder -> {parameter count: files}
         type_ids = {}
         files = 0
@@ -471,7 +472,7 @@ def main():
         check(files > 100 and not clash,
               "no factory patch stores %d or %d parameters (this engine's count with and "
               "without Voice Sleep), so none is accepted here by its parameter count"
-              % (mote_params.PARAM_COUNT_WITH_VOICE_SLEEP, mote_params.PARAM_COUNT),
+              % (count + 1, count),
               "clash: %s" % clash)
         check(h.type_id_play_tracker not in type_ids,
               "no factory patch stores type id %d, so none is accepted here by its type id "
@@ -480,14 +481,12 @@ def main():
               "used by %s" % sorted(type_ids.get(h.type_id_play_tracker, [])))
         # The reverse direction: a Mote patch offered to another engine.
         other_counts = {c for per in counts.values() for c in per}
-        check(not (other_counts & {mote_params.PARAM_COUNT_WITH_VOICE_SLEEP,
-                                   mote_params.PARAM_COUNT_WITH_VOICE_SLEEP + 1,
+        check(not (other_counts & {count + 1, count + 2,
                                    mote_params.V010_PARAM_COUNT_WITH_VOICE_SLEEP,
                                    mote_params.V010_PARAM_COUNT_WITH_VOICE_SLEEP + 1}),
               "and a Mote patch (%d values, or %d from 0.1.0) matches no factory engine's "
               "count, with or without its Voice Sleep"
-              % (mote_params.PARAM_COUNT_WITH_VOICE_SLEEP,
-                 mote_params.V010_PARAM_COUNT_WITH_VOICE_SLEEP))
+              % (count + 1, mote_params.V010_PARAM_COUNT_WITH_VOICE_SLEEP))
 
     failures = report.failures
     print("\n%s (%d failure%s)" % ("STATIC CHECKS FAILED" if failures else "STATIC CHECKS PASSED",
