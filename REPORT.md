@@ -4,9 +4,12 @@ Mote is a granular sample synth engine for Polyend Tracker CE, packaged as
 `MOTE.psyn` for the Tracker+ and Tracker Mini. This report covers what was
 built, how it was verified, and what is still unknown.
 
-**The installable bundle is `dist/Mote-0.1.0.zip`.** It was built and checked
-on a desktop only. No Tracker was touched, so everything about real hardware
-is unverified.
+**The installable bundle is `dist/Mote-0.1.0.zip`** (892,462 bytes, SHA-256
+`75b848597fa83926cc3b4ff517d15fafe11958037342e7fa8baa0353a08399b5`; the
+`MOTE.psyn` inside is 69,696 bytes, SHA-256
+`266e8b1d0852cfcf053cd0a05683aa36799b77b7afb5852be47a6e49b0a164e7`). It was
+built and checked on a desktop only. No Tracker was touched, so everything
+about real hardware is unverified.
 
 Three things to know before installing:
 
