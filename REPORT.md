@@ -1,8 +1,21 @@
 # Mote: report
 
-This file has two parts: the report for **0.2.0** (modulation, new tile
-layout, review fixes), then the report for 0.1.0 as it was written. Where they
-disagree (tile list, parameter count, on-device checklist), 0.2.0 is current.
+## 0.2.1: presets
+
+The engine is byte-identical to 0.2.0. The 20 additional patches reference
+all 13 OXIDE WAVs on the CE card. The firmware resolves paths relative to
+Synths/Samples, not the plugin folder. See tools/check_patches.py for the
+source checks and cross-folder replay. Without the files the built-in tone
+plays. Six patches disable Voice Sleep to keep phase across rests.
+
+`make presets` writes host/out/presets/index.html, 20 audition WAVs and
+their unmodulated twins. Gated RMS ranged from −23.4 to −18.6 dBFS, peak
+0.83. The separate four-note stress test sums raw voices: Sine Bell reached
+1.312, below the single-part unity-gain clipping threshold of 2 (CE
+MixerImpl.cpp:150–151 applies −6 dB before clipping). Other parts or gain
+changes can still overload the mix. No device or listening test was done.
+
+The 0.2.0 and 0.1.0 reports below record those versions as tested.
 
 # Mote 0.2.0
 

@@ -344,13 +344,15 @@ class Player:
                 self.m.set_param(self.voices, pid, after)
         return moved
 
-    def perform(self, play, reverse_voices=False):
+    def perform(self, play, reverse_voices=False, voice_sleep=None):
         """Plays `play` (see tools/presets.py) and returns (left, right) as
         lists of floats. Notes take the first idle voice, as long as there
         is one; otherwise the voice that has played longest. An idle voice
         is not rendered (InstrumentImpl skips it); with Voice Sleep Off it
         gets voice_tick_idle instead, as on the device."""
         m = self.m
+        if voice_sleep is None:
+            voice_sleep = self.voice_sleep
         m.set_tempo(float(play.get("tempo", preset_data.DEFAULT_TEMPO)))
         order = list(reversed(self.voices)) if reverse_voices else list(self.voices)
         events = []
@@ -386,7 +388,7 @@ class Player:
                     bl, br = m.render(voice)
                     mix_l = [a + b for a, b in zip(mix_l, bl)]
                     mix_r = [a + b for a, b in zip(mix_r, br)]
-                elif not self.voice_sleep:
+                elif not voice_sleep:
                     m.tick_idle(voice)
             left.extend(mix_l)
             right.extend(mix_r)
@@ -468,8 +470,32 @@ def job_preset(job):
     return out
 
 
+REST = {"seconds": 8.0, "notes": [(0.0, 1.0, 60, 100), (5.0, 2.0, 60, 100)]}
+REST_SECOND_NOTE = int(5.0 * SAMPLE_RATE)
+
+
+def job_rest(job):
+    """A 1 s note, then a second one 5 s after the first began, once as the
+    firmware treats a patch with Voice Sleep On (an idle voice is not called
+    at all) and once with Voice Sleep Off (it gets voice_tick_idle). Returns
+    how much the second note differs between the two. The second note takes
+    the first voice that is idle: the one that played the first note if its
+    release is over, otherwise one that has been idle from the start."""
+    emu = load_emulator()
+    renders = []
+    for sleep in (True, False):
+        player = Player(emu, job["psyn"], job["patch_bytes"], job["samples"], job["ce_samples"])
+        left, right = player.perform(REST, voice_sleep=sleep)
+        renders.append(left[REST_SECOND_NOTE:] + right[REST_SECOND_NOTE:])
+    return {"name": job["name"], "kind": "rest", "stored_sleep": player.voice_sleep,
+            "difference": relative_difference(renders[0], renders[1]),
+            "problems": player.problems}
+
+
 def run_job(job):
     try:
+        if job["kind"] == "rest":
+            return job_rest(job)
         return job_preset(job) if job["kind"] == "preset" else job_standard(job)
     except Exception as e:      # a PluginFault, or a broken patch
         return {"name": job["name"], "kind": job["kind"], "error": "%s: %s" % (type(e).__name__, e)}
@@ -597,6 +623,19 @@ def main():
     for name in ([] if args.only else names):
         jobs.append(dict(common, kind="standard", name=name, patch_bytes=patch_bytes[name]))
 
+    # ---- what INSTALL.md says about a card without the CE samples, and why
+    # ---- the free-running presets are saved with Voice Sleep Off -----------
+    without_ce = os.path.join(os.path.dirname(os.path.abspath(args.json)), "no-ce-samples")
+    os.makedirs(without_ce, exist_ok=True)
+    extras = []
+    if not args.only:
+        extras.append(dict(common, kind="standard", name="no CE samples: Glass Rain",
+                           patch_bytes=patch_bytes["Glass Rain"], ce_samples=without_ce))
+        for preset in presets:
+            extras.append(dict(common, kind="rest", name=preset["name"],
+                               patch_bytes=patch_bytes[preset["name"]]))
+    jobs += extras
+
     # ---- controls: inputs that must fail ----------------------------------
     victim = presets[0]
     patch, tail = patch_codec.decode_patch(patch_bytes[victim["name"]])
@@ -683,6 +722,31 @@ def main():
     if args.only:
         return finish(report)
 
+    lost = results[("standard", "no CE samples: Glass Rain")]
+    normal = results[("standard", "Glass Rain")]
+    apart = fingerprint_distance(lost["fingerprint"], normal["fingerprint"])
+    report.check(lost["problems"] == ["sample OXIDE/Tex_GlassShimmer.wav not found"]
+                 and lost["stats"]["finite"] and lost["stats"]["gated_rms"] > 0.01
+                 and apart > FINGERPRINT_MIN_DB,
+                 "on a card without the CE samples, Glass Rain still loads; its slot stays "
+                 "empty and the built-in tone plays through the preset (level %.1f dBFS, "
+                 "%.1f dB from its real sound)" % (lost["stats"]["gated_db"], apart),
+                 "; ".join(lost["problems"]))
+    rests = [results[("rest", p["name"])] for p in presets]
+    moved = [r for r in rests if r["difference"] > 0.05]
+    report.check(sorted(r["name"] for r in moved) == sorted(p["name"] for p in presets
+                                                            if not p["sleep"])
+                 and all(not r["stored_sleep"] for r in moved),
+                 "a second note, 5 s after a first one of 1 s, depends on Voice Sleep in "
+                 "exactly the %d presets saved with it Off: %s. In the other %d it is "
+                 "identical, sample for sample, whether the idle voice is ticked or not"
+                 % (len(moved), ", ".join("%s %.2f" % (r["name"], r["difference"]) for r in moved),
+                    len(rests) - len(moved)),
+                 "differs in: %s" % ", ".join("%s %.3f" % (r["name"], r["difference"])
+                                              for r in rests if r["difference"] > 0.0))
+    report.check(all(r["difference"] == 0.0 for r in rests if r not in moved),
+                 "(the %d differences are exactly 0)" % (len(rests) - len(moved)))
+
     # ---- near-duplicates ---------------------------------------------------
     print("\n[15] No two patches are near-duplicates (all %d: the presets and the older "
           "patches)" % len(names))
@@ -706,6 +770,12 @@ def main():
                  "sound: the closest pair is %s / %s, %.1f dB apart (average spectrum + band "
                  "fluctuation + loudness contour; threshold %.1f dB)"
                  % (closest[3], closest[4], closest[0], FINGERPRINT_MIN_DB))
+    new_names = {p["name"] for p in presets}
+    closest_new = min(p for p in pairs if p[3] in new_names or p[4] in new_names)
+    report.info("closest pair that includes one of the 20 presets: %s / %s, %.1f dB apart, "
+                "%.1f knob ranges, %s" % (closest_new[3], closest_new[4], closest_new[0],
+                                         closest_new[1], "same sample" if closest_new[2]
+                                         else "different samples"))
     same = [p for p in pairs if p[2]]
     nearest = min(same, key=lambda p: p[1])
     report.check(nearest[1] >= PARAM_MIN,
@@ -754,7 +824,9 @@ def main():
             "presets": {n: {k: v for k, v in r.items() if k != "kind"}
                         for n, r in by_preset.items()},
             "closest_sound": closest, "closest_same_sample": nearest,
+            "closest_with_preset": closest_new,
             "closest_params": overall,
+            "rest": {r["name"]: r for r in rests},
         }, out, indent=1, sort_keys=True)
     return finish(report)
 
