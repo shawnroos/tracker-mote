@@ -1,4 +1,569 @@
-# Mote 0.1.0: report
+# Mote: report
+
+This file has two parts: the report for **0.2.0** (modulation, new tile
+layout, review fixes), then the report for 0.1.0 as it was written. Where they
+disagree (tile list, parameter count, on-device checklist), 0.2.0 is current.
+
+# Mote 0.2.0
+
+**The installable bundle is `dist/Mote-0.2.0.zip`** (905,571 bytes, SHA-256
+`a12531170e333345cfff252e57e8360a0cef973d854a706bf7045d7b7fb2c563`; the
+`MOTE.psyn` inside is 90,844 bytes, SHA-256
+`949d5fed88bc78c1e8b9ea3d7284c84965ca4a2c7862289120658daa69707f12`). Like
+0.1.0 it was built and checked on a desktop only. No Tracker was touched.
+
+`make verify` passes: 222 checks, 0 failures, 0 compiler warnings, about one
+minute. A fresh clone, `./dependencies.sh` and `make verify` produced a
+byte-identical `MOTE.psyn` and a byte-identical zip (the clone fetched the
+three source repositories from GitHub; the 150 MB toolchain archive was
+copied in from this machine and passed the script's SHA-256 check). Separately,
+`make mutants` applied 67 deliberate defects and the tests caught all 67.
+
+Four things to know before installing:
+
+- **Nobody has heard it, and nobody has seen the tiles.** As before, sound is
+  checked by numbers and screens are derived from the firmware source.
+- **Patches and projects from 0.1.0 load unchanged, with one exception:** a
+  patch saved with Voice Sleep *Off* comes back with Voice Sleep *On*.
+- **A free-running LFO pauses during silence unless Voice Sleep is Off.**
+  That is how the firmware's idle sleep works, not a bug; see "Deviations".
+- **Three choices in the modulation design are mine and need your sign-off**
+  (the brief left them open): Size and Density depth follow the knob's own
+  curve, the tempo divisions are a list of 17, and envelope defaults. They
+  are listed under "Decisions for you".
+
+## What changed
+
+| Area | Change |
+| :--- | :--- |
+| Modulation | Two LFOs and two ADSR envelopes per voice. Targets: Position, Size, Texture, Pitch, Density (`src/mote_mod.h`, `src/mote_engine.h`). |
+| Parameters | 30 appended (ids 22 to 51), 52 in total. Ids 0 to 21 untouched. The append-only rule is written at the enum in `src/mote.cpp` and in the README. |
+| Tiles | Nine section tiles instead of five; each Random knob now sits with the knob it randomizes. |
+| Plugin header | `HAS_VOICE_TICK_IDLE` is now set (flags `0x000f`): `tickIdle()` keeps free-running LFOs moving while a voice is idle. |
+| Patches | The five 0.1.0 patches ship **unchanged** (same bytes). Three new ones use the modulation: Tide Drift, Pluck Bloom, Tempo Stutter. |
+| Review fixes | Release zip is atomic; `dependencies.sh` recovers from interruption; `MOTE.psyn` rebuilds when the Makefile changes; update instructions no longer overwrite patches; host tests for the playing response. |
+| New checks | Golden parameter table, tile labelling replay, 0.1.0 patches loaded by position, byte-for-byte comparison with the 0.1.0 engine, parameter-count uniqueness, mutation run. |
+
+### How the modulation works
+
+**LFO** (one destination each): Rate, Shape, Sync, Retrig, Dest, Depth.
+
+- Rate is 0.02 to 40 Hz. With Sync = Tempo the same knob selects one of 17
+  note lengths, slowest to fastest: 8, 4, 2 and 1 bars, 1/2., 1/2, 1/4., 1/2T,
+  1/4, 1/8., 1/4T, 1/8, 1/16., 1/8T, 1/16, 1/16T, 1/32. The default knob
+  position (1 Hz) is 1/4. Tempo comes from `InstrumentVoiceContext::tempo`.
+- Shapes: Sine, Triangle, Saw, Square, Sample & Hold, Smooth Random. Output
+  is -1 to +1.
+- Retrig = On note restarts the cycle on every note that restarts the amp
+  envelope (not on a legato step). Free run never restarts.
+- Depth is bipolar, -100 to +100 %.
+
+**Envelope** (all five targets at once): Attack, Decay, Sustain, Release, and
+one bipolar depth per target. It restarts on every note, runs independently
+of the amp envelope, and outputs 0 to 1.
+
+**Combination rule, as the brief specifies.** Each source's contribution is
+added to the knob value (which already contains the firmware's macro
+modulation) in normalised parameter space; the sum of all sources is then
+clamped once to the parameter's range.
+
+| Target | Normalised space | Full depth (100 %) from a source at full scale |
+| :--- | :--- | :--- |
+| Position | linear 0 to 1 | the whole sample |
+| Texture | linear 0 to 1 | the whole range |
+| Size | the knob's travel (firmware `Curve::kExponential`) | the whole knob, 8 ms to 4 s |
+| Density | the knob's travel (same curve) | the whole knob, 0.25 to 120 Hz |
+| Pitch | semitones | **24 semitones**; the sum is clamped to the Pitch knob's -24 to +24 |
+
+**Control rate: once per block, and the measurement behind it.** The brief
+asked for control rate unless a measured artifact forces finer steps. Grains
+take Position, Size, Texture and Pitch when they start and keep them, and the
+grain clock takes Density once per block, so no sounding signal is stepped.
+Measured on the built-in tone, 3 seconds, 40 grains per second
+(`make test`, "control rate"; modulation computed every 128, 16 and 1
+samples):
+
+```
+Pitch, sine 6 Hz, +/-12 st     high-frequency ratio 0.00300 / 0.00297 / 0.00298, largest kink 0.00327 / 0.00283 / 0.00302
+Position, sine 6 Hz, +/-25 %   high-frequency ratio 0.00242 / 0.00300 / 0.00301, largest kink 0.00105 / 0.00085 / 0.00085
+```
+
+"High-frequency ratio" is the energy of the first difference over the energy
+of the signal; "largest kink" is the largest second difference. A stepped
+pitch would raise both at 128. Neither rises beyond the spread between 16 and
+1, so modulation stays at once per block. The real cost is timing: a grain
+gets a value up to 2.9 ms old.
+
+## Tile list
+
+The Patch Editor grid has 16 places. Sections fill it first, then the seven
+macro tiles (M1 to M6 and Velocity). Mote has nine sections, so all sixteen
+are used and no macro tile is dropped.
+
+| # | Section name | Tile label | Icon | Rows |
+| :--- | :--- | :--- | :--- | :--- |
+| 1 | Grain Oscillator | Osc | oscillator | Source, Position, Pos Random, Scan, Direction |
+| 2 | Grain | Grain | gear | Size, Size Random, Density, Jitter, Texture, Pitch, Fine, Pitch Random |
+| 3 | Filter | Filter | filter | Cutoff, Resonance, Key Track |
+| 4 | Amp Envelope | Amp Env | envelope | Amp Attack, Amp Decay, Amp Sustain, Amp Release |
+| 5 | Voice | Voice | gear | Trigger, Stereo Spread, Volume, Voice Sleep (added by the firmware) |
+| 6 | LFO 1 | LFO 1 | LFO | LFO 1 Rate, Shape, Sync, Retrig, Dest, Depth |
+| 7 | LFO 2 | LFO 2 | LFO | LFO 2 Rate, Shape, Sync, Retrig, Dest, Depth |
+| 8 | Mod Envelope 1 | Env 1 | envelope | Env 1 Attack, Decay, Sustain, Release, Position, Size, Texture, Pitch, Density |
+| 9 | Mod Envelope 2 | Env 2 | envelope | Env 2 Attack, Decay, Sustain, Release, Position, Size, Texture, Pitch, Density |
+| 10 to 16 | | M1 to M6, Velocity | macro | |
+
+How each label follows from `SynthPatchEditor.cpp` (lines 1424 to 1548). The
+firmware tests the section name for substrings in a fixed order and takes the
+first hit: Amp Envelope, Amplifier, Envelope, Filter, Voice, LFO, Modulation,
+Oscillator, then drum names, then a gear with the section's short name.
+
+- "Grain Oscillator" contains none of the first seven, then hits
+  **Oscillator**: Osc.
+- "Grain" hits nothing: gear, labelled with its short name "Grain".
+- "Amp Envelope" hits the first test, before the plain Envelope test, so it
+  does not consume an envelope number.
+- "LFO 1" and "LFO 2" hit **LFO**; the number comes from the firmware's own
+  counter (`lfoCount`), in order of appearance, not from the name.
+- "Mod Envelope 1" and "Mod Envelope 2" hit **Envelope** (they do not contain
+  "Amp Envelope", and "Mod Envelope" does not contain "Modulation"), numbered
+  by `envCount`: Env 1, Env 2.
+- One section is named exactly "Voice", which is what
+  `PsynLoader.cpp:hasVoiceSectionInLayout` needs to add Voice Sleep.
+
+The emulator replays this matching on the section names the binary reports
+and compares the result with the table above:
+
+```
+ok    layout: 9 section tiles + 7 macro tiles = 16 of the 16 tiles in the Patch Editor grid (no macro tile is pushed out)
+ok    layout: the 9 section tiles, as SynthPatchEditor.cpp labels them, are: Osc (osc), Grain (gear), Filter (filter), Amp Env (env), Voice (gear), LFO 1 (lfo), LFO 2 (lfo), Env 1 (env), Env 2 (env)
+ok    layout: every parameter and sample slot appears exactly once on the Tracker pages
+ok    layout: every section list, section name, parameter name and tile label fits the Patch Editor's buffers
+```
+
+Polyend Synth: `layout33` has five sections of 3x3 pages (Grain Oscillator
+with pages Source, Grain, Voice; Filter; Amp Envelope; LFO with pages LFO 1,
+LFO 2; Mod Envelope with pages Env 1, Env 2; at most 9 knobs per page).
+`layout23` is the flat layout, as before. Neither is exercised beyond the
+emulator's consistency check: Mote has no Polyend Synth type id.
+
+## Backward compatibility
+
+**The claim:** every patch and project saved with 0.1.0 loads in 0.2.0 with
+each old knob on the same parameter at the same value and all modulation off.
+The one exception is a Voice Sleep *Off* setting, which comes back *On*.
+
+**Why it holds.** A patch stores values by position. The firmware appends its
+Voice Sleep switch after the engine's own parameters, so a 0.1.0 patch holds
+23 values: ids 0 to 21 and Voice Sleep at index 22. In 0.2.0 index 22 is a
+Mote parameter and Voice Sleep moved to index 52. The firmware
+(`PatchImpl::deserialize`, lines 925 to 975):
+
+1. accepts the file because its type id (77) matches;
+2. copies the first 23 values by index;
+3. resets any of those outside its parameter's range to the default;
+4. gives parameters 23 to 52 their defaults.
+
+So the old Voice Sleep value lands on whatever is at index 22. I put
+**LFO 1 Rate** there with range 0.02 to 40 Hz and default 1.0 for exactly this
+reason. A stored 1 (Voice Sleep On, the default and what all five factory
+patches hold) *is* the default rate. A stored 0 (Off) is below the range, so
+step 3 resets it to the default. Either way every 0.2 parameter ends at its
+default; step 4 puts the real Voice Sleep at On.
+
+**Proof** (`make check`, section [12b], on the ARM binary, with a Python
+transcription of the four steps above):
+
+```
+ok    5 patches from the 0.1.0 release in patches/0.1.0
+ok    the firmware's parameter list for this build: 52 of Mote's + Voice Sleep at index 52 (it was at index 22 in 0.1.0)
+      index 22 now holds 'LFO 1 Rate': range 0.0200043..40, default 1
+ok    Frozen Drone.patch   23 values: indices 0-21 land on the same 22 parameters unchanged; stored Voice Sleep 1 at index 22 -> default LFO 1 Rate; all 30 new parameters and Voice Sleep at their defaults
+      (the same line for Reverse Haze, Scatter Cloud, Sparse Stars, Vox Stretch)
+ok    a 0.1.0 patch saved with Voice Sleep Off (0 at index 22): LFO 1 Rate: stored 0 is outside 0.0200043..40, reset to default 1. Voice Sleep itself comes back On - the one thing such a patch loses
+ok    control: if index 22 had a range that includes 0, the stale Voice Sleep value would stick (so this check can fail)
+ok    the five 0.1.0 patches, loaded by position, render bit-identically to the same 22 values on an otherwise default patch (modulation off)
+```
+
+Three more pieces of evidence:
+
+- **Same sound.** `make test` builds one test program twice, against this
+  engine and against the 0.1.0 engine taken from git (`e116b73`), plays 24
+  randomized patches with notes, legato, releases and pitch bend through
+  both, and compares the 1,536,000 output samples byte for byte. They are
+  identical. In `make check`, the five 0.1.0 patches play at exactly the
+  levels the 0.1.0 report recorded (rms 0.1247, 0.1146, 0.0584, 0.0196,
+  0.0326).
+- **Ids cannot drift unnoticed.** `tools/mote_params.py` holds the golden
+  `(id, name, min, max, default)` table; the emulator compares it with what
+  the binary reports. Swapping two ids, renaming a parameter or changing a
+  default fails `make verify` (seven such mutants in `make mutants`, all
+  caught; swapping the last two 0.1.0 ids does not even compile, a
+  `static_assert` refuses).
+- **Where the 0.1.0 patches come from.** They were build outputs and never
+  committed, so "from git history" is indirect: `patches/0.1.0/` holds the
+  five files extracted from `dist/Mote-0.1.0.zip`, whose SHA-256 matches the
+  one the 0.1.0 report recorded in commit `e116b73`. Their individual
+  SHA-256 values are pinned in `tools/make_patches.py`.
+
+**The existing five patches were not re-saved.** The brief said to re-save
+only if needed. It is not needed, so they ship as the same bytes; a card that
+already has them gets nothing different. They take the 23-value path above
+every time they load. The three new patches are in the 0.2 layout (53
+values).
+
+**Downgrade.** A patch saved by 0.2.0 and loaded by 0.1.0 keeps its 22
+original knobs. 0.1.0 reads LFO 1 Rate as its Voice Sleep: Off if the rate
+was below 0.5 Hz, otherwise On. Derived from the same code, not tested (it
+would need the 0.1.0 binary in the emulator).
+
+**Uniqueness of the parameter count.** Re-checked and now a check rather than
+a claim (`tools/psyn_check.py`, section [F]). The firmware also accepts a
+file whose parameter count equals the engine's, with or without Voice Sleep.
+
+```
+parameter counts stored in the 422 factory patches: ACD 29; CHIP 25; DIRT 33; FAT 25; OXIDE 30; PERC 84; PHZ 62; VAP 60; WTFM 63
+ok    no factory patch stores 53 or 52 parameters (this engine's count with and without Voice Sleep), so none is accepted here by its parameter count
+ok    no factory patch stores type id 77, so none is accepted here by its type id (ids in the factory patches: 1, 2, 4, 5, 6, 7, 8, 100)
+ok    and a Mote patch (53 values, or 23 from 0.1.0) matches no factory engine's count, with or without its Voice Sleep
+```
+
+**Firmware limits for 52 parameters.**
+
+| Limit | Where | Mote |
+| :--- | :--- | :--- |
+| Parameters per patch file | `Patch.pb.h`: `params` is a pointer field with a count, no fixed size | 53 values; PERC already stores 84 |
+| Rows per section in the editor | `kMaxSynthParamStringsCount = 30` | largest section has 9 |
+| Tiles | 4 x 4 grid | 9 + 7 = 16 |
+| Section and parameter name length | `kMaxSynthListStringLen = 24` | longest is 16 |
+| Tile label length | `kMaxSynthGridStringLen = 8` | longest is 7 ("Amp Env") |
+| Element and macro-modifier ids | 16-bit in the plugin ABI | highest id 51 |
+| Macro modifiers per macro | 6 in the patch file | default macros unchanged, at most 3 |
+| MIDI CC map | one optional CC per parameter, 0 to 127 | 28 assigned, no duplicates; new ones use the SDK's LFO-rate and user-envelope numbers |
+| Arena | 1,920 KB | 88,416 bytes, 4.5 % (was 3.5 %) |
+
+## Verification
+
+One command, `make verify`. The full log of the final run is
+`build/verify.log`; the mutation run is `build/mutants.log`.
+
+| Step | What it shows | Checks |
+| :--- | :--- | ---: |
+| `make test`, engine | As 0.1.0, plus velocity and Volume scaling, pitch bend, legato, Spread, Direction, Scan, and the direction of Cutoff, Resonance and Key Track | passed |
+| `make test`, modulation | 12 groups, listed below | passed |
+| `make test`, 0.1.0 comparison | This engine and the 0.1.0 engine render the same bytes | 1 |
+| `make test`, `dependencies.sh` | Interrupted clone, commit-less directory, bad archive, interrupted extraction | 13 |
+| `make render` | 12 scenes to `host/out/`, six of them modulation | passed |
+| `make check`, static | Header, ELF, relocations, library content, parameter-count uniqueness | 57 |
+| `make check`, emulator | The ARM binary behind the loader replica, including modulation and 0.1.0 patches | 96 |
+| `make check`, patches | Format against the firmware's decoder; all 8 played in the emulator | 25 |
+| `make release`, script tests | Failed releases leave nothing; the commands in `INSTALL.md` on mock cards | 18 |
+| `make release` | Bundle and zip, re-verified from the zip | 12 |
+| `make check-releases` | 23 firmware files the checks rely on, in tags v1.1.0 and v1.1.1 | all identical |
+| `make mutants` | 67 deliberate defects | 67 caught |
+
+`make check-releases` now also covers `instrumentEditor.h`, `PatchImpl.h`,
+`Patch.pb.h` and `InstrumentImpl.h`. The tile labelling, the patch loading
+and the idle-tick logic this report relies on are byte-identical in both
+released firmware versions and the pinned commit.
+
+### Modulation tests and what breaks them
+
+Each line is a host test (`host/test_mod.cpp`, under ASan and UBSan), the
+emulator check that covers the same thing on the ARM binary where there is
+one, and the deliberate defect that was applied to show the test can fail.
+Defects were applied to a scratch copy, one exact string each, by
+`tools/mutants.py`; the working tree was never modified.
+
+| Behaviour | Host test | On the ARM binary | Defect that was caught |
+| :--- | :--- | :--- | :--- |
+| LFO shapes | each shape against its waveform over 6 cycles; S&H steps once per cycle; Smooth Random never jumps | all 30 parameters change the output | sine not inverted in its second half; wrong triangle slope; unipolar saw; 25 % square; S&H gliding; Smooth Random jumping |
+| LFO rates | cycles counted at 0.5, 1, 5, 20, 40 Hz; range clamps | | half speed |
+| Tempo sync at two tempos | 5 divisions at 120 and 90 BPM, 12 cycles each; 8 bars at 120 and 240 | synced at 120 and 60 BPM renders exactly like free 2 Hz and 1 Hz | tempo ignored; Sync switch ignored; tempo not passed from the voice context |
+| Retrigger and free-running | phase restarts on a note or does not; legato does not restart | a second note restarts one and not the other | retrigger disabled; free-run forced to retrigger |
+| Phase advancing while idle | `TickIdle` advances a free-running LFO; the next note starts at the advanced phase | 86 `voice_tick_idle` calls change the following note; rendering an idle voice does the same; 86 ticks at 60 BPM equal 43 at 120 | idle advance removed; `tickIdle()` emptied |
+| Routing | 4 sources x 5 targets: the routed target moves, the other four stay exactly on their knob, the audio changes; destination Off and invalid destinations move nothing | 20 routes each change the output | destination ignored; modulated Size and Density computed but not used |
+| Depth sign | value against the expected formula, both signs, all five targets; pitch measured on the audio | Env to Pitch +12 / -12 st plays 525.0 / 130.5 Hz | LFO and envelope sign flipped; 12 instead of 24 st; knob-curve direction reversed |
+| Envelope shape | attack, decay, sustain, release timing; retrigger; legato; independent of the amp envelope | Attack, Decay, Sustain, Release each change the output | note-off ignored; no retrigger; Sustain ignored; wrong attack time |
+| Multi-target depths | five different depths from one envelope tracked over 200 blocks; two envelopes and an LFO sum | | one depth used for all targets |
+| Sum clamping | sum of +/-4 on every target stops exactly at the range end; opposite sources cancel; clamp is on the sum | | Position and Pitch unclamped; each source clamped separately |
+| Off = no modulation | three unrouted set-ups, 128,000 samples, `memcmp` equal; control that a 1 % depth does differ | 15,360 samples bit-identical | LFOs drawing from the grain random generator; unmodulated Size through the knob-curve round trip |
+| NaN and extremes | every new parameter at NaN, infinities, 1e30 and 9999; 473 renders finite, targets in range | NaN, +inf, -inf on all 52 parameters of a sounding voice | NaN depth and NaN rate not replaced (UBSan stops the first two) |
+
+The 67 break down as: 31 against the modulation host tests, 12 against the
+engine host tests (11 for the review's testing gaps: velocity, Volume, pitch
+bend, legato, Spread, Direction, Scan twice, Cutoff, Key Track, Resonance;
+one NaN case), 14 run on the ARM binary in the emulator (parameter contract,
+tiles, tick-idle, tempo, value strings), 1 against the static uniqueness
+check, 5 against the release script and install commands, 4 against
+`dependencies.sh`. A defect only counts as caught when the test fails with
+the expected `FAIL` line; one that merely stops the code compiling does not,
+except for the two id changes that a `static_assert` is meant to refuse.
+
+Two things the mutation run corrected in my own tests, worth knowing because
+both were green before: an emulator check compared pitch with an envelope
+whose 10 ms attack had not finished when the first grain started, and four
+checks in `tools/test_dependencies.sh` read `$?` after a command substitution
+and so could not fail. Both are fixed.
+
+### Demo scenes
+
+`make render`, input `build/samples/Mote_Chord.wav`, 4 voices. Scenes 01 to
+06 are unchanged from 0.1.0 (same numbers). "vs no mod" is the RMS of the
+difference from the same scene with the modulation switched off, relative to
+that scene's RMS. The ranges are what the first voice's targets covered.
+
+```
+scene                                peak      rms  vs no mod  description
+07_lfo1_sine_position              0.3704   0.0510      1.325  LFO 1 sine 0.5 Hz -> Position +/-30 %
+    Position moved over 0.200..0.800 (knob at 0.500..0.500)
+08_lfo1_square_pitch_sync          0.3958   0.0975      1.187  LFO 1 square, tempo 1/4 at 120 BPM -> Pitch +/-7 st (built-in tone)
+    Pitch    moved over -7.0..+7.0 st (knob at +0.0..+0.0 st)
+09_lfo2_sh_density_lfo1_texture    0.3511   0.0350      1.296  LFO 2 S&H 4 Hz -> Density, LFO 1 smooth random -> Texture
+    Texture  moved over 0.17..1.00 (knob at 0.66..0.66)
+    Density  moved over 0.2..58.2 Hz (knob at 16.0..16.0 Hz)
+10_env1_pitch_density_size         0.3061   0.0395      1.411  Env 1 (A 3 ms, D 400 ms) -> Pitch +12 st, Density, Size at once
+    Size     moved over 27..120 ms (knob at 120..120 ms)
+    Pitch    moved over +0.0..+12.0 st (knob at +0.0..+0.0 st)
+    Density  moved over 8.0..53.5 Hz (knob at 8.0..8.0 Hz)
+11_env2_position_sweep             0.2581   0.0468      2.078  Env 2 (A 2 s, S 100 %) -> Position +50 %
+    Position moved over 0.100..0.600 (knob at 0.100..0.100)
+12_all_sources                     0.4655   0.0718      1.388  both LFOs and both envelopes routed, 3 notes
+    Position moved over 0.000..0.500 (knob at 0.250..0.250)
+    Size     moved over 8..391 ms (knob at 150..150 ms)
+    Texture  moved over 0.26..0.66 (knob at 0.66..0.66)
+    Pitch    moved over +0.0..+6.0 st (knob at +0.0..+0.0 st)
+    Density  moved over 16.0..44.9 Hz (knob at 16.0..16.0 Hz)
+    08 measured on the audio: 390.3 Hz in the high half, 177.1 Hz in the low half = 13.68 semitones apart (expect 14)
+```
+
+A scene fails if it is silent or clips, if the modulation does not change the
+audio, if a routed target does not move, or if an unrouted one does. The
+"Density 0.2" in scene 09 is the knob's minimum, 0.25 Hz, printed to one
+decimal.
+
+### Section sizes
+
+```
+section            size    addr
+.text             69672       0
+.rodata           18392   69672
+.init_array           8   88064
+.data               104   88072
+.bss                240   88176
+
+   text	   data	    bss	    dec	    hex	filename
+  88064	    112	    240	  88416	  15960	build/MOTE.elf
+```
+
+88,416 bytes, 4.5 % of the arena (0.1.0: 68,224). Each voice allocates 5,184
+bytes (0.1.0: 4,960), so four voices bring Mote to about 110 KB, 5.6 %. The
+growth is mostly the metadata, value formatters and handlers of 30 parameters.
+Still within the range of the factory engines (75 to 155 KB). No new runtime
+library function is linked.
+
+### CPU
+
+Same method as 0.1.0: instruction counts from the emulator per 128-sample
+block, 8 blocks after 40 warm-up blocks, on the demo sample, mono, default
+pitch. Budget: 1,741,497 cycles per block at 600 MHz.
+
+| Scene | Instructions per sample per voice | Share of one core at 1 cycle per instruction | 0.1.0 |
+| :--- | ---: | ---: | ---: |
+| Default patch, 1 voice | 279 | 2.0 % | 277 |
+| Default patch, 4 voices | 265 | 7.8 % | 263 |
+| Default patch, both LFOs and both envelopes routed, 1 voice | 278 | 2.0 % | n/a |
+| Density 120 Hz, Size 250 ms, filter on, 1 voice | 843 | 6.2 % | 806 |
+| Same, 4 voices | 815 | 24.0 % | 832 |
+| Same, 4 voices, both LFOs and both envelopes routed (worst case) | 822 | 24.2 % | n/a |
+| OXIDE (SDK build), default patch, 8 voices | 345 | 20.3 % | 345 |
+
+- **The modulation costs about 2 instructions per sample per voice**, under
+  1 %: the default patch went from 277 to 279. It is computed once per block
+  and contains no per-sample work.
+- **The worst case is 1.19 times 8 OXIDE voices** (0.1.0: 1.20) and 24.2 % of
+  a core at one cycle per instruction, 48.3 % at a pessimistic two.
+- The dense-cloud rows moved by a few percent in both directions against
+  0.1.0. With nothing routed the audio is byte-identical to 0.1.0, so this is
+  not a change in the grain engine; the count depends on how many grains
+  happen to be sounding in the 8 measured blocks, and an added scene shifted
+  where those blocks fall.
+- One `voice_tick_idle` call with both LFOs free-running: 88 instructions.
+- Render-path stack: 340 bytes with a mono sample, 384 at most (0.1.0: 344
+  and 384; OXIDE 296).
+
+The limits of this number are unchanged from 0.1.0: it is not a cycle count,
+it ignores cache misses on sample data, and it was taken at default pitch on
+a mono sample.
+
+## Review findings
+
+| Finding | Fix | Evidence |
+| :--- | :--- | :--- |
+| **#3** `make_release.py` left a complete-looking zip after a failed check | Bundle and zip are built as `Mote-<version>.part/` and `.zip.part` and renamed only after the checks pass. On a failed check or an exception they are deleted, together with any bundle and zip of the same version from an earlier build. | `tools/test_release.py` forces a failed check (a patch naming a missing sample), an emulator error (a truncated `MOTE.psyn`) and an exception (a missing input); `dist/` is empty after each. A fourth run with real inputs succeeds. 3 defects caught. |
+| **#1** interrupted `dependencies.sh` left an unrecoverable checkout | Clones are made in `<dir>.tmp` and renamed when complete. A commit-less directory from the old script is detected and redone if it holds nothing but `.git`; otherwise the script stops and says so. | `tools/test_dependencies.sh`, offline, against a local repository. |
+| Toolchain archive failing its checksum never re-downloaded | The archive is deleted, with a message to run again. | Same script. |
+| Interrupted extraction counted as complete | The toolchain counts as installed only with a `.complete` marker, written after the unpacked compiler has run. Extraction goes to `.tmp` first. | Same script. 4 defects caught. |
+| **#2** parameter ids an unfrozen contract | Append-only rule, golden table, Voice Sleep handled as described under "Backward compatibility". | See there. |
+| `MOTE.psyn` did not rebuild when header variables changed | It now depends on the `Makefile` and `VERSION`. | Changing `--has-voice-tick-idle` in the Makefile rebuilt it during this work. |
+| `INSTALL.md` suggested `unzip -o` for updates | A separate "Updating from 0.1.0" section: `unzip -o` for `MOTE.psyn` only, `unzip -n` for samples and patches; `cp -n` for `.system` cards. | The commands are taken from `INSTALL.md` and run against mock cards holding a patch saved over a factory name, a patch named like a new factory patch, and a replaced sample. Every file except `MOTE.psyn` is byte-identical afterwards. 2 defects caught. |
+| Testing gaps | Host tests for velocity, Volume, pitch bend, legato, Spread, Direction, Scan, and the direction of Cutoff, Resonance and Key Track. | The mutants the review said survived are now caught (11 in `make mutants`). |
+| "Parameter count is unique" unchecked | Now a check in `psyn_check.py`. | Fails when given OXIDE's count. |
+| Duplicated `HEADER_FORMAT` and `Report` | **Not done.** The brief made it optional. The three scripts each run standalone and the duplication is about 40 lines. | |
+
+Not addressed, because the brief did not ask: the review's residual notes on
+the `SdPaths` fallback root, worst-case pitch and stereo sources in the CPU
+measurement, and the length of `psyn_emu.py` (now 2,388 lines).
+
+## Deviations and decisions
+
+### Deviations from the brief
+
+1. **Free-running LFOs do not advance while a part sleeps.** The brief asked
+   for free-running phase to keep advancing while the voice idles, "or
+   document why not". Mote implements `tickIdle()` and is packaged with
+   `--has-voice-tick-idle 1`, and the firmware calls it for idle voices, but
+   only when the patch's Voice Sleep is Off (`InstrumentImpl.cpp`, lines 616
+   to 632). With Voice Sleep On, which is the default, the firmware calls
+   nothing for an idle voice. The plugin API offers no clock, so Mote cannot
+   make up the gap afterwards. Result: with Voice Sleep On a free-running LFO
+   pauses during silence and resumes from the same phase; with Voice Sleep
+   Off it runs through. Idle sleep itself is unaffected: `isActive()` is
+   unchanged and a tick does not wake the voice. `INSTALL.md` explains this
+   to the user.
+2. **The 0.1.0 patches come from the release zip, not from git.** They were
+   never committed. See "Backward compatibility".
+3. **One 0.1.0 setting is lost:** Voice Sleep Off. Documented precisely
+   above, in the README and in `INSTALL.md`.
+4. **`make mutants` is not part of `make verify`.** It takes about seven
+   minutes against one. Its output for this build is `build/mutants.log`.
+5. **Shift + Randomize leaves the modulation alone.** It randomizes the same
+   18 parameters as 0.1.0.
+
+### Decisions for you
+
+Section 1 of the brief was implemented as written. These points it left open;
+each is one constant or table to change.
+
+| Decision | What I chose | Alternative |
+| :--- | :--- | :--- |
+| "Normalised space" for Size and Density | The knob's own travel, i.e. the firmware's exponential edit curve. 50 % depth equals half a turn of the knob. | A pure logarithmic (ratio) scale, where a given depth is always the same musical ratio. |
+| Pitch depth | 24 semitones at 100 %, as the brief's example. | 12 or 48. |
+| Tempo divisions | 17, from 8 bars to 1/32, with dotted and triplet values. | A shorter list without dotted values. |
+| What the Rate knob shows when synced | The division name, read from the Sync parameter. A patch keeps one Rate value, so switching Sync changes its meaning (1 Hz becomes 1/4). | Two separate parameters, which would cost 2 ids. |
+| Envelope defaults | Attack 10 ms, Decay 0.5 s, Sustain 0 %, Release 0.5 s: a decay shape. | Sustain 100 %. |
+| LFO start phase on retrigger | Sine and Triangle start at 0 rising, Saw at -1, Square at +1. | |
+| Envelope depth names | "Env 1 Pitch" and so on, without an arrow, in case the Tracker's font lacks one. | |
+| Id 22 | LFO 1 Rate, with its range and default fixed by the Voice Sleep argument. Changing either breaks 0.1.0 patches; `make verify` refuses. | |
+
+## Ready to install?
+
+**Yes, on the same terms as 0.1.0: a hardware trial with a backed-up card.**
+Everything in the 0.1.0 "Verified on the desktop" list was re-run for this
+build and still holds. What 0.2.0 adds to each list:
+
+### Verified on the desktop, new in 0.2.0
+
+- The 52-parameter metadata, the nine tiles and their labels, against the
+  firmware source.
+- Modulation behaviour on the natively compiled engine and on the ARM binary,
+  which agree with every source routed (correlation 1.000000, largest sample
+  difference 6.65e-04 over 51,200 samples; unmodulated it is 4.47e-08).
+- `voice_tick_idle`: present, matches its header flag, makes no host call,
+  runs no library code, leaves the voice inactive.
+- 0.1.0 patches loading by position, and the three new patches in the
+  firmware's format, decoded by the firmware's own decoder and played.
+- The install and update commands.
+
+### Not verifiable without the device, new in 0.2.0
+
+- **The tiles as drawn.** Labels and icons are derived from
+  `SynthPatchEditor.cpp`. Whether nine section tiles plus seven macro tiles
+  look right and navigate well has not been seen.
+- **Value strings that depend on another parameter.** Rate showing "1/4" when
+  Sync is on, and Depth showing semitones when Dest is Pitch, rely on the
+  firmware passing the live patch to the formatter. The emulator does; the
+  source says the device does (`PsynLoader.cpp`, line 628). If it showed a
+  stale value, the display would lag until the row is redrawn, with no effect
+  on sound.
+- **Real tempo.** That `tempo` in the voice context follows the project
+  tempo, including tempo changes while a note sounds.
+- **When the firmware calls `tickIdle`.** Read from `InstrumentImpl.cpp`, not
+  observed.
+- **0.1.0 projects.** Patches inside a project use the same loader, but only
+  `.patch` files were tested.
+- **How the modulation sounds.** Per-grain modulation is a design property
+  (see README, "Known limits"). Whether a pitch LFO at low Density is
+  musically useful is a listening question.
+
+### On-device checklist for 0.2.0 (about 10 minutes)
+
+Back up the card first. Steps 1 to 5 are the 0.1.0 checklist condensed;
+6 to 16 are new. Stop at the first step that fails and note which one.
+
+1. **Boot.** Install or update per `INSTALL.md`, power on. Normal boot, no SD
+   content warning.
+2. **Other engines intact.** A project that uses other synths sounds as
+   before.
+3. **Listed.** `MOTE` is in the **Model** list between `FAT` and `OXIDE`.
+4. **Built-in tone.** A note with nothing loaded gives a steady tone; it
+   fades in under a second after release.
+5. **An old patch.** Load `Frozen Drone`, play a chord of up to 4 notes: a
+   sustained texture, as in 0.1.0. If you had 0.1.0 installed, load a patch or
+   project you saved with it and check it sounds the same.
+6. **Tiles.** Press **Edit**. Expect 16 tiles: Osc, Grain, Filter, Amp Env,
+   Voice, LFO 1, LFO 2, Env 1, Env 2, then M1 to M6 and Velocity. Note any
+   missing macro tile, any label that is cut off, and any tile showing a gear
+   where an LFO or envelope icon is expected.
+7. **Tile contents.** Osc: Source, Position, Pos Random, Scan, Direction.
+   Grain: 8 rows starting with Size. Voice: Trigger, Stereo Spread, Volume,
+   Voice Sleep. LFO 1: 6 rows. Env 1: 9 rows.
+8. **Old patch, modulation off.** Still on `Frozen Drone`: LFO 1 shows
+   Rate `1.00 Hz`, Dest `Off`, Depth `+0 %`; Env 1's five depths read `+0 %`
+   (Pitch `+0.0 st`); Voice Sleep reads `On`.
+9. **LFO to Position.** On LFO 1 set Dest to `Position`, Depth to about
+   `+30 %`, Rate to about `0.50 Hz`. Hold a note: the texture moves through
+   the sample and back every two seconds.
+10. **Depth in semitones.** Set LFO 1 Dest to `Pitch`: the Depth row now
+    reads in `st`. Set Shape to `Square` and Depth to about `+7 st`: the
+    pitch alternates between two notes a ninth apart.
+11. **Tempo sync.** Set Sync to `Tempo`: the Rate row now reads a note length
+    (`1/4` if untouched). Start a pattern; the alternation follows the beat.
+    Change the project tempo: it follows.
+12. **Retrigger.** With Retrig `On note`, play repeated notes: each starts on
+    the same (high) pitch. Set Retrig to `Free run`: notes start wherever the
+    LFO is.
+13. **Voice Sleep and free-running.** Still on `Free run`, play a note, wait
+    three seconds in silence, play again, and listen to where the LFO is.
+    Then set Voice Sleep to `Off` on the Voice tile and repeat. Expected:
+    with Voice Sleep On the LFO carries on from where it stopped; with Off it
+    has moved on during the silence.
+14. **Envelope to several targets.** Load `Pluck Bloom` and play single
+    notes: each starts as a higher, denser burst and settles within half a
+    second. On Env 1, Pitch reads `+6.0 st`.
+15. **New patches.** Load `Tide Drift` (slow drift, two LFOs) and
+    `Tempo Stutter` (rhythmic, follows the tempo). Hold 4 notes on each.
+16. **Worst case and restart.** Load `Scatter Cloud`, route both LFOs
+    anywhere, hold 4 notes over a busy pattern; listen for crackles. Save the
+    project, power off and on, reopen: the Mote part returns with its patch,
+    sample and modulation settings.
+
+If step 1 fails, remove `System/Synths/MOTE.psyn` on a computer (or put the
+0.1.0 file back); that undoes the update.
+
+## Open items for 0.2.0
+
+- The device results for steps 6, 10, 11 and 13 are the ones most likely to
+  differ from what the source suggests.
+- `BRIEF-presets.md` appeared in the project folder while this work was in
+  progress. It is not part of this brief; I did not read past its first lines
+  and did not commit it.
+- A 0.2.0 patch loaded by 0.1.0 was reasoned about, not run.
+
+---
+
+# Mote 0.1.0 (the earlier report, as written)
+
 
 Mote is a granular sample synth engine for Polyend Tracker CE, packaged as
 `MOTE.psyn` for the Tracker+ and Tracker Mini. This report covers what was

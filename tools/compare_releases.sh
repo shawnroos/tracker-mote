@@ -36,6 +36,10 @@ synth/source/instrument/InstrumentImpl.cpp
 core/source/SdPaths.cpp
 core/synth/Synth.cpp
 core/interface/instrumentEditor/SynthPatchEditor.cpp
+core/interface/instrumentEditor/instrumentEditor.h
+synth/source/patch/PatchImpl.h
+synth/source/patch/Patch.pb.h
+synth/source/instrument/InstrumentImpl.h
 "
 mkdir -p "$SCRATCH"
 if [ ! -d "$SCRATCH/.git" ]; then
