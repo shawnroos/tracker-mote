@@ -8,7 +8,10 @@
 # commit. A device runs a released firmware. If the loader, the plugin ABI
 # header, the C++ bridge, the patch serializer and the SD path code are
 # byte-identical in a release, everything `make check` shows holds for that
-# release too. Needs network access; fetches only the files it compares.
+# release too. The same goes for the sample path resolution Mote's presets
+# rely on, and for the 13 samples in Samples/OXIDE they name: a card set up
+# from a release has the samples the presets were tuned on only if these are
+# the same files. Needs network access; fetches only the files it compares.
 #
 # Usage: tools/compare_releases.sh [tag...]      (default: v1.1.0 v1.1.1)
 set -eu
@@ -40,6 +43,22 @@ core/interface/instrumentEditor/instrumentEditor.h
 synth/source/patch/PatchImpl.h
 synth/source/patch/Patch.pb.h
 synth/source/instrument/InstrumentImpl.h
+synth/source/sample/SamplePool.cpp
+synth/source/sample/SampleFileIO.cpp
+core/synth/FileSystemAdapter.cpp
+sd-card/System/Synths/Samples/OXIDE/Basic_Saw.wav
+sd-card/System/Synths/Samples/OXIDE/Basic_Sine.wav
+sd-card/System/Synths/Samples/OXIDE/Basic_SuperSaw.wav
+sd-card/System/Synths/Samples/OXIDE/Basic_Triangle.wav
+sd-card/System/Synths/Samples/OXIDE/Drone_SubFifth.wav
+sd-card/System/Synths/Samples/OXIDE/Drone_TapeBrass.wav
+sd-card/System/Synths/Samples/OXIDE/Morph_PluckToDrone.wav
+sd-card/System/Synths/Samples/OXIDE/Pad_AnalogStrings.wav
+sd-card/System/Synths/Samples/OXIDE/Pad_HarmoniumReed.wav
+sd-card/System/Synths/Samples/OXIDE/Pad_HollowChoir.wav
+sd-card/System/Synths/Samples/OXIDE/Tex_BowedMetal.wav
+sd-card/System/Synths/Samples/OXIDE/Tex_GlassShimmer.wav
+sd-card/System/Synths/Samples/OXIDE/Tex_TapeDustBed.wav
 "
 mkdir -p "$SCRATCH"
 if [ ! -d "$SCRATCH/.git" ]; then

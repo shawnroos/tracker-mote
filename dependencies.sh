@@ -1,7 +1,11 @@
 #!/bin/sh
 # Fetches everything Mote builds against, pinned:
 #   third_party/tracker-ce   Polyend Tracker CE (SDK, loader source, factory
-#                            engines and patches used as test baselines)
+#                            engines and patches used as test baselines, and
+#                            the 13 samples of its SD-card content in
+#                            sd-card/System/Synths/Samples/OXIDE that Mote's
+#                            presets play; they are read from there for the
+#                            tests and never copied into the Mote bundle)
 #   third_party/eurorack     Mutable Instruments eurorack (beads/ only)
 #   third_party/stmlib       Mutable Instruments stmlib (dsp/, utils/)
 #   third_party/toolchain    GNU Arm Embedded Toolchain 10.3-2021.10
@@ -99,11 +103,19 @@ main() {
 
     # synth-plugin-sdk, docs: the SDK. synth: PolySynth headers, PsynLoader
     # and the patch serializer, factory .psyn. core: SD paths and the synth
-    # host glue. sd-card/System/Synths: factory patches (format reference).
+    # host glue. sd-card/System/Synths: factory patches (format reference)
+    # and Samples/OXIDE/*.wav, the samples Mote's presets name.
     # util: nanopb, boost, enum_util.
     fetch polyend/tracker-ce 24e7d401c815c6336936ddaae8dbd4f7a5e30388 \
         synth-plugin-sdk docs synth core platforms/imx sd-card/System/Synths \
         util/include util/3rdparty
+    # The sparse checkout is made with --filter=blob:none; make sure the
+    # sample files really arrived (13 WAVs at the pinned commit).
+    ce_wavs=$(ls "$THIRD_PARTY/tracker-ce/sd-card/System/Synths/Samples/OXIDE/"*.wav 2>/dev/null | wc -l | tr -d ' ')
+    if [ "$ce_wavs" != 13 ]; then
+        echo "Expected 13 samples in $THIRD_PARTY/tracker-ce/sd-card/System/Synths/Samples/OXIDE, found $ce_wavs." >&2
+        exit 1
+    fi
     fetch pichenettes/eurorack f4cfa7697095a28d292bff758beb51deb49b5a86 beads
     fetch pichenettes/stmlib d18def816c51d1da0c108236928b2bbd25c17481 dsp utils
 
