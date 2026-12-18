@@ -49,7 +49,7 @@ SDK_CXXFLAGS := $(shell $(SDK_FLAGS_MAKE) print-CXXFLAGS)
 SDK_LDFLAGS  := $(shell $(SDK_FLAGS_MAKE) print-LDFLAGS)
 
 MOTE_SOURCES := $(ROOT)/src/mote.cpp
-MOTE_HEADERS := $(ROOT)/src/mote_engine.h $(ROOT)/src/mote_mod.h $(wildcard $(ROOT)/src/dsp/*.h) \
+MOTE_HEADERS := $(ROOT)/src/mote_params.h $(ROOT)/src/mote_engine.h $(ROOT)/src/mote_mod.h $(wildcard $(ROOT)/src/dsp/*.h) \
                 $(ROOT)/src/dsp/fallback_tone_data.inc
 SDK_DEPS     := $(SDK_DIR)/include/psyn/psyn_plugin.h \
                 $(SDK_DIR)/include/psyn/psyn_cpp_bridge.h \
@@ -150,7 +150,7 @@ $(BUILD)/host/regress_v010: $(ROOT)/host/regress_render.cpp $(BUILD)/v010/.ready
 	@mkdir -p $(BUILD)/host
 	$(HOST_CXX) $(HOST_CXXFLAGS) -O2 -I$(BUILD)/v010/src -o $@ $<
 
-$(BUILD)/host/render: $(ROOT)/host/render.cpp $(HOST_DEPS)
+$(BUILD)/host/render: $(ROOT)/host/render.cpp $(ROOT)/host/parity_controls.h $(HOST_DEPS)
 	@mkdir -p $(BUILD)/host
 	$(HOST_CXX) $(HOST_CXXFLAGS) -O2 -o $@ $<
 
@@ -213,10 +213,8 @@ FACTORY_PATCHES := $(TRACKER_CE)/sd-card/System/Synths/Patches
 # in OXIDE/ in place; they are played from here and never copied.
 CE_SAMPLES := $(TRACKER_CE)/sd-card/System/Synths/Samples
 
-# 0.2.1 is the 0.2.0 engine plus presets: MOTE.psyn must be the file that
-# shipped in Mote-0.2.0.zip (REPORT.md, "Mote 0.2.0"). `make release` refuses
-# anything else. A release that changes the engine drops this line.
-ENGINE_SHA256 := 949d5fed88bc78c1e8b9ea3d7284c84965ca4a2c7862289120658daa69707f12
+# Pin the engine whose behaviour was compared against the previous release.
+ENGINE_SHA256 := f88455dbb5147322307f3f0822f0f676d71b51cd0ceea374cf858d49b39d1dec
 
 $(BUILD)/host/ref_scene.f32: $(BUILD)/host/ref_render $(BUILD)/samples/.ready
 	$(BUILD)/host/ref_render $(BUILD)/samples/Mote_Chord.wav $@

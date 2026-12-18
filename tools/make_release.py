@@ -24,8 +24,7 @@ zip), and the MOTE.psyn taken out of the zip is loaded and played in the
 emulator once more. What gets verified is the artifact that ships, not the
 build directory.
 
---engine-sha256 pins the engine: 0.2.1 is the 0.2.0 engine plus presets, so
-its MOTE.psyn must be the 0.2.0 file, byte for byte.
+--engine-sha256 pins the exact engine verified for this release.
 
 Nothing appears under its final name until those checks have passed. The
 bundle and the zip are built as `Mote-<version>.part/` and
@@ -68,7 +67,7 @@ def main():
     parser.add_argument("--ce-samples", required=True,
                         help="sd-card/System/Synths/Samples of the pinned tracker-ce")
     parser.add_argument("--engine-sha256",
-                        help="SHA-256 the MOTE.psyn must have (the engine of an earlier release)")
+                        help="SHA-256 the MOTE.psyn must have (the verified engine for this release)")
     args = parser.parse_args()
 
     here = os.path.dirname(os.path.abspath(__file__))

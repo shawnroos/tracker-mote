@@ -37,12 +37,13 @@ HOST_FLAGS = ["-std=c++20", "-Wall", "-Wextra", "-O1", "-g",
               "-fsanitize=address,undefined", "-fno-sanitize-recover=undefined",
               "-fno-omit-frame-pointer"]
 
-# The engine 0.2.1 must ship (Makefile: ENGINE_SHA256).
-ENGINE_SHA256 = "949d5fed88bc78c1e8b9ea3d7284c84965ca4a2c7862289120658daa69707f12"
+# The engine 0.2.2 must ship (Makefile: ENGINE_SHA256).
+ENGINE_SHA256 = "f88455dbb5147322307f3f0822f0f676d71b51cd0ceea374cf858d49b39d1dec"
 
 ENGINE = "src/mote_engine.h"
 MOD = "src/mote_mod.h"
 PLUGIN = "src/mote.cpp"
+SPEC = "src/mote_params.h"
 
 # (what is broken, file, old, new, runner, text expected in the failure)
 MUTANTS = [
@@ -103,12 +104,12 @@ MUTANTS = [
      "          mod_[t] += value * depth;", "          mod_[t] -= value * depth;",
      "mod", "pitch envelope depth"),
     ("Position sum not clamped", ENGINE,
-     "m != 0.0f ? Clamp(position + m, 0.0f, 1.0f) : position;",
-     "m != 0.0f ? position + m : position;",
+     "value = Clamp(value + m, row.lo, row.hi);",
+     "value = t == MOD_TARGET_POSITION ? value + m : Clamp(value + m, row.lo, row.hi);",
      "mod", "Position with a sum of"),
     ("Pitch sum not clamped", ENGINE,
-     "? Clamp(pitch + m * kModPitchSemitones, -kPitchKnobRange, kPitchKnobRange)",
-     "? (pitch + m * kModPitchSemitones)",
+     "value = Clamp(value + m * kModPitchSemitones, row.lo, row.hi);",
+     "value += m * kModPitchSemitones;",
      "mod", "Pitch with a sum of"),
     ("each source clamped separately instead of the sum", ENGINE,
      "mod_[p.destination - 1] += lfo_value_[i] * depth;",
@@ -131,8 +132,7 @@ MUTANTS = [
      "mod", "Density: the audio did not change"),
     # ---- unrouted = unchanged, non-finite values -----------------------------
     ("an unmodulated Size goes through the knob-curve round trip", ENGINE,
-     "modulated_[MOD_TARGET_SIZE] = m != 0.0f\n",
-     "modulated_[MOD_TARGET_SIZE] = true\n",
+     "if (m != 0.0f) {", "if (m != 0.0f || t == MOD_TARGET_SIZE) {",
      "mod", "another target moved"),
     ("the LFOs draw from the grain engine's random generator", ENGINE,
      "      lfo_[i].Advance(LfoFrequency(p, tempo_bpm), size, kSampleRate);\n      const float depth",
@@ -140,13 +140,16 @@ MUTANTS = [
      "      if (lfo_[i].phase() < 0.01f) rng_.GetWord();\n      const float depth",
      "mod", "the render differs from the unmodulated one"),
     ("a NaN LFO depth is not replaced", ENGINE,
-     "      Fix(&params.lfo[i].depth, kDefaults.lfo[i].depth);\n", "",
+     "Fix(&row.field(params), row.initial);",
+     "if (row.format != Format::Depth) Fix(&row.field(params), row.initial);",
      "mod", "sanitizer:nan is outside the range of representable values"),
     ("a NaN envelope depth is not replaced", ENGINE,
-     "        Fix(&params.env[i].depth[t], kDefaults.env[i].depth[t]);\n", "",
+     "Fix(&row.field(params), row.initial);",
+     "if (row.format != Format::EnvDepth && row.format != Format::EnvPitch) Fix(&row.field(params), row.initial);",
      "mod", "sanitizer:nan is outside the range of representable values"),
     ("a NaN LFO rate is not replaced", ENGINE,
-     "      Fix(&params.lfo[i].rate, kDefaults.lfo[i].rate);\n", "",
+     "Fix(&row.field(params), row.initial);",
+     "if (row.format != Format::Rate) Fix(&row.field(params), row.initial);",
      "engine", "modulation parameters must be restored to their defaults"),
     # ---- modulation envelopes ----------------------------------------------
     ("mod envelope ignores note-off", MOD,
@@ -202,32 +205,31 @@ MUTANTS = [
      "const float k = 2.0f;",
      "engine", "Resonance must add a peak"),
     # ---- the ARM binary, in the emulator ------------------------------------
-    ("two new parameter ids swapped (envelope Position and Size depths)", PLUGIN,
-     "addEnvDepthParam<E, mote::MOD_TARGET_POSITION>(helper, firstId + 4);\n"
-     "        addEnvDepthParam<E, mote::MOD_TARGET_SIZE>(helper, firstId + 5);",
-     "addEnvDepthParam<E, mote::MOD_TARGET_POSITION>(helper, firstId + 5);\n"
-     "        addEnvDepthParam<E, mote::MOD_TARGET_SIZE>(helper, firstId + 4);",
+    ("two new parameter ids swapped (envelope Position and Size depths)", SPEC,
+     'r[4] = EnvDepth<I, MOD_TARGET_POSITION>("Position");\n'
+     '  r[5] = EnvDepth<I, MOD_TARGET_SIZE>("Size");',
+     'r[5] = EnvDepth<I, MOD_TARGET_POSITION>("Position");\n'
+     '  r[4] = EnvDepth<I, MOD_TARGET_SIZE>("Size");',
      "emu", "parameter contract"),
-    ("two 0.1.0 parameter ids swapped (Direction and Volume)", PLUGIN,
+    ("two 0.1.0 parameter ids swapped (Direction and Volume)", SPEC,
      "    kTrigger,\n    kDirection,\n    kVolume,\n\n",
      "    kTrigger,\n    kVolume,\n    kDirection,\n\n",
      "emu", "compile:ids 0-21 are frozen"),
-    ("two 0.1.0 parameter ids swapped (Size and Density)", PLUGIN,
+    ("two 0.1.0 parameter ids swapped (Size and Density)", SPEC,
      "    kPosition = 0,\n    kSize,\n    kDensity,",
      "    kPosition = 0,\n    kDensity,\n    kSize,",
      "emu", "parameter contract"),
-    ("a parameter inserted in the middle of the 0.2 block", PLUGIN,
+    ("a parameter inserted in the middle of the 0.2 block", SPEC,
      "    kLfo2Rate,\n    kLfo2Shape,", "    kLfo2Rate,\n    kInserted,\n    kLfo2Shape,",
      "emu", "compile:"),
-    ("LFO 1 Rate default changed (breaks the 0.1.0 Voice Sleep argument)", PLUGIN,
-     "            .displayName = prefix + \"Rate\",\n            .defaultValue = 1.0f,",
-     "            .displayName = prefix + \"Rate\",\n            .defaultValue = 2.0f,",
+    ("LFO 1 Rate default changed (breaks the 0.1.0 Voice Sleep argument)", SPEC,
+     "kLfoMaxHz, LfoParams{}.rate, cc", "kLfoMaxHz, 2.0f, cc",
      "emu", "parameter contract"),
     ("LFO 1 Rate range now includes 0", MOD,
      "constexpr float kLfoMinHz = 0.02f;", "constexpr float kLfoMinHz = 0.0f;",
-     "emu", "a 0.1.0 patch saved with Voice Sleep Off"),
-    ("a parameter renamed", PLUGIN,
-     ".displayName = \"Pos Random\",", ".displayName = \"Position Rnd\",",
+     "emu", "Voice Sleep 0 at id 22"),
+    ("a parameter renamed", SPEC,
+     '"Pos Random",', '"Position Rnd",',
      "emu", "parameter contract"),
     ("tickIdle() does nothing", PLUGIN,
      "        engine.TickIdle(static_cast<int>(kAudioBufferSize), ctx.tempo);\n    }",
@@ -274,8 +276,8 @@ MUTANTS = [
      "    if problems:\n        for p in problems:\n            print(\"  FAIL  \" + p)\n",
      "release", "the check fails"),
     ("INSTALL.md update command overwrites the Patches folder", "INSTALL.md",
-     "unzip -n Mote-0.2.1.zip 'System/Synths/Samples/*' 'System/Synths/Patches/*' -d /Volumes/TRACKER",
-     "unzip -o Mote-0.2.1.zip 'System/Synths/Samples/*' 'System/Synths/Patches/*' -d /Volumes/TRACKER",
+     "unzip -n Mote-0.2.2.zip 'System/Synths/Samples/*' 'System/Synths/Patches/*' -d /Volumes/TRACKER",
+     "unzip -o Mote-0.2.2.zip 'System/Synths/Samples/*' 'System/Synths/Patches/*' -d /Volumes/TRACKER",
      "release", "every other file that was on the card is byte-identical"),
     ("INSTALL.md .system update copies with overwrite", "INSTALL.md",
      "cp -Rn /tmp/mote/System/Synths/Samples /tmp/mote/System/Synths/Patches",

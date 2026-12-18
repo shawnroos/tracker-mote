@@ -4,12 +4,12 @@ Mote is a granular sample synth engine for the Tracker's synth tracks. You load
 a sample into its **Source** slot and play it as a texture: clouds, frozen
 drones, time-stretched pads, sparse pitched grains.
 
-**Version 0.2.1** adds 20 presets. The engine is the one from 0.2.0, the same
-file byte for byte (two LFOs and two modulation envelopes per voice). The
-presets play the samples that Tracker CE itself ships for its `OXIDE` engine;
+**Version 0.2.2** reorganizes the engine without changing the controls or
+patch format. It includes all 28 patches from 0.2.1. The 20 newest presets
+play the samples that Tracker CE itself ships for its `OXIDE` engine;
 see [Presets](#presets) for the list and for what they need on the card. If
 you already have Mote on your card, go to
-[Updating from 0.1.0 or 0.2.0](#updating-from-010-or-020).
+[Updating an existing installation](#updating-an-existing-installation).
 
 **Status: built and tested on a desktop only.** The plugin's ARM code has been
 run in a CPU emulator behind a replica of the firmware's loader, but nobody has
@@ -77,14 +77,14 @@ delete it again.
    **macOS or Linux, Terminal** (replace `/Volumes/TRACKER` with your card):
 
    ```sh
-   unzip -n Mote-0.2.1.zip 'System/*' -d /Volumes/TRACKER
+   unzip -n Mote-0.2.2.zip 'System/*' -d /Volumes/TRACKER
    ```
 
    `unzip` merges into the existing `System` folder; `-n` never overwrites a
    file that is already there. For a card that uses `.system`:
 
    ```sh
-   unzip -n Mote-0.2.1.zip 'System/*' -d /tmp/mote
+   unzip -n Mote-0.2.2.zip 'System/*' -d /tmp/mote
    cp -Rn /tmp/mote/System/Synths/. /Volumes/TRACKER/.system/Synths/
    ```
 
@@ -114,12 +114,11 @@ delete it again.
    `unzip` commands above do not create them.
 6. Eject the card properly, put it in the Tracker, switch on.
 
-## Updating from 0.1.0 or 0.2.0
+## Updating an existing installation
 
-Coming from 0.2.0, only the 20 new patches are added: the engine in this zip
-is the 0.2.0 engine, and the commands below leave everything else as it is.
-Coming from 0.1.0, `MOTE.psyn` has to be replaced as well. The commands are
-the same for both. Everything in `Samples/MOTE` and `Patches/MOTE` may hold
+From 0.2.1, only the engine changes. From 0.2.0, you also get the 20 presets.
+From 0.1.0, you also get modulation and three more patches.
+Everything in `Samples/MOTE` and `Patches/MOTE` may hold
 your own work, including patches you saved over a factory name, so the
 commands replace the engine and nothing else, and only *add* the samples and
 patches that are not on the card yet.
@@ -127,8 +126,8 @@ patches that are not on the card yet.
 **macOS or Linux, Terminal** (replace `/Volumes/TRACKER` with your card):
 
 ```sh
-unzip -o Mote-0.2.1.zip 'System/Synths/MOTE.psyn' -d /Volumes/TRACKER
-unzip -n Mote-0.2.1.zip 'System/Synths/Samples/*' 'System/Synths/Patches/*' -d /Volumes/TRACKER
+unzip -o Mote-0.2.2.zip 'System/Synths/MOTE.psyn' -d /Volumes/TRACKER
+unzip -n Mote-0.2.2.zip 'System/Synths/Samples/*' 'System/Synths/Patches/*' -d /Volumes/TRACKER
 ```
 
 The first line overwrites (`-o`) exactly one file, the engine. The second adds
@@ -141,14 +140,13 @@ and that preset is not installed; rename yours first if you want both.
 For a card that uses `.system`:
 
 ```sh
-unzip -o Mote-0.2.1.zip 'System/*' -d /tmp/mote
+unzip -o Mote-0.2.2.zip 'System/*' -d /tmp/mote
 cp /tmp/mote/System/Synths/MOTE.psyn /Volumes/TRACKER/.system/Synths/MOTE.psyn
 cp -Rn /tmp/mote/System/Synths/Samples /tmp/mote/System/Synths/Patches /Volumes/TRACKER/.system/Synths/
 ```
 
-**By hand, any system:** copy `MOTE.psyn` over the old one (from 0.2.0 this
-changes nothing, it is the same file), then copy the patches you do not have
-yet into `System/Synths/Patches/MOTE/`: from 0.2.0 the 20 presets, from 0.1.0
+**By hand, any system:** copy `MOTE.psyn` over the old one, then copy the
+patches you do not have yet into `System/Synths/Patches/MOTE/`: from 0.2.0 the 20 presets, from 0.1.0
 also `Pluck Bloom.patch`, `Tempo Stutter.patch` and `Tide Drift.patch`. The
 five 0.1.0 patches, the three 0.2.0 patches and the three samples are
 byte-for-byte the files those versions installed; there is nothing to update.
@@ -492,7 +490,7 @@ delete the `._` files.
 "Free-running LFOs and Voice Sleep" above.
 
 **A patch from 0.1.0 has Voice Sleep On although I saved it Off**: expected,
-see "Updating from 0.1.0 or 0.2.0".
+see "Updating an existing installation".
 
 **Crackling or the Tracker becomes sluggish** when Mote plays: lower Polyphony,
 Density or Size, and please report it; CPU cost has only been estimated.

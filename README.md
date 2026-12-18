@@ -9,16 +9,19 @@ envelopes per voice can move Position, Size, Texture, Pitch and Density.
 The grain engine is adapted from the granular processor of an open-source
 Eurorack texture synthesizer (see [Attribution](#attribution)).
 
-**Status:** version 0.2.1 builds, passes its host tests, and its ARM binary
+**Status:** version 0.2.2 builds, passes its host tests, and its ARM binary
 runs in a CPU emulator behind a replica of the firmware's loader. **It has not
 been run on a real Tracker.** See [`REPORT.md`](REPORT.md), section "Ready to
 install?", for what was and was not verified.
 
 To put it on a device, read [`INSTALL.md`](INSTALL.md). The installable bundle
-is `dist/Mote-0.2.1.zip`, produced by `make release`.
+is `dist/Mote-0.2.2.zip`, produced by `make release`.
 
-**New in 0.2.1:** 20 [presets](#presets). The engine is unchanged: `MOTE.psyn`
-is the 0.2.0 file byte for byte, and `make release` refuses anything else.
+**0.2.2:** smaller engine, same controls and patch format. The release
+checks pin the new binary. Compare it with the previous release using
+`make same-behaviour BASE=a6df8a5` (use only a trusted base: this builds it).
+
+**0.2.1:** added 20 [presets](#presets) to the 0.2.0 engine.
 
 **New in 0.2.0:** modulation (two LFOs, two envelopes), the Patch Editor tiles
 regrouped into nine, and a frozen [parameter contract](#patch-compatibility):
@@ -275,7 +278,8 @@ Requires Tracker CE 1.1.0 or newer on a Tracker+ or Tracker Mini.
 ## Layout
 
 ```
-src/mote.cpp            the plugin: CustomSynthVoice, parameters, layout, macros
+src/mote.cpp            the plugin: CustomSynthVoice, formatters, layout, macros
+src/mote_params.h       parameter IDs, spec table, defaults and setters
 src/mote_engine.h       the voice engine, independent of the SDK
 src/mote_mod.h          LFOs, modulation envelopes, the knob-curve mapping
 src/dsp/                grain DSP adapted from Beads, plus sample view and utilities
@@ -284,7 +288,8 @@ host/                   native harness: render scenes, engine and modulation tes
 patches/0.1.0/          the five patches of Mote 0.1.0, as shipped (fixtures, and shipped again)
 tools/mote_params.py    the parameter contract: golden table and expected tiles
 tools/psyn_check.py     static checks against the loader source
-tools/psyn_emu.py       runs the ARM binary in Unicorn behind a replica of PsynLoader
+tools/psyn_emu.py       emulator CLI
+tools/emu/              ARM machine, firmware replicas, signal helpers and checks
 tools/patch_codec.py    .patch reader/writer, byte-exact on the 422 factory patches
 tools/presets.py        the 20 presets of 0.2.1: parameters, macros, audition
 tools/preset_audition.py  plays and checks the presets in the emulator; audition WAVs and index
