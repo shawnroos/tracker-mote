@@ -2,9 +2,9 @@
 
 A granular sample synth for **Tracker+ and Tracker Mini** running Tracker CE 1.1.0 or later. Choose **Samples → Load WAV** to browse the card. Two LFOs and two envelopes each have two routes, with 15 destinations. Env 1 starts on Amp. The stereo reverb can shift its feedback up an octave and hold a chord while you play over it.
 
-**0.3.0:** [Installation and playing guide](INSTALL-0.3.md) · [Verification](REPORT.md) · `dist/Mote-0.3.0.zip`. Install **Mote 3** (`MOTE3.psyn`, ID 78) **beside** the original Mote (ID 77), not over it. The new engine has its own positional patch format. Leave the old engine installed for older songs.
+**0.3.1:** [Installation and playing guide](INSTALL-0.3.md) · [Verification](REPORT.md) · `dist/Mote-0.3.1.zip`. Install **Mote 3** (`MOTE3.psyn`, ID 78) **beside** the original Mote (ID 77), not over it. The new engine has its own positional patch format. Leave the old engine installed for older songs.
 
-The bank includes 28 revoiced patches and 16 new ones. Try **Round Sub**, **Felt Piano**, **Ribbon Lead** or **String Section** first. For more unusual sounds, try **Ice Choir**, **Clockwork Rain**, **Rust Cathedral** or **Low Gravity**. The new patches use Tracker CE's existing OXIDE samples, not copies in the bundle.
+The 50-patch bank includes **Dub Stab**, **Cane Flute**, **Rosewood**, **Glass Canon**, **Undertow** and **Morse Choir**. Each uses Tracker's OXIDE samples with a different reverb setting. The engine and all 44 earlier patches are unchanged. For an existing Mote 3 installation use only `dist/Mote-0.3.1-patches.zip`. Listen to the six additions in `host/out/space/Room and Shimmer.wav`.
 
 The grain engine derives from Emilie Gillet's MIT-licensed granular processor. The reverb adapts the Mutable reverb topology from Tracker CE's `ReverbModelMutable.h` (Emilie Gillet, Polyverb adaptation by Wojciech Jakóbczyk), with new octave feedback and a lossless hold mode. The emulator exercises the actual ARM plugin. Hardware listening and CPU headroom remain unverified.
 
@@ -36,7 +36,7 @@ make verify           # everything below, ending with dist/Mote-<version>.zip
 | :--- | :--- |
 | `make` | Compiles both engines using the SDK flags. |
 | `make check-space` | Tests the new engine under sanitizers and exercises the ARM plugin, including a freeze performance in `build/Shimmer-Freeze.wav`. |
-| `make space-presets` | Builds the 44-patch bank and renders 36 CE-sample performances and their comparison WAVs to `host/out/space/index.html`. |
+| `make space-presets` | Builds the 50-patch bank and renders 42 CE-sample performances and their comparison WAVs to `host/out/space/index.html`. |
 | `make test` | Host engine and modulation tests under AddressSanitizer and UBSan; a byte-for-byte comparison with the 0.1.0 engine taken from git; the offline tests of `dependencies.sh`. |
 | `make render` | Renders twelve scenes to `host/out/*.wav` (six of them show the modulation) and fails on silence, clipping, a parameter without effect, or a routed target that does not move. |
 | `make check` | Static checks against the firmware's loader source, then runs the plugin in the emulator (including 0.1.0 patches loaded by position), then builds and checks the 28 factory patches, then `make presets`. |

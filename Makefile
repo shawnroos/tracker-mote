@@ -344,6 +344,7 @@ release: all test render check test-release check-space space-presets
 	  --psyn $(BUILD)/MOTE3.psyn --samples $(BUILD)/samples --patches $(BUILD)/space-patches \
 	  --install $(ROOT)/INSTALL-0.3.md --license $(ROOT)/LICENSE --emulator $(ROOT)/tools/psyn_emu.py \
 	  --ce-samples $(CE_SAMPLES) --engine-sha256 $(SPACE_SHA256) --dist $(DIST)
+	$(VENV_PY) $(ROOT)/tools/space_update.py $(BUNDLE).zip
 
 # Needs network: compares the firmware files the checks rely on with the
 # released firmware tags.

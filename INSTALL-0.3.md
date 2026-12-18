@@ -1,11 +1,24 @@
 # Mote 3 • Tracker+ / Tracker Mini
 
-Mote 3 is the instrument in Mote 0.3.0. It needs Tracker Community Edition 1.1.0 or later. It does not run on the original Tracker. No firmware changes are needed on a compatible CE installation.
+Mote 3 is the instrument in Mote 0.3.1. It needs Tracker Community Edition 1.1.0 or later. It does not run on the original Tracker. No firmware changes are needed on a compatible CE installation.
 
-## Install alongside Mote
+## Already using Mote 3?
+
+The engine and all 44 earlier patches are unchanged. Extract `Mote-0.3.1-patches.zip` to a temporary folder. Copy only the six new files into your existing `System/Synths/Patches/MOTE3` folder (or the equivalent under `.system`). Skip any name already in use. Do not replace the folder or reinstall the engine.
+
+- **Dub Stab**: Play offbeat chords. The filter closes quickly while the room rings out.
+- **Cane Flute**: A breathy attack with a light plate tail. Turn Breath to lengthen the attack noise.
+- **Rosewood**: A hollow mallet with short, bright reflections.
+- **Glass Canon**: Hold one note. Two tempo-synced LFOs build a pattern under octave shimmer.
+- **Undertow**: Low reverse strings with a bright, sustained wash. Engage Freeze after the pitch falls.
+- **Morse Choir**: Short vocal pulses over a continuous tail. Turn Signal to bring the rhythm forward.
+
+Each starts with reverb on and Freeze set to Live. Use Halo to raise the mix, decay and shimmer together.
+
+## First installation
 
 1. Back up the card. Connect in disk mode. Find the existing `System/Synths` folder (some cards use `.system/Synths`). Use the one your other engines use. Do not create a second system folder.
-2. Extract `Mote-0.3.0.zip` **to a temporary folder**, not directly onto the card. Compare the extracted files with `CHECKSUMS.sha256`.
+2. Extract `Mote-0.3.1.zip` **to a temporary folder**, not directly onto the card. Compare the extracted files with `CHECKSUMS.sha256`.
 3. In the extracted `System/Synths`, copy `Samples/MOTE3` and `Patches/MOTE3` into the matching folders on the card. Copy `MOTE3.psyn` into `Synths` last. Do not replace the system, synth, patch or sample folders. Stop if those MOTE3 files already exist or another third-party engine uses Tracker type ID 78.
 4. Safely eject the card and restart the Tracker. Choose **Mote 3** on a synth track. Try **Pocket Bass**, **Felt Piano** or **Ice Choir**. Start with one part and the default two voices. The effect is shared across voices, but every additional part uses its own memory and processing time.
 
@@ -17,7 +30,7 @@ Go to **Patch Editor → Samples → Load WAV**. Use the parent folder entry to 
 
 The CE browser accepts PCM WAVs (8/16/24/32-bit) or 32-bit float WAVs. Stereo is converted to mono. The shared 4 MB sample pool holds about 47 seconds of mono at 44.1 kHz across engines. MIDI 60 (C5 on Tracker) plays the original pitch.
 
-36 patches use the 13 WAVs in `Samples/OXIDE` supplied with Tracker CE. The archive doesn't redistribute those WAVs. If many presets play the same test tone, check the OXIDE folder or select a WAV manually.
+42 patches use the 13 WAVs in `Samples/OXIDE` supplied with Tracker CE. The archive doesn't redistribute those WAVs. If many presets play the same test tone, check the OXIDE folder or select a WAV manually.
 
 ## Freeze a chord
 
@@ -33,7 +46,7 @@ The CE browser accepts PCM WAVs (8/16/24/32-bit) or 32-bit float WAVs. Stereo is
 
 Try **Env 1 B → Cutoff** with the base cutoff below maximum. Set **LFO 1 A → Fine** to +8% and **B → Stereo Spread** to +20%. The full list is Position, Size, Texture, Pitch, Density, Fine, Pos Random, Size Random, Pitch Random, Jitter, Stereo Spread, Scan, Cutoff, Resonance and Amp. Pitch depth is ±24 semitones, Fine is ±100 cents. Set Voice Sleep Off for free-running LFOs to keep moving during silence.
 
-## New sounds
+## Other Mote 3 sounds
 
 - **Everyday:** Round Sub, Pocket Bass, Felt Piano, Drawbars, String Section, Soft Brass, Ribbon Lead, Nylon Pick.
 - **Experiments:** Ice Choir, Clockwork Rain, Rust Cathedral, Broken Radio, Orbit Fifths, Tape Reverse, Pixel Harp, Low Gravity.
