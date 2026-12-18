@@ -1,12 +1,85 @@
 # Mote: report
 
+## 0.2.2: refactor
+
+Baseline: `a6df8a5` (0.2.1). No new controls, patch format or samples.
+The binary changed, so the new bundle is a separate patch release.
+
+| Measurement | 0.2.1 | 0.2.2 |
+|---|---:|---:|
+| `src/mote.cpp` lines | 1,133 | 556 |
+| `src/mote_engine.h` lines | 558 | 503 |
+| `src/mote_params.h` lines | — | 301 |
+| `tools/psyn_emu.py` lines | 2,461 | 107 |
+| `host/test_mod.cpp` lines | 1,026 | 37 |
+| `.text` bytes | 69,672 | 58,008 |
+| `.rodata` bytes | 18,392 | 20,168 |
+| Stack high-water including metadata, bytes | 3,992 | 3,736 |
+| Render stack, mono / stereo / 3-channel / no sample, bytes | 340 / 372 / 384 / 340 | 340 / 372 / 384 / 340 |
+
+The parameter descriptors put names, bounds, curve and formatter choices,
+MIDI CCs and typed accessors in read-only data instead of repeated code.
+The SDK still gets a stateless handler per index. The bounds come from the
+same rows during modulation. The five-target loop expands at compile time:
+a runtime loop changed the rounding of exponential controls under the SDK's
+fast-math flags. The parity gate caught differences in 10 of 28 ARM renders.
+The old plugin handler already clamped Pitch to ±24 before rounding, so the
+engine's ±48 input path was reachable only by writing directly to native
+`Params`. Such out-of-range writes now clamp at ±24 too. MIDI pitch bend
+remains separate. A regression test covers ±48 host input and the float just
+below the switch threshold, where adding 0.5 before truncation rounded up.
+
+`tools/emu/` separates the ABI, emulator, firmware replicas, signal helpers
+and checks. Its largest module is 520 lines and largest function 123. The
+checks run in the original order with three additional success lines: the
+boundary list ends at the current count and both old Voice Sleep values
+load as defaults at id 22. Id 52 is reserved for the next such test. The
+native test runner shares fixtures across six headers in `host/mod/`.
+
+The clean source clone of `3470892` reused the pinned dependencies and
+Python environment, not build outputs. `make verify` printed 388 `ok` lines
+and no failures. Its engine and archive matched the working checkout byte
+for byte. Compared with the 0.2.1 archive, only `MOTE.psyn`, `INSTALL.md` and
+the checksum list changed. The 28 patch files and three WAVs are unchanged.
+
+- `dist/Mote-0.2.2.zip` (916,804 bytes, 35 entries): `03af453ced5a6293da44ae30bed3d1f5f18cf44a68e161582840fb042a1e54ca`
+- `MOTE.psyn` (80,612 bytes): `bba9641537f58fc7ab0038c31741029726b4287482fc28cbe88fdafe86deba50`
+
+`make same-behaviour BASE=a6df8a5` passed in the clean checkout. It compared
+header settings, all 52 metadata rows, value sweeps (including sync and pitch
+units), section layouts, macros and sample slots. The SDK bridge exports Flat
+and 33. For 23, the test checks both sources assign Flat to 23; it cannot
+read a separate 23 layout via the ABI. The native regression stream, reference
+scenes, 12 demos and 28 four-note patch renders matched exactly before and
+after, comparing each platform to itself. ARM and native are not expected to
+match each other bit for bit.
+
+`make mutants` caught all 76 deliberate defects after the unmodified controls
+passed. The cases for parameter order, names and defaults now edit the spec
+header. The clamp, zero-depth and non-finite cases target the shared application
+and repair code. Lowering the Rate minimum to zero produced the expected
+`FAIL Voice Sleep 0 at id 22` on the emulated plugin.
+
+**Installation check, 18 December 2026:** on the connected Tracker+ card,
+ID 77 was free and all 13 OXIDE files matched the CE references. The engine,
+28 patches and three WAVs matched the zip after sync, reconnection and removal
+of macOS `._` metadata files. No firmware changes. This verifies storage,
+not device playback, CPU headroom or the on-device UI.
+
 ## 0.2.1: presets
 
 The engine is byte-identical to 0.2.0. The 20 additional patches reference
 all 13 OXIDE WAVs on the CE card. The firmware resolves paths relative to
 Synths/Samples, not the plugin folder. See tools/check_patches.py for the
 source checks and cross-folder replay. Without the files the built-in tone
-plays. Six patches disable Voice Sleep to keep phase across rests.
+plays. Sub Cathedral, Analog Tide, Choir Vault, Dust Swarm, Slow Bloom and
+Metal Weather disable Voice Sleep to keep LFO phase across rests. Only those
+six changed when the audition toggled the switch across a five-second rest.
+
+The closest two patches scored 5.9 dB apart on the combined spectrum,
+band fluctuation and loudness measure (minimum 2 dB). The closest pair
+using the same sample differed by 3.1 total knob ranges (minimum 1).
+A control copy at 90% volume scored 0.48 dB and was correctly flagged.
 
 `make presets` writes host/out/presets/index.html, 20 audition WAVs and
 their unmodulated twins. Gated RMS ranged from −23.4 to −18.6 dBFS, peak
