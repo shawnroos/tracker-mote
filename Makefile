@@ -46,7 +46,7 @@ SDK_CXXFLAGS := $(shell $(SDK_FLAGS_MAKE) print-CXXFLAGS)
 SDK_LDFLAGS  := $(shell $(SDK_FLAGS_MAKE) print-LDFLAGS)
 
 MOTE_SOURCES := $(ROOT)/src/mote.cpp
-MOTE_HEADERS := $(ROOT)/src/mote_engine.h $(wildcard $(ROOT)/src/dsp/*.h) \
+MOTE_HEADERS := $(ROOT)/src/mote_engine.h $(ROOT)/src/mote_mod.h $(wildcard $(ROOT)/src/dsp/*.h) \
                 $(ROOT)/src/dsp/fallback_tone_data.inc
 SDK_DEPS     := $(SDK_DIR)/include/psyn/psyn_plugin.h \
                 $(SDK_DIR)/include/psyn/psyn_cpp_bridge.h \
@@ -77,9 +77,11 @@ $(BUILD)/MOTE.elf: $(MOTE_SOURCES) $(MOTE_HEADERS) $(SDK_DEPS)
 	$(CXX_ARM) $(SDK_CXXFLAGS) -I$(ROOT)/src $(MOTE_SOURCES) $(SDK_LDFLAGS) \
 	  -Wl,-Map=$(BUILD)/MOTE.map -o $@
 
-$(BUILD)/MOTE.psyn: $(BUILD)/MOTE.elf
+# The header fields below come from variables in this file, so the Makefile
+# itself is a prerequisite: change one and MOTE.psyn is packed again.
+$(BUILD)/MOTE.psyn: $(BUILD)/MOTE.elf $(ROOT)/Makefile $(ROOT)/VERSION
 	$(PYTHON) $(SDK_DIR)/tools/psyn_builder.py \
-		--elf $< \
+		--elf $(BUILD)/MOTE.elf \
 		--out $@ \
 		--code-name "$(CODE_NAME)" \
 		--display-name "$(DISPLAY_NAME)" \
@@ -92,7 +94,7 @@ $(BUILD)/MOTE.psyn: $(BUILD)/MOTE.elf
 		--renders-aux 0 \
 		--has-sample-slots 1 \
 		--supports-idle-sleep 1 \
-		--has-voice-tick-idle 0 \
+		--has-voice-tick-idle 1 \
 		--has-randomize-patch 1
 
 size: $(BUILD)/MOTE.elf
@@ -114,11 +116,36 @@ $(BUILD)/sdk/CHIP.psyn: $(BUILD)/sdk/OXIDE.psyn
 HOST_CXXFLAGS := -std=c++20 -Wall -Wextra
 HOST_SAN      := -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=undefined \
                  -fno-omit-frame-pointer
-HOST_DEPS     := $(MOTE_HEADERS) $(ROOT)/host/wav.h
+HOST_DEPS     := $(MOTE_HEADERS) $(ROOT)/host/wav.h $(ROOT)/host/test_util.h
 
 $(BUILD)/host/test_engine: $(ROOT)/host/test_engine.cpp $(HOST_DEPS)
 	@mkdir -p $(BUILD)/host
 	$(HOST_CXX) $(HOST_CXXFLAGS) $(HOST_SAN) -o $@ $<
+
+$(BUILD)/host/test_mod: $(ROOT)/host/test_mod.cpp $(HOST_DEPS)
+	@mkdir -p $(BUILD)/host
+	$(HOST_CXX) $(HOST_CXXFLAGS) $(HOST_SAN) -o $@ $<
+
+# The same performance rendered by this engine and by the 0.1.0 engine taken
+# from git. They must agree byte for byte (modulation off changes nothing).
+# Both binaries come from one source file and one set of flags; only the
+# include path differs.
+V010_COMMIT := e116b7389e162633ec9dc1cd1a5da67d7409c1b2
+$(BUILD)/v010/.ready:
+	@rm -rf $(BUILD)/v010 && mkdir -p $(BUILD)/v010
+	@git -C $(ROOT) cat-file -e $(V010_COMMIT)^{commit} 2>/dev/null || \
+	  { echo "error: commit $(V010_COMMIT) (Mote 0.1.0) is not in this clone; the 0.1.0"; \
+	    echo "       regression check needs the full history (git fetch --unshallow)"; exit 1; }
+	git -C $(ROOT) archive $(V010_COMMIT) src | tar -x -C $(BUILD)/v010
+	@touch $@
+
+$(BUILD)/host/regress_new: $(ROOT)/host/regress_render.cpp $(MOTE_HEADERS)
+	@mkdir -p $(BUILD)/host
+	$(HOST_CXX) $(HOST_CXXFLAGS) -O2 -I$(ROOT)/src -o $@ $<
+
+$(BUILD)/host/regress_v010: $(ROOT)/host/regress_render.cpp $(BUILD)/v010/.ready
+	@mkdir -p $(BUILD)/host
+	$(HOST_CXX) $(HOST_CXXFLAGS) -O2 -I$(BUILD)/v010/src -o $@ $<
 
 $(BUILD)/host/render: $(ROOT)/host/render.cpp $(HOST_DEPS)
 	@mkdir -p $(BUILD)/host
@@ -139,8 +166,9 @@ $(BUILD)/host/patch_decode: $(ROOT)/host/patch_decode.c
 	  $(TRACKER_CE)/synth/source/sequencer/Sequence.pb.c \
 	  $(NANOPB)/pb_decode.c $(NANOPB)/pb_common.c
 
-host: $(BUILD)/host/test_engine $(BUILD)/host/render $(BUILD)/host/ref_render \
-      $(BUILD)/host/patch_decode
+host: $(BUILD)/host/test_engine $(BUILD)/host/test_mod $(BUILD)/host/render \
+      $(BUILD)/host/ref_render $(BUILD)/host/patch_decode $(BUILD)/host/regress_new \
+      $(BUILD)/host/regress_v010
 
 # One recipe writes all three files (a stamp instead of grouped targets, so
 # this also works with the GNU Make 3.81 that macOS ships).
@@ -150,8 +178,15 @@ $(BUILD)/samples/.ready: $(ROOT)/tools/make_samples.py
 
 samples: $(BUILD)/samples/.ready
 
-test: $(BUILD)/host/test_engine
+test: $(BUILD)/host/test_engine $(BUILD)/host/test_mod $(BUILD)/host/regress_new \
+      $(BUILD)/host/regress_v010
 	$(BUILD)/host/test_engine
+	$(BUILD)/host/test_mod
+	$(BUILD)/host/regress_new $(BUILD)/host/regress_new.f32
+	$(BUILD)/host/regress_v010 $(BUILD)/host/regress_v010.f32
+	@cmp $(BUILD)/host/regress_new.f32 $(BUILD)/host/regress_v010.f32 && \
+	  echo "  ok    with no modulation routed, this engine renders byte for byte what Mote 0.1.0 ($(V010_COMMIT)) rendered" || \
+	  { echo "  FAIL  this engine no longer renders what Mote 0.1.0 rendered"; exit 1; }
 
 render: $(BUILD)/host/render $(BUILD)/samples/.ready
 	@mkdir -p $(ROOT)/host/out
@@ -174,26 +209,38 @@ FACTORY_PATCHES := $(TRACKER_CE)/sd-card/System/Synths/Patches
 $(BUILD)/host/ref_scene.f32: $(BUILD)/host/ref_render $(BUILD)/samples/.ready
 	$(BUILD)/host/ref_render $(BUILD)/samples/Mote_Chord.wav $@
 
+$(BUILD)/host/ref_scene_mod.f32: $(BUILD)/host/ref_render $(BUILD)/samples/.ready
+	$(BUILD)/host/ref_render $(BUILD)/samples/Mote_Chord.wav $@ mod
+
+# Patches saved by Mote 0.1.0, taken from the 0.1.0 release zip. They are the
+# backward-compatibility fixtures and they ship unchanged.
+LEGACY_PATCHES := $(ROOT)/patches/0.1.0
+
 # 1. static checks  2. run the binary like the device would  3. patches
 $(BUILD)/emu.json: $(BUILD)/MOTE.psyn $(BUILD)/sdk/OXIDE.psyn $(VENV)/.ready \
-                   $(BUILD)/host/ref_scene.f32 $(ROOT)/tools/psyn_check.py \
-                   $(ROOT)/tools/psyn_emu.py
+                   $(BUILD)/host/ref_scene.f32 $(BUILD)/host/ref_scene_mod.f32 \
+                   $(ROOT)/tools/psyn_check.py $(ROOT)/tools/psyn_emu.py \
+                   $(ROOT)/tools/mote_params.py $(ROOT)/tools/patch_codec.py \
+                   $(LEGACY_PATCHES)
 	$(PYTHON) $(ROOT)/tools/psyn_check.py --psyn $(BUILD)/MOTE.psyn \
 	  --elf $(BUILD)/MOTE.elf --map $(BUILD)/MOTE.map --tracker-ce $(TRACKER_CE) \
 	  --toolchain $(TOOLCHAIN) --reference-elf $(BUILD)/sdk/OXIDE.elf \
-	  --reference-psyn $(BUILD)/sdk/OXIDE.psyn
+	  --reference-psyn $(BUILD)/sdk/OXIDE.psyn --factory-patches $(FACTORY_PATCHES)
 	$(VENV_PY) $(ROOT)/tools/psyn_emu.py $(BUILD)/MOTE.psyn \
 	  --sample $(BUILD)/samples/Mote_Chord.wav \
-	  --reference $(BUILD)/host/ref_scene.f32 --map $(BUILD)/MOTE.map \
+	  --reference $(BUILD)/host/ref_scene.f32 \
+	  --mod-reference $(BUILD)/host/ref_scene_mod.f32 \
+	  --legacy-patch-dir $(LEGACY_PATCHES) --sample-dir $(BUILD)/samples \
+	  --map $(BUILD)/MOTE.map \
 	  --cpu-baseline $(BUILD)/sdk/OXIDE.psyn \
 	  $(addprefix --baseline ,$(BASELINES)) --json $(BUILD)/emu.json.tmp
 	@mv $(BUILD)/emu.json.tmp $@
 
 $(BUILD)/patches/.ready: $(BUILD)/emu.json $(BUILD)/samples/.ready $(ROOT)/tools/make_patches.py \
-                         $(ROOT)/tools/patch_codec.py
+                         $(ROOT)/tools/patch_codec.py $(LEGACY_PATCHES)
 	@rm -rf $(BUILD)/patches
 	$(PYTHON) $(ROOT)/tools/make_patches.py --meta $(BUILD)/emu.json \
-	  --samples $(BUILD)/samples --out $(BUILD)/patches
+	  --samples $(BUILD)/samples --legacy $(LEGACY_PATCHES) --out $(BUILD)/patches
 	@touch $@
 
 patches: $(BUILD)/patches/.ready
@@ -202,7 +249,7 @@ $(BUILD)/patches/.checked: $(BUILD)/patches/.ready $(BUILD)/host/patch_decode \
                            $(ROOT)/tools/check_patches.py
 	$(PYTHON) $(ROOT)/tools/check_patches.py --decoder $(BUILD)/host/patch_decode \
 	  --meta $(BUILD)/emu.json --patches $(BUILD)/patches --samples $(BUILD)/samples \
-	  --factory $(FACTORY_PATCHES) --tmp $(BUILD)/tmp
+	  --factory $(FACTORY_PATCHES) --tmp $(BUILD)/tmp --legacy $(LEGACY_PATCHES)
 	$(VENV_PY) $(ROOT)/tools/psyn_emu.py $(BUILD)/MOTE.psyn --patches-only \
 	  --patch-dir $(BUILD)/patches --sample-dir $(BUILD)/samples
 	@touch $@
