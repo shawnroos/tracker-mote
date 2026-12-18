@@ -12,12 +12,15 @@
 
 #include <cmath>
 #include <cstdio>
+#include <fstream>
+#include <iomanip>
 #include <memory>
 #include <string>
 #include <vector>
 
 #include "../src/mote_engine.h"
 #include "wav.h"
+#include "parity_controls.h"
 
 namespace {
 
@@ -428,6 +431,22 @@ int main(int argc, char** argv) {
     s.events = {{0.0, 60, 0.9f}, {0.5, 67, 0.8f}, {1.0, 72, 0.8f}, {4.5, -1, 0.0f}};
     mod_scenes.push_back(s);
   }
+
+  // Replay the native demo performances through either ARM image.
+  std::ofstream script(out_dir + "/scenes.txt");
+  script << std::setprecision(17);
+  for (const auto* group : {&scenes, &mod_scenes}) {
+    for (const auto& s : *group) {
+      script << s.name << ' ' << s.seconds << ' ' << s.tempo << ' ' << s.use_tone;
+      host::VisitControls(s.params, [&](float value) { script << ' ' << value; });
+      for (const auto& ev : s.events) {
+        script << ' ' << ev.time << ' ' << ev.note << ' ' << ev.velocity;
+      }
+      script << '\n';
+    }
+  }
+  script.close();
+  if (!script) return 2;
 
   const char* target_names[mote::kNumModTargets] = {"Position", "Size", "Texture", "Pitch",
                                                     "Density"};
