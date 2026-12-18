@@ -15,7 +15,7 @@ Three kinds of file end up in the output directory:
   * The five patches of Mote 0.1.0 are NOT regenerated. They are copied
     unchanged from patches/0.1.0/ (taken from the 0.1.0 release zip), so a
     card that already has them gets the same bytes. They hold 22 parameter
-    values + Voice Sleep; README "Patch compatibility" explains why they load
+    values + Voice Sleep; REFERENCE.md "Patch compatibility" explains why they load
     correctly in 0.2. LEGACY_PATCHES below records what they contain, and the
     copy is refused if a file no longer matches that record.
   * The three patches added in 0.2.0 are written here, in the 0.2 layout

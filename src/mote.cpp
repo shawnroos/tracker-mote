@@ -7,7 +7,7 @@
  * each voice runs its own grain scheduler and grain pool reading the shared,
  * read-only sample. The grain engine (src/dsp/) is adapted from the granular
  * processor of a Eurorack texture synthesizer by Emilie Gillet (MIT License);
- * see README.md "Attribution" and the header of each file in src/dsp/.
+ * see REFERENCE.md "Attribution" and the header of each file in src/dsp/.
  *
  * Structure follows the SDK's sample-slot reference engine
  * (synth-plugin-sdk/engines/oxide.cpp): a CustomSynthVoice with one
@@ -69,7 +69,7 @@ namespace
 /// firmware restore the default. Either way a 0.1.0 patch loads with every
 /// 0.2 parameter at its default; the only thing it loses is a Voice Sleep
 /// "Off" setting, which comes back as "On". Do not change kLfo1Rate's range
-/// or default without redoing that argument (README "Patch compatibility").
+/// or default without redoing that argument (REFERENCE.md "Patch compatibility").
 using mote::MoteParamId;
 using mote::kMoteParamCount;
 using mote::kLfoParamCount;

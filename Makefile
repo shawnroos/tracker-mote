@@ -55,7 +55,7 @@ SDK_DEPS     := $(SDK_DIR)/include/psyn/psyn_plugin.h \
                 $(SDK_DIR)/include/psyn/psyn_cpp_bridge.h \
                 $(SDK_DIR)/tools/psyn.ld $(SDK_DIR)/tools/psyn_builder.py
 
-# .psyn header fields. See README "Header fields" for why the Tracker type id
+# .psyn header fields. See REFERENCE.md "Header fields" for why the Tracker type id
 # is fixed instead of 0.
 CODE_NAME        := MOTE
 DISPLAY_NAME     := Mote
