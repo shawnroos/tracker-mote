@@ -18,9 +18,14 @@ card root merges into /System. It is written with fixed timestamps and sorted
 entries (the same inputs give the same bytes) and contains no macOS metadata.
 
 After writing, the zip is read back: every file must match its source, every
-patch must name a sample that is in the zip, and the MOTE.psyn taken out of
-the zip is loaded and played in the emulator once more. What gets verified is
-the artifact that ships, not the build directory.
+patch must name a sample that is in the zip or one of the samples of the
+Tracker CE SD-card content (which are named in place and must NOT be in the
+zip), and the MOTE.psyn taken out of the zip is loaded and played in the
+emulator once more. What gets verified is the artifact that ships, not the
+build directory.
+
+--engine-sha256 pins the engine: 0.2.1 is the 0.2.0 engine plus presets, so
+its MOTE.psyn must be the 0.2.0 file, byte for byte.
 
 Nothing appears under its final name until those checks have passed. The
 bundle and the zip are built as `Mote-<version>.part/` and
@@ -60,11 +65,17 @@ def main():
     parser.add_argument("--license", required=True)
     parser.add_argument("--dist", required=True)
     parser.add_argument("--emulator", required=True, help="path to tools/psyn_emu.py")
+    parser.add_argument("--ce-samples", required=True,
+                        help="sd-card/System/Synths/Samples of the pinned tracker-ce")
+    parser.add_argument("--engine-sha256",
+                        help="SHA-256 the MOTE.psyn must have (the engine of an earlier release)")
     args = parser.parse_args()
 
     here = os.path.dirname(os.path.abspath(__file__))
     sys.path.insert(0, here)
     import patch_codec
+    import mote_params
+    args.patch_count = mote_params.FACTORY_PATCH_COUNT
 
     name = "Mote-%s" % args.version
     final_bundle = os.path.join(args.dist, name)
@@ -115,8 +126,8 @@ def build_and_verify(args, patch_codec, name, bundle, zip_path, final_bundle, fi
     plan.append((args.license, "LICENSE.txt"))
     if not (2 <= len(samples) <= 3):
         raise SystemExit("expected 2-3 demo samples, found %d" % len(samples))
-    if not (5 <= len(patches) <= 8):
-        raise SystemExit("expected 5-8 factory patches, found %d" % len(patches))
+    if len(patches) != args.patch_count:
+        raise SystemExit("expected %d factory patches, found %d" % (args.patch_count, len(patches)))
 
     for source, relative in plan:
         target = os.path.join(bundle, relative)
@@ -139,6 +150,9 @@ def build_and_verify(args, patch_codec, name, bundle, zip_path, final_bundle, fi
 
     # ---- verify the artifact that ships -----------------------------------
     problems = []
+    if args.engine_sha256 and sha256(args.psyn) != args.engine_sha256:
+        problems.append("%s.psyn is not the pinned engine: SHA-256 %s, expected %s"
+                        % (code_name, sha256(args.psyn), args.engine_sha256))
     with zipfile.ZipFile(zip_path) as z:
         if z.testzip() is not None:
             problems.append("zip CRC error")
@@ -151,20 +165,38 @@ def build_and_verify(args, patch_codec, name, bundle, zip_path, final_bundle, fi
                 problems.append("unwanted entry %s" % n)
             if not all(32 <= ord(c) < 127 for c in n):
                 problems.append("non-ASCII path %s" % n)
+            # Only Mote's own folders: nothing of another engine is shipped
+            # (or could be overwritten on the card).
+            if n.startswith("System/") and not (
+                    n == "System/Synths/%s.psyn" % code_name
+                    or n.startswith("System/Synths/Samples/%s/" % code_name)
+                    or n.startswith("System/Synths/Patches/%s/" % code_name)):
+                problems.append("%s is outside Mote's own folders" % n)
         tmp = tempfile.mkdtemp(prefix="mote-release-")
         try:
             z.extractall(tmp)
             for source, rel in plan:
                 if sha256(source) != sha256(os.path.join(tmp, rel)):
                     problems.append("%s differs from its source" % rel)
-            # Every patch names a sample that is in the zip, relative to
-            # /System/Synths/Samples/ as the firmware resolves it.
+            # Every patch names a sample relative to /System/Synths/Samples/,
+            # as the firmware resolves it: one that is in the zip, or one
+            # the Tracker CE SD-card content already has on the card.
+            on_card = 0
             for n in patches:
                 data = open(os.path.join(tmp, "System/Synths/Patches", code_name, n), "rb").read()
                 patch, _tail = patch_codec.decode_patch(data)
                 path = patch["samples"][0]["filePath"]
-                if "System/Synths/Samples/" + path not in names:
-                    problems.append("%s names %s, which is not in the zip" % (n, path))
+                if "System/Synths/Samples/" + path in names:
+                    continue
+                if path.startswith(code_name + "/") or ".." in path or path.startswith("/") \
+                        or not os.path.isfile(os.path.join(args.ce_samples, path)):
+                    problems.append("%s names %s, which is not in the zip%s"
+                                    % (n, path, "" if path.startswith(code_name + "/") else
+                                       " and not in the Tracker CE SD-card content"))
+                else:
+                    on_card += 1
+            print("%d patches use a sample in the zip, %d a sample of the Tracker CE SD-card "
+                  "content" % (len(patches) - on_card, on_card))
             # Load and play the packaged binary one more time.
             spec = importlib.util.spec_from_file_location("psyn_emu", args.emulator)
             emu = importlib.util.module_from_spec(spec)
@@ -174,7 +206,8 @@ def build_and_verify(args, patch_codec, name, bundle, zip_path, final_bundle, fi
             emu.run_generic(packaged, report)
             emu.run_patches(packaged, report,
                             os.path.join(tmp, "System/Synths/Patches", code_name),
-                            os.path.join(tmp, "System/Synths/Samples", code_name))
+                            os.path.join(tmp, "System/Synths/Samples", code_name),
+                            args.ce_samples)
             if report.failures:
                 problems.append("the packaged plugin failed in the emulator")
         finally:

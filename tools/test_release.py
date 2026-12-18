@@ -3,10 +3,13 @@
 
 Copyright (c) 2026 Mote contributors. MIT License (see LICENSE).
 
-Runs make_release.py into a scratch dist directory four times:
+Runs make_release.py into a scratch dist directory six times:
 
   1. with a patch that names a sample which is not in the bundle (a failed
      check): exit status 1, and no bundle, zip or .part file is left;
+ 1b. with a preset that names a sample the Tracker CE SD-card content does
+     not have: the same;
+ 1c. with the real inputs but another engine SHA-256 pinned: the same;
   2. with a MOTE.psyn cut in half (the emulator raises): the same, and a zip
      left by an "earlier build" under the final name is gone too;
   3. with a missing INSTALL.md (an exception while the bundle is assembled):
@@ -89,7 +92,8 @@ def test_install_commands(args, zip_path, work):
           "for the single file MOTE.psyn or into a scratch folder)")
 
     psyn_new = hashlib.sha256(open(args.psyn, "rb").read()).hexdigest()
-    new_patches = {"Pluck Bloom.patch", "Tempo Stutter.patch", "Tide Drift.patch"}
+    all_patches = {n for n in os.listdir(args.patches) if n.endswith(".patch")}
+    count = len(all_patches)
 
     def run_block(lines, card, scratch):
         for line in lines:
@@ -106,8 +110,10 @@ def test_install_commands(args, zip_path, work):
         card = os.path.join(work, "card-install-%d" % index)
         synths = os.path.join(card, root, "Synths")
         os.makedirs(os.path.join(synths, "Patches", "OXIDE"))
+        os.makedirs(os.path.join(synths, "Samples", "OXIDE"))
         os.makedirs(os.path.join(card, root, "Fonts"))
         for rel, content in (("ACD.psyn", b"acd"), ("Patches/OXIDE/Init.patch", b"oxide"),
+                             ("Samples/OXIDE/Tex_GlassShimmer.wav", b"the card's own sample"),
                              ("../Fonts/font.bin", b"font")):
             with open(os.path.join(synths, rel), "wb") as f:
                 f.write(content)
@@ -117,24 +123,27 @@ def test_install_commands(args, zip_path, work):
         prefix = root + "/Synths/"
         added = {k for k in after if k not in before}
         check(not error and after.get(prefix + "MOTE.psyn") == psyn_new
-              and len([k for k in added if k.startswith(prefix + "Patches/MOTE/")]) == 8
+              and len([k for k in added if k.startswith(prefix + "Patches/MOTE/")]) == count
               and len([k for k in added if k.startswith(prefix + "Samples/MOTE/")]) == 3
               and all(after[k] == v for k, v in before.items())
               and all(k.startswith(prefix) for k in added)
               and (root == "System" or not os.path.exists(os.path.join(card, "System"))),
-              "first install on a card with /%s: the engine, 3 samples and 8 patches arrive, "
+              "first install on a card with /%s: the engine, 3 samples and %d patches arrive, "
               "the card's other files are untouched%s"
-              % (root, "" if root == "System" else ", and no /System folder is created"),
+              % (root, count, "" if root == "System" else ", and no /System folder is created"),
               error or "added: %s" % sorted(added)[:6])
 
-        # --- update: a card with Mote 0.1.0 and the user's own work ----------
+        # --- update: a card with an older Mote and the user's own work ------
         card = os.path.join(work, "card-update-%d" % index)
         synths = os.path.join(card, root, "Synths")
         os.makedirs(os.path.join(synths, "Patches", "MOTE"))
         os.makedirs(os.path.join(synths, "Samples", "MOTE"))
+        os.makedirs(os.path.join(synths, "Samples", "OXIDE"))
         mine = {
             "ACD.psyn": b"acd",
             "MOTE.psyn": b"the 0.1.0 engine",
+            "Samples/OXIDE/Tex_GlassShimmer.wav": b"the card's own sample",
+            "Patches/MOTE/Glass Rain.patch": b"a patch of mine named like a new preset",
             "Patches/MOTE/My Patch.patch": b"my own patch",
             "Patches/MOTE/Frozen Drone.patch": b"my edit, saved over the factory name",
             "Patches/MOTE/Tide Drift.patch": b"a patch of mine that happens to share a new name",
@@ -157,11 +166,13 @@ def test_install_commands(args, zip_path, work):
               "including a patch saved over a factory name and one named like a new "
               "factory patch", "changed: %s" % kept)
         added_patches = {os.path.basename(k) for k in added if k.startswith("Patches/MOTE/")}
-        check(new_patches - {"Tide Drift.patch"} <= added_patches
+        kept_names = {"Frozen Drone.patch", "Tide Drift.patch", "Glass Rain.patch"}
+        check(added_patches == all_patches - kept_names
               and len(after) == len(before) + len(added)
               and (root == "System" or not os.path.exists(os.path.join(card, "System"))),
-              "  the factory files that were not on the card are added (%s)"
-              % ", ".join(added), "added: %s" % added)
+              "  the factory files that were not on the card are added: %d patches and %d "
+              "samples" % (len(added_patches), len(added) - len(added_patches)),
+              "added: %s" % added)
 
 
 def main():
@@ -173,6 +184,8 @@ def main():
     parser.add_argument("--install", required=True)
     parser.add_argument("--license", required=True)
     parser.add_argument("--emulator", required=True)
+    parser.add_argument("--ce-samples", required=True)
+    parser.add_argument("--engine-sha256")
     parser.add_argument("--expect-version", required=True,
                         help="the release version INSTALL.md must name")
     args = parser.parse_args()
@@ -184,12 +197,14 @@ def main():
     try:
         dist = os.path.join(work, "dist")
 
-        def run(label, psyn=args.psyn, patches=args.patches, install=args.install):
+        def run(label, psyn=args.psyn, patches=args.patches, install=args.install,
+                engine=args.engine_sha256):
             result = subprocess.run(
                 [args.python, os.path.join(here, "make_release.py"), "--version", version,
                  "--psyn", psyn, "--samples", args.samples, "--patches", patches,
                  "--install", install, "--license", args.license, "--dist", dist,
-                 "--emulator", args.emulator],
+                 "--emulator", args.emulator, "--ce-samples", args.ce_samples]
+                + (["--engine-sha256", engine] if engine else []),
                 capture_output=True, text=True)
             left = sorted(os.listdir(dist)) if os.path.isdir(dist) else []
             return result, left
@@ -199,8 +214,9 @@ def main():
         # 1. A failed check: one patch names a sample that is not shipped.
         bad_patches = os.path.join(work, "patches")
         shutil.copytree(args.patches, bad_patches)
-        victim = sorted(n for n in os.listdir(bad_patches) if n.endswith(".patch"))[0]
+        victim = "Frozen Drone.patch"
         patch, tail = patch_codec.decode_patch(open(os.path.join(bad_patches, victim), "rb").read())
+        assert patch["samples"][0]["filePath"].startswith("MOTE/")
         patch["samples"][0]["filePath"] = "MOTE/Not_In_The_Bundle.wav"
         with open(os.path.join(bad_patches, victim), "wb") as f:
             f.write(patch_codec.encode_patch(patch, tail))
@@ -211,6 +227,29 @@ def main():
               "status %d" % result.returncode, result.stdout[-300:] + result.stderr[-300:])
         check(left == [], "and dist/ is empty afterwards (no bundle, no zip, no .part)",
               "left behind: %s" % left)
+
+        # 1b. A preset names a sample that Tracker CE does not ship.
+        bad_presets = os.path.join(work, "presets")
+        shutil.copytree(args.patches, bad_presets)
+        victim = "Glass Rain.patch"
+        patch, tail = patch_codec.decode_patch(open(os.path.join(bad_presets, victim), "rb").read())
+        assert patch["samples"][0]["filePath"].startswith("OXIDE/")
+        patch["samples"][0]["filePath"] = "OXIDE/Not_On_The_Card.wav"
+        with open(os.path.join(bad_presets, victim), "wb") as f:
+            f.write(patch_codec.encode_patch(patch, tail))
+        result, left = run("bad preset", patches=bad_presets)
+        check(result.returncode == 1
+              and "and not in the Tracker CE SD-card content" in result.stdout and left == [],
+              "a preset naming a sample that the Tracker CE SD-card content does not have: the "
+              "check fails, exit status %d, dist/ empty" % result.returncode,
+              result.stdout[-300:] + result.stderr[-300:])
+
+        # 1c. The engine is not the pinned one.
+        result, left = run("other engine", engine="0" * 64)
+        check(result.returncode == 1 and "is not the pinned engine" in result.stdout
+              and left == [],
+              "an engine whose SHA-256 is not the pinned one: the check fails, exit status %d, "
+              "dist/ empty" % result.returncode, result.stdout[-300:] + result.stderr[-300:])
 
         # 2. The emulator raises, and an older zip sits under the final name.
         os.makedirs(dist, exist_ok=True)
