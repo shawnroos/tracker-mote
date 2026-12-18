@@ -229,7 +229,10 @@ void TestOutOfRangeParams(const Buffer& mono, const Buffer& stereo) {
   const float extremes[] = {-1.0e9f, -5.0f, -1.0f, -0.0f, 0.0f, 1.0f, 1.0001f, 2.0f,
                             7.5f, 1.0e9f, std::numeric_limits<float>::max(),
                             -std::numeric_limits<float>::max(),
-                            std::numeric_limits<float>::min()};
+                            std::numeric_limits<float>::min(),
+                            std::numeric_limits<float>::quiet_NaN(),
+                            std::numeric_limits<float>::infinity(),
+                            -std::numeric_limits<float>::infinity()};
   long renders = 0;
   for (const Buffer* buf : {&mono, &stereo}) {
     const mote::SampleView view = buf->View(buf == &stereo ? 2 : 1);
@@ -382,6 +385,35 @@ void TestSourceLoss() {
         tone_again.rms());
 }
 
+void TestNonFiniteParams(const Buffer& mono) {
+  std::printf("NaN / infinity in every parameter is replaced by the default\n");
+  const mote::SampleView view = mono.View(1);
+  mote::Engine reference(0);
+  reference.NoteOn(60.0f, 1.0f, false);
+  BlockStats expected = Run(&reference, view, 100);
+  for (float bad : {std::numeric_limits<float>::quiet_NaN(),
+                    std::numeric_limits<float>::infinity(),
+                    -std::numeric_limits<float>::infinity()}) {
+    mote::Engine e(0);
+    mote::Params& p = e.params;
+    p.position = p.size = p.density = p.pitch = p.fine = p.texture = bad;
+    p.position_random = p.size_random = p.pitch_random = p.jitter = bad;
+    p.spread = p.scan = p.cutoff = p.resonance = p.key_track = bad;
+    p.attack = p.decay = p.sustain = p.release = p.volume = bad;
+    e.SetPitchBend(bad);
+    e.NoteOn(bad, bad, false);
+    BlockStats st = Run(&e, view, 100);
+    CHECK(st.finite, "non-finite output");
+    // Note and velocity fall back to 60 and 1.0, parameters to defaults:
+    // the render is exactly the reference render.
+    CHECK(st.rms() == expected.rms() && st.peak == expected.peak,
+          "expected the default render, got rms=%f (default %f)", st.rms(), expected.rms());
+    CHECK(e.params.volume == 1.0f && e.params.size == 0.15f,
+          "parameters must be restored to their defaults");
+  }
+  std::printf("  3 non-finite values x 20 parameters: output identical to the default patch\n");
+}
+
 void TestFuzz(const Buffer& mono, const Buffer& stereo) {
   std::printf("randomized parameter / note / block-size fuzz\n");
   Lcg rng(0xC0FFEEu);
@@ -470,6 +502,7 @@ int main() {
   TestTinyAndOddSamples();
   TestSampleSwap();
   TestSourceLoss();
+  TestNonFiniteParams(mono);
   TestFuzz(mono, stereo);
   TestBlockSizeClamp();
   std::printf("\n%s (%d failure%s)\n", g_failures ? "ENGINE TESTS FAILED" : "ENGINE TESTS PASSED",

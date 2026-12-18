@@ -1255,6 +1255,32 @@ def run_mote(path, report, sample_path, reference_path=None, json_out=None,
     m.note_off(voices[2], 60)
     m.plugin("voice_reset", [voices[2]])
 
+    # NaN and infinity must not stick: with every parameter set to one of
+    # them and nothing else changed, the voice has to keep playing.
+    stuck = []
+    for value in (float("nan"), float("inf"), float("-inf")):
+        d = Machine(path)
+        d.create_metadata()
+        dv = d.create_voice(0)
+        d.apply_defaults([dv])
+        d.set_sample(pcm, channels=channels, rate=rate, guard="after")
+        d.note_on(dv, 60, 100)
+        good = stats([d.render(dv) for _ in range(60)])
+        for pid in meta["params"]:
+            d.set_param([dv], pid, value)
+        d.midi(dv, MIDI_PITCH_BEND, pitch_bend=8191)
+        after = stats([d.render(dv) for _ in range(120)][60:])
+        # NaN has no meaningful clamp, so the engine must ignore it and keep
+        # sounding. An infinity clamps to the end of its range (-inf means
+        # Volume 0), so there only "finite and no fault" is required.
+        silent = math.isnan(value) and after["rms"] < 0.25 * good["rms"]
+        if d.violations or not after["finite"] or silent:
+            stuck.append("%r: rms %.4f -> %.4f finite=%s %s"
+                         % (value, good["rms"], after["rms"], after["finite"], d.violations[:1]))
+    report.check(not stuck, "NaN / +inf / -inf written to all 22 parameters of a sounding "
+                 "voice: output stays finite, and with NaN it stays audible (NaN is "
+                 "replaced by the default instead of sticking)", "; ".join(stuck))
+
     before = len(m.violations)
     m.apply_defaults(voices)
     m.set_param(voices, names["Size"], 2.0)

@@ -97,8 +97,8 @@ class Engine {
   bool active() const { return stage_ != STAGE_IDLE; }
 
   void NoteOn(float note, float velocity, bool legato) {
-    note_ = Clamp(note, 0.0f, 127.0f);
-    velocity_ = Clamp(velocity, 0.0f, 1.0f);
+    note_ = IsFinite(note) ? Clamp(note, 0.0f, 127.0f) : 60.0f;
+    velocity_ = IsFinite(velocity) ? Clamp(velocity, 0.0f, 1.0f) : 1.0f;
     const bool was_idle = stage_ == STAGE_IDLE;
     if (!legato || was_idle || stage_ == STAGE_RELEASE) {
       stage_ = STAGE_ATTACK;
@@ -122,7 +122,7 @@ class Engine {
   }
 
   void SetPitchBend(float semitones) {
-    pitch_bend_ = Clamp(semitones, -48.0f, 48.0f);
+    pitch_bend_ = IsFinite(semitones) ? Clamp(semitones, -48.0f, 48.0f) : 0.0f;
   }
 
   // Immediate silence.
@@ -154,6 +154,7 @@ class Engine {
     if (stage_ == STAGE_IDLE) {
       return;
     }
+    SanitizeParams();
 
     const bool have_sample = sample.valid();
     if (!source_chosen_ || have_sample) {
@@ -322,6 +323,42 @@ class Engine {
   // Headroom before the limiter: overlapping grains are normalized by
   // 1/sqrt(n), so fully coherent grains can still sum above 1.
   static constexpr float kOutputGain = 0.7f;
+
+  // A NaN or infinity in a parameter (a corrupt .patch can deliver one: the
+  // firmware's range check lets NaN through) would otherwise stick in the
+  // voice's running state. Replace it with the default, once per block.
+  void SanitizeParams() {
+    // Field by field (no tables): nothing here may land on the stack or be
+    // copied with memcpy, this runs on the audio path.
+    static constexpr Params kDefaults{};
+    Fix(&params.position, kDefaults.position);
+    Fix(&params.size, kDefaults.size);
+    Fix(&params.density, kDefaults.density);
+    Fix(&params.pitch, kDefaults.pitch);
+    Fix(&params.fine, kDefaults.fine);
+    Fix(&params.texture, kDefaults.texture);
+    Fix(&params.position_random, kDefaults.position_random);
+    Fix(&params.size_random, kDefaults.size_random);
+    Fix(&params.pitch_random, kDefaults.pitch_random);
+    Fix(&params.jitter, kDefaults.jitter);
+    Fix(&params.spread, kDefaults.spread);
+    Fix(&params.scan, kDefaults.scan);
+    Fix(&params.cutoff, kDefaults.cutoff);
+    Fix(&params.resonance, kDefaults.resonance);
+    Fix(&params.key_track, kDefaults.key_track);
+    Fix(&params.attack, kDefaults.attack);
+    Fix(&params.decay, kDefaults.decay);
+    Fix(&params.sustain, kDefaults.sustain);
+    Fix(&params.release, kDefaults.release);
+    Fix(&params.volume, kDefaults.volume);
+    Fix(&scan_offset_, 0.0f);
+  }
+
+  static inline void Fix(float* value, float fallback) {
+    if (!IsFinite(*value)) {
+      *value = fallback;
+    }
+  }
 
   // One-pole coefficient reaching ~99.3 % of the target in `seconds`.
   static inline float TimeToCoefficient(float seconds) {

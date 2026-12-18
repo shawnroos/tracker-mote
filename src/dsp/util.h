@@ -27,6 +27,17 @@ inline int32_t ClampInt(int32_t x, int32_t lo, int32_t hi) {
 
 inline float Abs(float x) { return x < 0.0f ? -x : x; }
 
+// True for anything but NaN and +/- infinity. Tests the exponent bits, so it
+// keeps working under -ffast-math, where the compiler may assume that
+// floating-point comparisons never see a NaN.
+inline bool IsFinite(float x) {
+  union {
+    float value;
+    uint32_t bits;
+  } u = {x};
+  return (u.bits & 0x7f800000u) != 0x7f800000u;
+}
+
 // stmlib::SmoothStep.
 inline float SmoothStep(float value) {
   return value * value * (3.0f - 2.0f * value);
