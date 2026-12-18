@@ -53,17 +53,17 @@ zero warnings.
 
 ```
 section            size    addr
-.text             49976       0
-.rodata           17712   49976
-.init_array           8   67688
-.data               104   67696
-.bss                120   67800
+.text             50280       0
+.rodata           17712   50280
+.init_array           8   67992
+.data               104   68000
+.bss                120   68104
 
    text	   data	    bss	    dec	    hex	filename
-  67688	    112	    120	  67920	  10950	build/MOTE.elf
+  67992	    112	    120	  68224	  10a80	build/MOTE.elf
 ```
 
-RAM footprint 67,920 bytes, 3.5 % of the firmware's 1,920 KB plugin arena
+RAM footprint 68,224 bytes, 3.5 % of the firmware's 1,920 KB plugin arena
 (`PsynLoader::kArenaSize`). 16 KB of `.rodata` is the built-in tone. Each voice
 adds 4,960 bytes of arena at run time. For comparison, the SDK's `OXIDE` built
 with the same toolchain is 48,848 bytes.
@@ -77,8 +77,8 @@ with the same toolchain is 48,848 bytes.
 00000010: 0000 0000 4d6f 7465 0000 0000 0000 0000  ....Mote........
 00000020: 0000 0000 0000 0000 0000 0000 4d4f 5445  ............MOTE
 00000030: 0000 0000 0000 0000 0000 0000 0204 0200  ................
-00000040: 38c3 0000 3045 0000 7000 0000 7800 0000  8...0E..p...x...
-00000050: 0100 0000 6808 0100 0200 0000 6d01 0000  ....h.......m...
+00000040: 68c4 0000 3045 0000 7000 0000 7800 0000  h...0E..p...x...
+00000050: 0100 0000 9809 0100 0200 0000 6e01 0000  ............n...
 ```
 
 | Field | Value |
@@ -89,10 +89,10 @@ with the same toolchain is 48,848 bytes.
 | code_name, display_name, patch_folder | `MOTE`, `Mote`, `MOTE` |
 | default_voices, max_voices | 2, 4 |
 | output_channels, renders_aux_sends | 2, 0 |
-| code, rodata, data, bss | 49976, 17712, 112, 120 |
+| code, rodata, data, bss | 50280, 17712, 112, 120 |
 | entry_offset | `0x1` (first function of `.text`, Thumb) |
-| init_array | 2 slots at `0x10868` (one constructor, one NULL pad) |
-| reloc_count | 365, all `R_ARM_ABS32` |
+| init_array | 2 slots at `0x10998` (one constructor, one NULL pad) |
+| reloc_count | 366, all `R_ARM_ABS32` |
 
 **Why the Tracker type id is 77 and not 0.** The SDK recommends 0, which makes
 the loader hand out ids from 100 upward in file-name order. The firmware's

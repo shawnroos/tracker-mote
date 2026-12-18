@@ -199,7 +199,7 @@ class Machine:
     """One emulated device with one loaded plugin."""
 
     def __init__(self, path, arena_base=ARENA_BASE, apply_relocations=True,
-                 verbose=False):
+                 verbose=False, pre_alloc=0):
         self.path = path
         self.verbose = verbose
         self.blob = open(path, "rb").read()
@@ -271,6 +271,10 @@ class Machine:
 
         self.api = {}
         self.image_base = 0
+        if pre_alloc:
+            # Something else already lives in the arena: the image lands at
+            # a different offset.
+            self.arena.alloc(pre_alloc)
         self.load(apply_relocations)
 
     # ---- memory helpers ----------------------------------------------------
@@ -1577,8 +1581,7 @@ def run_mote(path, report, sample_path, reference_path=None, json_out=None,
 
     # LRU eviction + reload: a fresh image at another address, then the
     # firmware's re-prime call create_metadata(nullptr, &dummyCtx).
-    m2 = Machine(path, arena_base=0x90000000)
-    m2.arena.alloc(0x12340)            # shift the image to an odd offset
+    m2 = Machine(path, arena_base=0x90000000, pre_alloc=0x12345)
     m3 = Machine(path, arena_base=0x60000000)
     report.check(m2.image_base != m.image_base,
                  "second load at 0x%08x (first was 0x%08x)" % (m2.image_base, m.image_base))
