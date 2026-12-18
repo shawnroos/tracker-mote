@@ -2214,7 +2214,34 @@ def run_mote(path, report, sample_path, reference_path=None, json_out=None,
     return results
 
 
-def run_patches(path, report, patch_dir, sample_dir):
+# MixerImpl::renderAudioBuffer (tracker-ce 24e7d401, MixerImpl.cpp:150) ends
+# with saturateHardClip(buffer, -6 dB): the summed parts are halved and then
+# clamped to +/-1, so a part at 0 dB gain clips when its voices sum to 2.0.
+# A part's default gain is -9 dB (core/synth/Synth.h: kGainDefault), which
+# puts that point at 5.6.
+CHORD_PEAK_MAX = 2.0
+
+
+def resolve_patch_sample(sample_path, code_name, sample_dir, ce_samples):
+    """The local file for the sample a patch names. The firmware opens
+    /System/Synths/Samples/<sample_path> whatever engine loads the patch
+    (one FileSystemAdapter rooted there serves every engine; Synth.cpp
+    162-166, PatchImpl::loadSample). The bundle's own folder is
+    `sample_dir`; any other folder must exist in `ce_samples`, the
+    Samples directory of the Tracker CE SD-card content."""
+    folder, _, leaf = sample_path.partition("/")
+    if not folder or not leaf or "/" in leaf or ".." in sample_path:
+        return None
+    if folder == code_name:
+        local = os.path.join(sample_dir, leaf)
+    elif ce_samples:
+        local = os.path.join(ce_samples, folder, leaf)
+    else:
+        return None
+    return local if os.path.isfile(local) else None
+
+
+def run_patches(path, report, patch_dir, sample_dir, ce_samples=None):
     """Loads every factory patch into the real plugin the way
     PatchImpl::deserialize() does (all parameters, then the sample named in
     the patch) and plays it."""
@@ -2222,7 +2249,9 @@ def run_patches(path, report, patch_dir, sample_dir):
     import patch_codec
     print("\n[13] Factory patches played through the plugin")
     names = sorted(n for n in os.listdir(patch_dir) if n.endswith(".patch"))
-    report.check(5 <= len(names) <= 8, "%d factory patches found" % len(names))
+    report.check(len(names) == mote_params.FACTORY_PATCH_COUNT,
+                 "%d factory patches found" % len(names),
+                 "expected %d" % mote_params.FACTORY_PATCH_COUNT)
     renders = {}
     modulated = 0
     for name in names:
@@ -2249,14 +2278,13 @@ def run_patches(path, report, patch_dir, sample_dir):
                 for i in (1, 2)) or
             any(values[names_by["Env %d %s" % (i, t)]] != 0 for i in (1, 2) for t in mote_targets))
         sample_path = patch["samples"][0]["filePath"]
-        folder, _, leaf = sample_path.partition("/")
-        local = os.path.join(sample_dir, leaf)
+        local = resolve_patch_sample(sample_path, h.code_name, sample_dir, ce_samples)
         okay = (accepted and patch["instrumentTypeId"] == h.type_id_play_tracker
-                and folder == h.code_name and os.path.exists(local) and not reset
+                and local is not None and not reset
                 and len(stored) in (len(params), mote_params.V010_PARAM_COUNT_WITH_VOICE_SLEEP)
                 and routed == (not legacy))
         modulated += 1 if routed else 0
-        if os.path.exists(local):
+        if local is not None:
             pcm, channels, rate = read_wav_pcm(local)
             m.set_sample(pcm, channels=channels, rate=rate, guard="after")
         chord = (48, 55, 60, 64)[:len(voices)]
@@ -2273,13 +2301,20 @@ def run_patches(path, report, patch_dir, sample_dir):
             mix.append((tuple(left), tuple(right)))
         st = stats(mix)
         renders[name] = [v for left, right in mix for v in left + right]
-        report.check(okay and not m.violations and st["finite"] and st["rms"] > 0.003,
+        # Four voices at velocity 100, all starting in the same block: the
+        # loudest a patch gets. Each voice is soft-limited below 0.98 by the
+        # engine; their sum may pass 1.0, as one voice of most factory
+        # engines does (see [0]). CHORD_PEAK_MAX is where the firmware's
+        # synth mixer clips a part whose gain is at 0 dB.
+        report.check(okay and not m.violations and st["finite"] and st["rms"] > 0.003
+                     and st["peak"] < CHORD_PEAK_MAX,
                      "%-20s type id %d, %d params (%s), sample %s: 4-note chord for 1.2 s "
                      "rms=%.4f peak=%.4f (sum of %d voices)"
                      % (name, patch["instrumentTypeId"], len(patch["params"]),
                         "0.1.0 file, no modulation" if legacy else "0.2 file, modulation routed",
                         sample_path, st["rms"], st["peak"], len(voices)),
-                     "; ".join(m.violations[:2]) or "reset=%s exists=%s" % (reset, os.path.exists(local)))
+                     "; ".join(m.violations[:2]) or "reset=%s sample found=%s peak=%.3f"
+                     % (reset, local is not None, st["peak"]))
     keys = sorted(renders)
     distinct = True
     for i in range(len(keys)):
@@ -2289,7 +2324,7 @@ def run_patches(path, report, patch_dir, sample_dir):
             if math.sqrt(sum((x - y) ** 2 for x, y in zip(a, b)) / energy) < 0.2:
                 distinct = False
     report.check(distinct, "the patches sound different from one another")
-    report.check(2 <= modulated <= 3 and len(names) - modulated == 5,
+    report.check(modulated == len(names) - 5 and modulated >= 3,
                  "%d patches use the modulation, %d are the 0.1.0 patches"
                  % (modulated, len(names) - modulated))
 
@@ -2380,7 +2415,9 @@ def main():
                         "library check)")
     parser.add_argument("--cpu-baseline", help="known-good .psyn to compare CPU cost with")
     parser.add_argument("--patch-dir", help="factory .patch files to play through the plugin")
-    parser.add_argument("--sample-dir", help="directory of the samples the patches name")
+    parser.add_argument("--sample-dir", help="directory of the bundle's own samples")
+    parser.add_argument("--ce-samples", help="sd-card/System/Synths/Samples of the pinned "
+                        "tracker-ce: where patches that name another folder find their sample")
     parser.add_argument("--patches-only", action="store_true",
                         help="only play the patches in --patch-dir through the plugin")
     args = parser.parse_args()
@@ -2401,14 +2438,14 @@ def main():
         if args.patches_only:
             if not (args.patch_dir and args.sample_dir):
                 parser.error("--patches-only needs --patch-dir and --sample-dir")
-            run_patches(args.psyn, report, args.patch_dir, args.sample_dir)
+            run_patches(args.psyn, report, args.patch_dir, args.sample_dir, args.ce_samples)
         elif os.path.basename(args.psyn).upper().startswith("MOTE") and args.sample:
             run_self_test(args.psyn, report)
             run_mote(args.psyn, report, args.sample, args.reference, args.json,
                      args.map, args.cpu_baseline, args.mod_reference,
                      args.legacy_patch_dir, args.sample_dir)
             if args.patch_dir and args.sample_dir:
-                run_patches(args.psyn, report, args.patch_dir, args.sample_dir)
+                run_patches(args.psyn, report, args.patch_dir, args.sample_dir, args.ce_samples)
         else:
             run_generic(args.psyn, report)
     except PluginFault as e:
