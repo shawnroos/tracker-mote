@@ -1,6 +1,6 @@
 """Run the actual ZIP payload at a non-link address, like mtEffectModular.cpp."""
 from array import array
-from math import sin, tau
+from math import sin, sqrt, tau
 from pathlib import Path
 from struct import pack, unpack_from
 import sys
@@ -10,7 +10,7 @@ from zipfile import ZipFile
 from unicorn import (Uc, UC_ARCH_ARM, UC_MODE_THUMB, UC_MODE_MCLASS, UC_HOOK_CODE,
                      UC_PROT_READ, UC_PROT_WRITE, UC_PROT_EXEC, arm_const as a)
 
-from bank import CONTROLS, PRESETS
+from bank import ADDITIONS, CONTROLS, ORIGINALS, PRESETS
 from build import OUT, ROOT
 
 RATE = 44100
@@ -188,38 +188,73 @@ def check_dsp(fx):
     print("OK", fx.name, "signal probe")
 
 
+def excerpt(demo, left, right):
+    n = min(len(left), RATE * 3)
+    for i in range(n):
+        fade = min(1, i / 128, (n - 1 - i) / 2205)
+        demo.extend((int(left[i] * fade), int(right[i] * fade)))
+
+
+def write_demo(filename, demo):
+    with wave.open(str(OUT / filename), "wb") as f:
+        f.setparams((2, 2, RATE, 0, "NONE", "NONE"))
+        f.writeframes(demo.tobytes())
+
+
+def fingerprint(left, right, frames):
+    # Ignore tail length and overall gain: neither makes a new treatment.
+    take = left[:frames:64] + right[:frames:64]
+    norm = sqrt(sum(x * x for x in take))
+    assert norm, "silent selection"
+    return [x / norm for x in take]
+
+
 def audition(z):
     source = ROOT / "third_party/tracker-ce/sd-card/System/Synths/Samples/OXIDE/Morph_PluckToDrone.wav"
     with wave.open(str(source)) as f:
         assert f.getparams()[:3] == (1, 2, RATE)
         src = array("h", f.readframes(RATE * 2))
     demo = array("h")
+    highlights = array("h")
+    featured = {"Bass Bloom", "Fireflies", "Low Answer", "Clock Gremlins",
+                "Cross Court", "Fifth Lantern", "Vocal Plate", "Orbiting Ice"}
     for name in CONTROLS:
+        assert len(ADDITIONS[name]) == 12 and len(PRESETS[name]) == 16
+        assert len({s.casefold() for s in PRESETS[name]}) == 16
         fx = Plugin(name, z.read(f"System/Effects/MOTE/{name}.ptfx"))
         check_seed(fx)
         check_dsp(fx)
-        takes = set()
+        takes = {"dry": fingerprint(src, src, len(src))}
+        closest = (float("inf"), "", "")
         for title, params in PRESETS[name].items():
             p = patch(name, z.read(f"System/Effects/Presets/MOTE {name}/{title}.ptp"))
             assert p == list(params)
-            l, r = fx.render(p, src, limit=RATE * 3)
+            l, r = fx.render(p, src)
+            assert len(l) == len(r) == len(src) + fx.tail
+            if fx.tail:
+                assert l[-1] == r[-1] == 0, (title, "abrupt tail")
             peak = max(max(map(abs, l)), max(map(abs, r)))
             assert 80 < peak < 32767 and l[:len(src)] != src and r[:len(src)] != src, (title, peak)
-            assert l.tobytes() not in takes, f"{title}: duplicate render"
-            takes.add(l.tobytes())
+            take = fingerprint(l, r, len(src))
+            for other, ref in takes.items():
+                distance = sqrt(sum((a - b) ** 2 for a, b in zip(take, ref)))
+                closest = min(closest, (distance, title, other))
+            takes[title] = take
             print(f"OK {title}: peak {peak}")
-            if p[10]:
-                for i, (x, y) in enumerate(zip(l, r)):
-                    fade = min(1, i / 128, (len(l) - 1 - i) / 2205)
-                    demo.extend((int(x * fade), int(y * fade)))
-    with wave.open(str(OUT / "Seeded.wav"), "wb") as f:
-        f.setparams((2, 2, RATE, 0, "NONE", "NONE"))
-        f.writeframes(demo.tobytes())
+            if title in ORIGINALS[name] and p[10]:
+                excerpt(demo, l, r)
+            if title in featured:
+                excerpt(highlights, l, r)
+        print(name, "closest level-matched difference:", closest)
+        assert closest[0] > .08, closest
+    assert len(highlights) == 22 * RATE * 2
+    write_demo("Seeded.wav", demo)
+    write_demo("New-Presets.wav", highlights)
 
 
 if __name__ == "__main__":
     if not __debug__ or sys.byteorder != 'little':
         raise RuntimeError('Run without -O on a little-endian host')
     with ZipFile(sys.argv[1]) as z:
-        assert len(z.namelist()) == 22 and z.testzip() is None
+        assert len(z.namelist()) == 70 and z.testzip() is None
         audition(z)

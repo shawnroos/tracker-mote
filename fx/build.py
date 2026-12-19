@@ -7,7 +7,7 @@ import sys
 import tempfile
 from zipfile import ZipFile, ZipInfo
 
-from bank import CONTROLS, PRESETS
+from bank import ADDITIONS, CONTROLS, PRESETS
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent
@@ -84,10 +84,17 @@ def module(name, work):
     return header + code
 
 
+def write_zip(path, files):
+    with ZipFile(path, "w") as z:
+        for key, data in sorted(files.items()):
+            z.writestr(ZipInfo(key), data)
+
+
 def package():
     if not __debug__:
         raise RuntimeError("Assertions required; do not use python -O")
     payload = {}
+    additions = {}
     for name, params in CONTROLS.items():
         work = OUT / name
         work.mkdir(exist_ok=True, parents=True)
@@ -98,19 +105,26 @@ def package():
         for title, values in PRESETS[name].items():
             assert len(values) == 12 and all(p.low <= v <= p.high for p, v in zip(params, values))
             # CE's PTFP v1 struct aligns the float array at byte 52.
-            payload[f"System/Effects/Presets/MOTE {name}/{title}.ptp"] = struct.pack(
+            path = f"System/Effects/Presets/MOTE {name}/{title}.ptp"
+            payload[path] = struct.pack(
                 "<4sH42sBB2x12f", b"PTFP", 1, filename.encode(), 12, 0, *values)
+            if title in ADDITIONS[name]:
+                additions[path] = payload[path]
     payload["LICENSE"] = (ROOT / "LICENSE").read_bytes()
     payload["MOTE FX.md"] = (HERE / "README.md").read_bytes()
     BUNDLE.parent.mkdir(exist_ok=True)
     with tempfile.TemporaryDirectory(dir=BUNDLE.parent) as tmp:
         archive = Path(tmp) / BUNDLE.name
-        with ZipFile(archive, "w") as z:
-            for key, data in sorted(payload.items()):
-                z.writestr(ZipInfo(key), data)
+        write_zip(archive, payload)
         run_tests(archive)
+        update = Path(tmp) / "MOTE-FX-48-presets.zip"
+        write_zip(update, additions)
+        with ZipFile(update) as z:
+            assert len(z.namelist()) == 48
+            assert all(z.read(key) == data for key, data in additions.items())
         archive.replace(BUNDLE)
-    print(BUNDLE)
+        update.replace(BUNDLE.parent / update.name)
+    print(BUNDLE, BUNDLE.parent / update.name)
 
 
 def run_tests(archive):

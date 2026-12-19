@@ -10,14 +10,14 @@ make emu-deps
 
 The FX build does not need a synth binary, a firmware image or a mounted SD card. It uses the pinned Tracker CE header (the same ABI, loader, process loop, editor and paths as CE v1.1.1), GNU Arm Embedded 10.3, Clang and Unicorn. Override the Arm tool prefix with TOOLCHAIN or the native compiler with HOST_CXX.
 
-The build checks the temporary archive before replacing **dist/MOTE-FX.zip**. **build/fx/Seeded.wav** contains four excerpts from emulated ARM runs on CE's Morph_PluckToDrone sample: Broken Radio at 0:00, Loose Bolts at 0:03, Sunken Fifths at 0:05, Ghost Track at 0:08. The demo is local, not included in the ZIP.
+The build checks the temporary archive before replacing **dist/MOTE-FX.zip**. **build/fx/Seeded.wav** contains four excerpts from emulated ARM runs on CE's Morph_PluckToDrone sample: Broken Radio at 0:00, Loose Bolts at 0:03, Sunken Fifths at 0:05, Ghost Track at 0:08. The additions archive **dist/MOTE-FX-48-presets.zip** contains only the new preset paths. **build/fx/New-Presets.wav** pairs two new sounds per effect: Bass Bloom (0:00), Fireflies (0:03), Low Answer (0:06), Clock Gremlins (0:08), Cross Court (0:10), Fifth Lantern (0:13), Vocal Plate (0:16) and Orbiting Ice (0:19). Both demos stay local, outside the ZIPs.
 
 ## ABI and tests
 
 - The loader cannot relocate absolute addresses. Link at two origins and reject different bytes. Store the three entry offsets, scratch size and trailing BSS size in the 472-byte PTFX v1 header. List offsets address strings within the loaded code. Target IMX only (Tracker+ and Mini).
 - bank.py defines the twelve positional parameters per module. Preserve their order and meanings when changing presets. CE compares the preset's pluginFile with the effect basename, and finds its folder via display_name. The PTFP v1 header has two alignment bytes before its 12 floats.
 - CE clears scratch, runs init, then replays all parameters before rendering. Tail length must also be advertised during editing. Input channel pointers are null for appended audio. The processors retain history in scratch, never in a host block.
-- test.cpp runs the native entry points under ASan and UBSan. arm_test.py reads the ZIP independently of the compiler ELF, maps the binaries into a Cortex-M7 emulator, and calls the entry points with planar buffers, hard-float parameters and the host tail callback. It compares manual and seeded passes, block splits, bypass and reset. Signal probes check transposition, repeat timing, ping-pong and hold. It auditions all presets on a real CE source.
+- test.cpp runs the native entry points under ASan and UBSan. arm_test.py reads the ZIP independently of the compiler ELF, maps the binaries into a Cortex-M7 emulator, and calls the entry points with planar buffers, hard-float parameters and the host tail callback. It compares manual and seeded passes, block splits, bypass and reset. Signal probes check transposition, repeat timing, ping-pong and hold. It renders all 64 presets through their full tails and compares level-normalized stereo excerpts against the dry input and other presets in each effect.
 
 ## Device check
 
