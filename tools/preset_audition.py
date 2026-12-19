@@ -56,6 +56,7 @@ sys.path.insert(0, HERE)
 import patch_codec  # noqa: E402
 import presets as preset_data  # noqa: E402
 from skan_params import SPACE_PATCH_COUNT
+from emu.checks.patches import resolve_patch_sample
 
 SAMPLE_RATE = 44100
 BLOCK = 128
@@ -257,18 +258,6 @@ def load_emulator():
     return emu
 
 
-def resolve_sample(path, code_name, skan_samples, ce_samples):
-    """The file a patch's sample path names. The firmware opens
-    /System/Synths/Samples/<path>; the bundle's own samples are in
-    `skan_samples`, everything else must be in the CE SD-card content."""
-    folder, _, leaf = path.partition("/")
-    if not leaf or "/" in leaf or ".." in path:
-        return None
-    local = os.path.join(skan_samples, leaf) if folder == code_name else \
-        os.path.join(ce_samples, folder, leaf)
-    return local if os.path.isfile(local) else None
-
-
 MOD_DEPTHS = (["LFO %d Depth" % i for i in (1, 2)] +
               ["Env %d %s" % (i, t) for i in (1, 2) for t in preset_data.TARGET_NAMES[1:]])
 
@@ -311,7 +300,7 @@ class Player:
         if m.header.code_name == "SKAN":
             self.voice_sleep = bool(m.patch_values[self.engine_count])
         self.sample_path = patch["samples"][0]["filePath"]
-        local = resolve_sample(self.sample_path, m.header.code_name, skan_samples, ce_samples)
+        local = resolve_patch_sample(self.sample_path, m.header.code_name, skan_samples, ce_samples)
         if local is None:
             # What the device does: the slot stays empty, the tone plays.
             self.problems.append("sample %s not found" % self.sample_path)
@@ -326,11 +315,23 @@ class Player:
         self.values[pid] = value
         self.m.set_param(self.voices, pid, value)
 
+    def sends(self):
+        """Yield depth ID, target and source for legacy and extended saves."""
+        for dest in (26, 28, 34, 36, 42, 44, 50, 52):
+            if self.values[dest]:
+                yield dest + 1, int(self.values[dest]), self.meta["params"][dest]["name"].split(" Dest")[0]
+        if self.m.header.code_name == "SKAN":
+            for pid in range(57, self.engine_count):
+                if self.values[pid]:
+                    source, target = divmod(pid - 57, 15)
+                    yield pid, target + 1, ("LFO 1", "LFO 2", "Env 1", "Env 2")[source]
+
     def remove_modulation(self):
         if self.m.header.code_name in ("SKAN", "MOTE3"):
-            for pid in (27, 29, 35, 37, 43, 45, 51, 53):
-                if self.values[pid - 1] != 15:
-                    self.set(self.meta["params"][pid]["name"], 0.0)
+            for pid, target, _ in self.sends():
+                if target != 15:
+                    self.values[pid] = 0.0
+                    self.m.set_param(self.voices, pid, 0.0)
             return
         for name in MOD_DEPTHS:
             self.set(name, 0.0)
@@ -353,7 +354,7 @@ class Player:
             if after != before:
                 moved.append(p["name"])
                 self.values[pid] = after
-                self.m.set_param(self.voices, pid, after)
+                self.m.notify_final(self.voices, pid, after)
         return moved
 
     def perform(self, play, reverse_voices=False, voice_sleep=None):
@@ -449,9 +450,9 @@ def job_preset(job):
     out["problems"] += p.problems
     out["voice_sleep"] = p.voice_sleep
     if p.m.header.code_name in ("SKAN", "MOTE3"):
-        out["routes"] = ["%s to %s (%+.0f%%)" % (p.meta["params"][i]["name"].split(" Dest")[0],
-                         p.m.format_param(i, p.values[i]), p.values[i+1]*100)
-                         for i in (26, 28, 34, 36, 42, 44, 50, 52) if p.values[i]]
+        out["routes"] = ["%s to %s (%+.0f%%)" % (source, p.m.format_param(26, target),
+                                                p.values[pid] * 100)
+                         for pid, target, source in p.sends() if p.values[pid]]
         out["routes"].append("Reverb %.0f%%, shimmer %.0f%%" % (p.values[15]*100, p.values[54]*100))
     left, right = p.perform(preset["play"])
     out["stats"] = level_stats(left, right)

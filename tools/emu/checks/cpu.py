@@ -158,6 +158,62 @@ def check_stack(m, report, voices, sample, cpu_baseline, results):
     m.apply_defaults(voices)
 
 
+def classic_scenes(count):
+    return [
+        ("default patch, 1 voice", {}, 1),
+        ("default patch, %d voices" % count, {}, count),
+        # Routed so that the grain load stays that of the default patch: the
+        # difference from the first line is the cost of the modulation.
+        ("default patch + 2 LFOs + 2 envelopes routed, 1 voice",
+         {"LFO 1 Rate": 5.0, "LFO 1 Dest": 1.0, "LFO 1 Depth": 0.3,
+          "LFO 2 Rate": 9.0, "LFO 2 Shape": 5.0, "LFO 2 Sync": 1.0, "LFO 2 Dest": 3.0,
+          "LFO 2 Depth": 0.2,
+          "Env 1 Sustain": 1.0, "Env 1 Position": 0.1, "Env 1 Texture": 0.1,
+          "Env 2 Sustain": 1.0, "Env 2 Position": -0.1, "Env 2 Texture": -0.1}, 1),
+        ("dense cloud (120 Hz, 250 ms, filter on), 1 voice",
+         {"Density": 120.0, "Size": 0.25, "Cutoff": 2000.0, "Jitter": 1.0}, 1),
+        ("dense cloud (120 Hz, 250 ms, filter on), %d voices" % count,
+         {"Density": 120.0, "Size": 0.25, "Cutoff": 2000.0, "Jitter": 1.0}, count),
+        # The same cloud with both LFOs and both envelopes routed. Density is
+        # pushed up (it clamps at its maximum) and Size stays long, so the
+        # grain pool is as full as it gets.
+        ("dense cloud + 2 LFOs + 2 envelopes routed, %d voices" % count,
+         {"Density": 120.0, "Size": 0.25, "Cutoff": 2000.0, "Jitter": 1.0,
+          "LFO 1 Rate": 5.0, "LFO 1 Dest": 1.0, "LFO 1 Depth": 0.3,
+          "LFO 2 Rate": 9.0, "LFO 2 Shape": 5.0, "LFO 2 Sync": 1.0, "LFO 2 Dest": 4.0,
+          "LFO 2 Depth": 0.05,
+          "Env 1 Sustain": 1.0, "Env 1 Size": 0.2, "Env 1 Density": 1.0, "Env 1 Position": 0.1,
+          "Env 1 Texture": 0.1, "Env 1 Pitch": 0.02,
+          "Env 2 Sustain": 1.0, "Env 2 Texture": 0.2, "Env 2 Size": 0.1, "Env 2 Density": 0.5,
+          "Env 2 Position": -0.1, "Env 2 Pitch": -0.02}, count),
+    ]
+
+
+def routed_scenes(code_name, count):
+    # Routed engines have two sends per source, not the classic depth
+    # matrix. Keep the same baseline and grain load for comparisons.
+    routed = {"LFO 1 Rate": 5.0, "LFO 2 Rate": 9.0, "LFO 2 Shape": 5.0,
+              "LFO 2 Sync": 1.0, "Env 1 Sustain": 1.0, "Env 2 Sustain": 1.0}
+    for source, target, dest, amount in (("LFO 1", "Position", 1, .3),
+                                         ("LFO 2", "Texture", 3, .2),
+                                         ("Env 1", "Position", 1, .1),
+                                         ("Env 2", "Texture", 3, -.1)):
+        if code_name == "SKAN":
+            routed[f"{source} > {target}"] = amount
+        else:
+            slot = "B" if source == "Env 1" else "A"
+            routed[f"{source} Dest {slot}"] = dest
+            routed[f"{source} Depth {slot}"] = amount
+    dense = {"Density": 120.0, "Size": .25, "Cutoff": 2000.0, "Jitter": 1.0}
+    scenes = [("default patch, 1 voice", {}, 1),
+              ("default patch, all voices", {}, count),
+              ("two LFOs and two envelopes, 1 voice", routed, 1),
+              ("dense cloud with modulation, all voices", {**dense, **routed}, count)]
+    if code_name == "SKAN":
+        scenes.append(("Beat Slicer, all voices", {"Mode": 2, **routed}, count))
+    return scenes
+
+
 def check_cpu(m, report, voices, sample, cpu_baseline, results):
     pcm, channels, rate = sample
     names = m.param_ids()
@@ -180,34 +236,8 @@ def check_cpu(m, report, voices, sample, cpu_baseline, results):
         return per_block
     budget = BLOCK_SIZE / SAMPLE_RATE * 600e6   # CPU cycles per block at 600 MHz
     cpu = {}
-    scenes = [
-        ("default patch, 1 voice", {}, 1),
-        ("default patch, %d voices" % len(voices), {}, len(voices)),
-        # Routed so that the grain load stays that of the default patch: the
-        # difference from the first line is the cost of the modulation.
-        ("default patch + 2 LFOs + 2 envelopes routed, 1 voice",
-         {"LFO 1 Rate": 5.0, "LFO 1 Dest": 1.0, "LFO 1 Depth": 0.3,
-          "LFO 2 Rate": 9.0, "LFO 2 Shape": 5.0, "LFO 2 Sync": 1.0, "LFO 2 Dest": 3.0,
-          "LFO 2 Depth": 0.2,
-          "Env 1 Sustain": 1.0, "Env 1 Position": 0.1, "Env 1 Texture": 0.1,
-          "Env 2 Sustain": 1.0, "Env 2 Position": -0.1, "Env 2 Texture": -0.1}, 1),
-        ("dense cloud (120 Hz, 250 ms, filter on), 1 voice",
-         {"Density": 120.0, "Size": 0.25, "Cutoff": 2000.0, "Jitter": 1.0}, 1),
-        ("dense cloud (120 Hz, 250 ms, filter on), %d voices" % len(voices),
-         {"Density": 120.0, "Size": 0.25, "Cutoff": 2000.0, "Jitter": 1.0}, len(voices)),
-        # The same cloud with both LFOs and both envelopes routed. Density is
-        # pushed up (it clamps at its maximum) and Size stays long, so the
-        # grain pool is as full as it gets.
-        ("dense cloud + 2 LFOs + 2 envelopes routed, %d voices" % len(voices),
-         {"Density": 120.0, "Size": 0.25, "Cutoff": 2000.0, "Jitter": 1.0,
-          "LFO 1 Rate": 5.0, "LFO 1 Dest": 1.0, "LFO 1 Depth": 0.3,
-          "LFO 2 Rate": 9.0, "LFO 2 Shape": 5.0, "LFO 2 Sync": 1.0, "LFO 2 Dest": 4.0,
-          "LFO 2 Depth": 0.05,
-          "Env 1 Sustain": 1.0, "Env 1 Size": 0.2, "Env 1 Density": 1.0, "Env 1 Position": 0.1,
-          "Env 1 Texture": 0.1, "Env 1 Pitch": 0.02,
-          "Env 2 Sustain": 1.0, "Env 2 Texture": 0.2, "Env 2 Size": 0.1, "Env 2 Density": 0.5,
-          "Env 2 Position": -0.1, "Env 2 Pitch": -0.02}, len(voices)),
-    ]
+    code = m.header.code_name
+    scenes = classic_scenes(len(voices)) if code == "MOTE" else routed_scenes(code, len(voices))
     for label, changes, nvoices in scenes:
         per_block = measure(changes, nvoices)
         cpu[label] = per_block

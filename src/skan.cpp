@@ -40,36 +40,9 @@ namespace polysynth
 namespace
 {
 
-/// Parameter IDs.
-///
-/// THE RULE: IDS ARE APPEND-ONLY. A .patch file and a patch saved inside a
-/// project store parameter values by position, with no names, and the
-/// firmware loads them by index (PatchImpl::deserialize). So:
-///   * never renumber, reorder or remove an existing id;
-///   * never change what an existing id means, its unit or its range in a
-///     way that makes an old value mean something else;
-///   * at each version boundary the first new row must absorb both stored
-///     Voice Sleep values (0 and 1) as its default; the next boundary is 52;
-///   * add new parameters at the END only, each with a default that leaves
-///     an old patch sounding as it did;
-///   * which tile a parameter is shown on is free to change (the layouts
-///     below refer to ids, patches do not store layouts).
-/// `make verify` enforces this: tools/skan_params.py holds the golden
-/// (id, name, min, max, default) table and tools/psyn_emu.py compares the
-/// running plugin against it.
-///
-/// Ids 0-21 are Mote 0.1.0. The comments on them name the 0.1.0 pages, which
-/// is why the order no longer matches the tiles.
-///
-/// The firmware appends its own "Voice Sleep" switch after the last id (22
-/// in 0.1.0, 52 now). A 0.1.0 patch therefore carries a Voice Sleep value
-/// (0 or 1) at index 22, which is now kLfo1Rate. That is why kLfo1Rate has
-/// the range 0.02..40 with default 1.0: a stored 1 ("On", the default) is
-/// exactly the default rate, and a stored 0 is out of range, which makes the
-/// firmware restore the default. Either way a 0.1.0 patch loads with every
-/// 0.2 parameter at its default; the only thing it loses is a Voice Sleep
-/// "Off" setting, which comes back as "On". Do not change kLfo1Rate's range
-/// or default without redoing that argument (REFERENCE.md "Patch compatibility").
+/// Patch IDs are positional. Classic ID 77 owns 0..51. ID 78 retains the
+/// 0.3 controls (0..55) and saved sleep flag (56), then adds direct depths.
+/// See REFERENCE.md before changing either layout or its sleep boundary.
 using skan::SkanParamId;
 using skan::kSkanParamCount;
 using skan::kLfoParamCount;
@@ -183,22 +156,20 @@ Param definition(int id)
 }
 
 #ifdef SKAN_ROUTED
+#include "legacy_controls.h"
 #ifdef SKAN_DIRECT
 #include "skan_controls.h"
+#include "skan_editor.h"
+namespace panel = direct;
 #else
-#include "legacy_controls.h"
-#endif
-using HostId = routed::Id;
-constexpr int kHostCount = routed::kCount;
-constexpr int kAttackId = routed::kEnv;
-constexpr const char* kSourceName = "Load WAV";
-#ifdef SKAN_DIRECT
-constexpr const char* kSourceSection = "Engine";
-constexpr const char* kSourceShort = "Engine";
-#else
+namespace panel = routed;
 constexpr const char* kSourceSection = "Samples";
 constexpr const char* kSourceShort = "Samples";
 #endif
+using HostId = panel::Id;
+constexpr int kHostCount = panel::kCount;
+constexpr int kAttackId = routed::kEnv;
+constexpr const char* kSourceName = "Load WAV";
 constexpr const char* kFourthGroup = "Reverb";
 constexpr const char* kFourthName = "Reverb";
 constexpr const char* kFourthShort = "Reverb";
@@ -379,7 +350,7 @@ class SkanSynthVoice : public sdk::CustomSynthVoice<SkanSynthVoice, HostId>
         set(SkanParamId::kDirection, static_cast<float>(rng.choice({ 0, 0, 0, 1, 2 })));
     }
 
-    static void createMetadata(const Patch& patch, Patch::Metadata& metadata)
+    static void createMetadata([[maybe_unused]] const Patch& patch, Patch::Metadata& metadata)
     {
         using namespace polysynth::sdk;
 
@@ -407,7 +378,7 @@ class SkanSynthVoice : public sdk::CustomSynthVoice<SkanSynthVoice, HostId>
         for (int id = 0; id < kHostCount; ++id)
         {
 #ifdef SKAN_ROUTED
-            metadata.params[id] = routed::describe(id);
+            metadata.params[id] = panel::describe(id);
 #else
             metadata.params[id] = definition(id);
 #endif
@@ -416,15 +387,8 @@ class SkanSynthVoice : public sdk::CustomSynthVoice<SkanSynthVoice, HostId>
         // =====================================================================
         // Editor Layouts
         //
-        // Tracker Patch Editor: a 4x4 grid of tiles, sections first, then the
-        // 7 macro tiles (6 user macros + Velocity). 9 sections + 7 = 16, so
-        // this is the most sections that keep every macro tile. The tile's
-        // icon and label come from substrings of the section name
-        // (SynthPatchEditor.cpp): "Grain Oscillator" -> Osc, "Grain" -> gear
-        // + shortName, "Filter", "Amp Envelope" -> Amp Env, "Voice" -> gear,
-        // "LFO n" -> LFO 1 / LFO 2, "Mod Envelope n" -> Env 1 / Env 2. The
-        // firmware adds its Voice Sleep switch to the section named "Voice".
-        // =====================================================================
+        // Tracker has room for nine sections beside the seven macros.
+        // SKAN uses eight; the reference editors below keep their old layouts.
         using Element = EditorElement;
         const auto param = [](SkanParamId id)
         { return Element{ .type = Element::Type::kParam, .id = *id }; };
@@ -483,89 +447,7 @@ class SkanSynthVoice : public sdk::CustomSynthVoice<SkanSynthVoice, HostId>
 #endif
 
 #ifdef SKAN_DIRECT
-        // The selected tile is cached until the player changes tiles.
-        // Keep Mode and Load WAV at fixed indices. Re-enter Engine after
-        // changing Mode to refresh the grain-only rows below them.
-        const bool slicing = routed::isSlice(patch);
-        auto& params = metadata.params;
-        const auto byMode = [&](SkanParamId id, const char* label, auto format) {
-            auto& p = params[*id];
-            if (slicing) p.displayName = label;
-            // Bridge formatters are shared. Select on the actual patch, never
-            // on whichever part most recently rebuilt its metadata.
-            auto grain = p.valueFormatter;
-            p.valueFormatter = [grain, format](const Patch& part, float v) -> std::string {
-                return routed::isSlice(part) ? format(v) : grain(part, v);
-            };
-        };
-        byMode(SkanParamId::kPosition, "Slice", [](float v) {
-            return fmt::format("{} / 16", skan::BeatSlice::Index(v) + 1);
-        });
-        byMode(SkanParamId::kDensity, "Repeat", [](float v) {
-            return fmt::format("1/{}", skan::BeatSlice::Division(v));
-        });
-        byMode(SkanParamId::kSize, "Gate", [](float v) {
-            return fmt::format("{:.0f} %", skan::BeatSlice::Gate(v) * 100);
-        });
-        using Id = SkanParamId;
-        using Rows = std::vector<Element>;
-        auto append = [&](Rows& rows, Id id, skan::Destination dest) {
-            rows.push_back(param(id));
-            // Env 1/2 then LFO 1/2, including on the Amp row after Volume.
-            for (int group : {2,3,0,1}) {
-                const int target = static_cast<int>(dest);
-                const int slot = routed::depthId(patch,group,target);
-                if (slot < routed::kDirect)
-                    params[routed::directId(group,target)].displayName = "Reserved";
-                params[slot].displayName = routed::depthLabel(group,target,slicing);
-                rows.push_back({.type = Element::Type::kParam, .id = slot});
-            }
-        };
-        using D = skan::Destination;
-        Rows engineTile{param(Id::kTrigger), sourceElements[0]}, play, tuning, filter, mixer;
-        if (!slicing) {
-            append(engineTile,Id::kPositionRandom,D::PosRandom);
-            append(engineTile,Id::kSizeRandom,D::SizeRandom);
-            append(engineTile,Id::kJitter,D::Jitter);
-        }
-        append(play,Id::kPosition,D::Position);
-        if (slicing) {
-            append(play,Id::kDensity,D::Density);
-            append(play,Id::kSize,D::Size);
-            play.push_back(param(Id::kDirection));
-        } else {
-            append(play,Id::kScan,D::Scan);
-            play.push_back(param(Id::kDirection));
-            append(play,Id::kSize,D::Size);
-            append(play,Id::kDensity,D::Density);
-            append(play,Id::kTexture,D::Texture);
-        }
-        append(tuning,Id::kPitch,D::Pitch);
-        append(tuning,Id::kFine,D::Fine);
-        if (!slicing) append(tuning,Id::kPitchRandom,D::PitchRandom);
-        append(filter,Id::kCutoff,D::Cutoff);
-        append(filter,Id::kResonance,D::Resonance);
-        filter.push_back(param(Id::kKeyTrack));
-        append(mixer,Id::kVolume,D::Amp);
-        if (!slicing) append(mixer,Id::kSpread,D::Spread);
-        auto shapes = [&](int start) {
-            auto pair = controls(start,4);
-            for (int id = start+8; id < start+12; ++id)
-                pair.push_back({.type = Element::Type::kParam,.id = id});
-            return pair;
-        };
-        metadata.layoutFlat = Patch::Metadata::EditorLayout{
-            .sections = {
-              { .name = kSourceSection, .shortName = kSourceShort, .elements = engineTile },
-              { .name = "Play Shaper", .shortName = "Play", .elements = play },
-              { .name = "Oscillator", .shortName = "Pitch", .elements = tuning },
-              { .name = "Filter", .shortName = "Filter", .elements = filter },
-              { .name = "Reverb FX", .shortName = "Reverb", .elements = fourthElements },
-              { .name = "Amp Mixer", .shortName = "Amp", .elements = mixer },
-              { .name = "Envelopes", .shortName = "ENVs", .elements = shapes(routed::kEnv) },
-              { .name = "LFOs", .shortName = "LFOs", .elements = shapes(routed::kLfo) },
-            },
-        };
+        direct::buildEditor(patch, metadata, fourthElements);
 
 #else
         metadata.layoutFlat = Patch::Metadata::EditorLayout{
@@ -697,13 +579,7 @@ class SkanSynthVoice : public sdk::CustomSynthVoice<SkanSynthVoice, HostId>
             {
 #ifdef SKAN_ROUTED
 #ifdef SKAN_DIRECT
-                if constexpr (I >= routed::kSavedSleep ||
-                              (I >= routed::kLfo && I < routed::kShimmer &&
-                               (I - routed::kLfo) % routed::kStride >= 4)) {
-                    voice.routing.apply(voice.engine, voice.getPatch(), I, *value);
-                } else {
-                    routed::set(voice.engine, voice.space, I, *value);
-                }
+                direct::apply<I>(voice.engine, voice.space, voice.routing, voice.getPatch(), *value);
 #else
                 routed::set(voice.engine, voice.space, I, *value);
 #endif
@@ -732,7 +608,7 @@ class SkanSynthVoice : public sdk::CustomSynthVoice<SkanSynthVoice, HostId>
     skan::Engine engine;
 #ifdef SKAN_ROUTED
 #ifdef SKAN_DIRECT
-    routed::DirectRouting routing;
+    direct::DirectRouting routing;
 #endif
     skan::Space space;
     std::unique_ptr<skan::Reverb> reverb;

@@ -427,6 +427,12 @@ class Machine:
     def set_param(self, voices, param_id, value):
         self.patch_values[param_id] = value
         for voice in voices:
+            # The owner can correct the base during synchronous dispatch.
+            self.notify_final([voice], param_id, self.patch_values[param_id])
+
+    def notify_final(self, voices, param_id, value):
+        """Dispatch a macro-adjusted value without changing the stored knob."""
+        for voice in voices:
             self.audio("voice_on_param_change", [voice, param_id, 1], floats=[value])
 
     def apply_defaults(self, voices):

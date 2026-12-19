@@ -43,8 +43,15 @@ int main(){
         const auto& sends=e.router.routing.sends[0];
         assert(sends[0].depth==.11f && sends[1].depth==.22f);
     }
+    // Free a slot after the nested rejection: the rejected pitch must
+    // not reappear as a zero-base macro on voices 1..3.
+    p.setParamValue(29,0);
+    for (auto& e : engines)
+        assert(e.router.routing.sends[0][1].destination == skan::Destination::Off);
+    p.setParamValue(29,1e-6f);
+    for (auto& e : engines) assert(e.router.routing.sends[0][1].depth == 1e-6f);
     p.macro[29]=.18f;
-    p.setParamValue(29,.000001f);
+    p.setParamValue(29,1e-7f);
     assert(!p.raw[29]);
     for(auto& e:engines) assert(e.router.routing.sends[0][1].depth==.18f);
     p.setParamValue(60,-.25f);

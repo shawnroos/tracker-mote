@@ -39,7 +39,7 @@ from emu.abi import ARENA_BASE, ARENA_SIZE
 from emu.checks.load import run_generic
 from emu.checks.patches import run_patches
 from emu.checks.self_test import run_self_test
-from emu.checks.suite import run_skan
+from emu.checks.suite import run_sample_suite
 from emu.firmware import firmware_deserialize, firmware_params
 from emu.machine import Machine
 from emu.signal import read_wav_pcm
@@ -68,6 +68,17 @@ def main():
                         help="only play the patches in --patch-dir through the plugin")
     args = parser.parse_args()
 
+    if args.patches_only and args.sample:
+        parser.error("use --sample or --patches-only, not both")
+    if not args.sample and any((args.json, args.map, args.cpu_baseline, args.reference,
+                                args.mod_reference, args.legacy_patch_dir)):
+        parser.error("measurements and reference comparisons require --sample")
+    if args.patch_dir and not (args.sample_dir and (args.patches_only or args.sample)):
+        parser.error("--patch-dir requires --sample-dir and either --patches-only or --sample")
+    for path in (args.sample, args.reference, args.mod_reference, args.map, args.cpu_baseline):
+        if path and not os.path.isfile(path):
+            parser.error("input not found: " + path)
+
     report = Report()
     print("Emulated device: Cortex-M7 (Thumb-2, FPv5), .psyn arena of %d bytes at 0x%08X"
           % (ARENA_SIZE, ARENA_BASE))
@@ -85,11 +96,11 @@ def main():
             if not (args.patch_dir and args.sample_dir):
                 parser.error("--patches-only needs --patch-dir and --sample-dir")
             run_patches(args.psyn, report, args.patch_dir, args.sample_dir, args.ce_samples)
-        elif os.path.basename(args.psyn).upper().startswith("MOTE") and args.sample:
+        elif args.sample:
             run_self_test(args.psyn, report)
-            run_skan(args.psyn, report, args.sample, args.reference, args.json,
-                     args.map, args.cpu_baseline, args.mod_reference,
-                     args.legacy_patch_dir, args.sample_dir)
+            run_sample_suite(args.psyn, report, args.sample, args.reference, args.json,
+                             args.map, args.cpu_baseline, args.mod_reference,
+                             args.legacy_patch_dir, args.sample_dir)
             if args.patch_dir and args.sample_dir:
                 run_patches(args.psyn, report, args.patch_dir, args.sample_dir, args.ce_samples)
         else:

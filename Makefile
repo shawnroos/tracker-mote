@@ -87,7 +87,7 @@ test-space: $(BUILD)/host/test_space
 # ---------------------------------------------------------------------------
 $(BUILD)/MOTE3.elf: $(ROOT)/src/legacy_controls.h $(ROOT)/src/skan_routes.h
 $(BUILD)/MOTE3.elf: EDITION_FLAGS := -DSKAN_ROUTED
-$(BUILD)/SKAN.elf: $(ROOT)/src/skan_controls.h $(ROOT)/src/skan_routes.h $(ROOT)/src/direct_controls.h
+$(BUILD)/SKAN.elf: $(ROOT)/src/legacy_controls.h $(ROOT)/src/skan_editor.h $(ROOT)/src/skan_controls.h $(ROOT)/src/skan_routes.h $(ROOT)/src/direct_controls.h
 $(BUILD)/SKAN.elf: EDITION_FLAGS := -DSKAN_ROUTED -DSKAN_DIRECT
 $(BUILD)/SKAN.elf $(BUILD)/MOTE.elf $(BUILD)/MOTE3.elf: $(SKAN_SOURCES) $(SKAN_HEADERS) $(SDK_DEPS)
 	@mkdir -p $(BUILD)
@@ -368,7 +368,7 @@ mutants: check-legacy
 	$(VENV_PY) $(ROOT)/tools/mutants.py --root $(ROOT) --python $(VENV_PY)
 
 # The compatibility bank is built first. SKAN ships only its own identity.
-SKAN_SHA256 := 4c84e891df159d9942c85f17ece3937326ff02eb10195979b8edbd94c383b469
+SKAN_SHA256 := 3943daad533e08e4f5cea5e3e987993e3583b53a89ef129497242194e444647e
 .PHONY: skan-bank skan-presets check-legacy legacy-release
 skan-bank: space-bank skan
 	$(VENV_PY) $(ROOT)/tools/skan_bank.py $(BUILD)
@@ -385,7 +385,10 @@ check: skan-bank $(BUILD)/host/test_notifications test-space
 	  --toolchain $(TOOLCHAIN) --reference-elf $(BUILD)/sdk/OXIDE.elf \
 	  --reference-psyn $(BUILD)/sdk/OXIDE.psyn --factory-patches $(FACTORY_PATCHES) \
 	  --expect-param-count 117
-	cd $(ROOT) && $(VENV_PY) tools/test_modes.py layout pulses switching_cost parity
+	$(VENV_PY) $(ROOT)/tools/psyn_emu.py $(BUILD)/SKAN.psyn \
+	  --sample $(BUILD)/skan-samples/SKAN_Chord.wav --map $(BUILD)/SKAN.map \
+	  --cpu-baseline $(BUILD)/sdk/OXIDE.psyn --json $(BUILD)/skan-emu.json
+	cd $(ROOT) && $(VENV_PY) tools/test_modes.py layout pulses edges switching_cost parity
 	cd $(ROOT) && $(VENV_PY) tools/test_direct.py
 
 skan-presets: skan-bank
@@ -401,7 +404,7 @@ release: check
 	  --ce-samples $(CE_SAMPLES) --engine-sha256 $(SKAN_SHA256) --dist $(DIST)
 
 verify: test render test-release check-space skan-presets release
-	@echo "All builds, tests and checks passed. Bundle: $(DIST)/Mote-$(VERSION).zip"
+	@echo "All builds, tests and checks passed. Bundle: $(BUNDLE).zip"
 
 .PHONY: same-behaviour
 same-behaviour: test render patches

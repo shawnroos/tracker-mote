@@ -45,11 +45,11 @@ The numbers on Env 1 and LFO 1 are Tracker captions. Seven macro tiles follow th
 
 ### Grain and Beat Slicer
 
-Grain Free and Grain Retrig use overlapping grains. Beat Slicer divides a sample into 16 equal regions and repeats the selected region relative to the start of a note. Repeat ranges from 1/2 to 1/32. Gate shortens the slice, not the note’s amplitude envelope. Slice, Repeat and Gate share their settings with Position, Density and Size. A frozen reverb holds audio in memory only.
+Grain Free and Grain Retrig use overlapping grains. Beat Slicer divides a sample into 16 regions and repeats the selected region relative to the start of a note. If the WAV has fewer than 48 frames, every slice plays the whole sample. Repeat ranges from 1/2 to 1/32. Gate shortens the slice, not the note’s amplitude envelope. Slice, Repeat and Gate share their settings with Position, Density and Size. A frozen reverb holds audio in memory only.
 
 ### Modulation
 
-Find the destination first. Its four signed depths follow the main control. For example, change **Filter → Env 2 > Cutoff** and shape the movement under **Env 1 → Env 2 Attack**. Zero reads **Off** and releases the send. **Full** means both sends on that source are already in use. Clear one before assigning another. A grain-only assignment still occupies a send in Beat Slicer.
+Find the destination first. Its four signed depths follow the main control. For example, change **Filter → Env 2 > Cutoff** and shape the movement under **Env 1 → Env 2 Attack**. Zero reads **Off** and releases the send. **Full** means both sends on that source are already in use. Clear one before assigning another. A grain-only assignment still occupies a send in Beat Slicer. If an older patch sends the same source to a destination twice, the second depth has a B suffix. Set both depths to zero to free both sends.
 
 Try **Dub Stab**. LFO 1 already controls Cutoff and Amp. Turn **Mixer → LFO 1 > Amp** down to Off. Then increase **Osc → LFO 1 > Pitch** to +1.2 st. Cutoff keeps moving.
 

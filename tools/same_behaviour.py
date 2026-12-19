@@ -7,7 +7,8 @@ import sys
 import tempfile
 
 import psyn_emu as emu
-from preset_audition import Player, resolve_sample
+from emu.checks.patches import resolve_patch_sample
+from preset_audition import Player
 from emu.checks.modulation import MOD_REFERENCE_SCENE
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -126,7 +127,7 @@ def fingerprint(root):
         if player.m.violations:
             raise ValueError(player.m.violations)
         result[patch.name] = digest.hexdigest()
-        sample_path = resolve_sample(player.sample_path, player.m.header.code_name,
+        sample_path = resolve_patch_sample(player.sample_path, player.m.header.code_name,
                                      str(build / 'samples'),
                                      str(root / 'third_party/tracker-ce/sd-card/System/Synths/Samples'))
         raw = subprocess.check_output([native, sample_path], input=struct.pack('<52f', *player.values[:52]))

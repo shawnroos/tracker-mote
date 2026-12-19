@@ -27,7 +27,7 @@ The [Tracker adapter](src/skan.cpp) exposes **SKAN** as its code name, display n
 | 57–116 | Four banks of 15 zero-default depths for new destinations |
 | 117 | Firmware sleep switch, injected from the 3×3 Voice subsection, absent from the Tracker grid |
 
-The [editor](src/skan_controls.h) maps an existing destination to its original depth ID so macro assignments survive. [Direct routing](src/direct_controls.h) limits each source to two sends. The default Env 1 amplitude route uses one. A source at capacity rejects a third assignment. The four depth rows are ordered Env 1, Env 2, LFO 1, LFO 2.
+The [editor](src/skan_editor.h) maps an existing destination to its original depth ID so macro assignments survive. [Direct routing](src/direct_controls.h) limits each source to two sends. The default Env 1 amplitude route uses one. A source at capacity rejects a third assignment. Depth rows are ordered Env 1, Env 2, LFO 1, LFO 2. If both legacy sends share a target, the second appears directly below the first with a B suffix.
 
 [Beat Slicer](src/dsp/beat_slice.h) reads a shared sample without allocating. Mode invalidates metadata. The editor caches the selected rows, so navigate to another tile to refresh them. The [shared stereo effect](src/dsp/skan_reverb.h) runs once per part after summation. Freeze closes the input to the tank but leaves the dry path playable.
 
