@@ -52,8 +52,8 @@ System/Synths/Patches/MOTE/<20 more>.patch       new in 0.2.1: the presets liste
                                                  in this zip
 ```
 
-The zip is laid out like the card: its `System` folder goes on top of the
-card's `System` folder.
+The zip uses `System/Synths`. On the card, use the existing `System/Synths`
+or `.system/Synths` folder for every step, including updates and removal.
 
 ## Two things to get right before copying
 
@@ -72,7 +72,7 @@ delete it again.
 
 ## Install
 
-1. Back up the card, or at least its `System/Synths` folder.
+1. Back up the card, including the existing `Synths` folder.
 2. Put the card in your computer (or use the Tracker's USB Storage mode).
 3. Copy the files.
 
@@ -92,14 +92,16 @@ delete it again.
 
    (`cp -n` does not overwrite either.)
 
-   **Windows:** extract the zip, then drag the extracted `System` folder onto
-   the card. Explorer asks to merge folders with the same name; confirm.
+   **Windows or manual installation:** extract the zip on your computer.
+   In Explorer, enable **View → Show → Hidden items** if necessary.
+   Open the card's existing `System/Synths` or `.system/Synths` folder.
+   From the extracted `System/Synths`, copy `Samples/MOTE` into its
+   `Samples` folder and `Patches/MOTE` into its `Patches` folder. Skip
+   existing files. Copy `MOTE.psyn` into `Synths` last. Do not copy the
+   top-level `System` folder.
 
-   **By hand, any system:** copy `MOTE.psyn` into the card's `System/Synths/`,
-   the `MOTE` folder from `Samples` into `System/Synths/Samples/`, and the
-   `MOTE` folder from `Patches` into `System/Synths/Patches/`.
-
-4. Check the result on the card:
+4. Check these paths on the card. Substitute `.system` for `System` if that
+   is the folder your card uses:
 
    ```
    System/Synths/MOTE.psyn
@@ -112,8 +114,12 @@ delete it again.
    and the others, not in a subfolder.
 5. If you copied with Finder or another file manager on a Mac, remove the
    hidden `._` files macOS adds on the card, or the Tracker lists every patch
-   twice: `dot_clean -m /Volumes/TRACKER/System/Synths/Patches/MOTE`. The
-   `unzip` commands above do not create them.
+   twice. Run only the command for the folder you used:
+
+   - `System`: `dot_clean -m /Volumes/TRACKER/System/Synths/Patches/MOTE`
+   - `.system`: `dot_clean -m /Volumes/TRACKER/.system/Synths/Patches/MOTE`
+
+   The `unzip` commands above do not create these files.
 6. Eject the card properly, put it in the Tracker, switch on.
 
 ## Updating an existing installation
@@ -147,8 +153,9 @@ cp /tmp/mote/System/Synths/MOTE.psyn /Volumes/TRACKER/.system/Synths/MOTE.psyn
 cp -Rn /tmp/mote/System/Synths/Samples /tmp/mote/System/Synths/Patches /Volumes/TRACKER/.system/Synths/
 ```
 
-**By hand, any system:** copy `MOTE.psyn` over the old one, then copy the
-patches you do not have yet into `System/Synths/Patches/MOTE/`: from 0.2.0 the 20 presets, from 0.1.0
+**By hand, any system:** use the existing `System/Synths` or `.system/Synths`
+folder. Replace only `MOTE.psyn` and copy missing patches into its
+`Patches/MOTE/` folder: from 0.2.0 the 20 presets, from 0.1.0
 also `Pluck Bloom.patch`, `Tempo Stutter.patch` and `Tide Drift.patch`. The
 five 0.1.0 patches, the three 0.2.0 patches and the three samples are
 byte-for-byte the files those versions installed; there is nothing to update.
@@ -422,15 +429,12 @@ busy project, lower Polyphony, Density or Size.
 
 ## Uninstall
 
-Delete from the card:
+Back up your patches and samples first. In the same `System/Synths` or
+`.system/Synths` folder you used to install Mote, remove `MOTE.psyn`.
+Remove `Samples/MOTE/` and `Patches/MOTE/` only if no other sounds or
+projects need them.
 
-```
-System/Synths/MOTE.psyn
-System/Synths/Samples/MOTE/
-System/Synths/Patches/MOTE/
-```
-
-Leave `System/Synths/Samples/OXIDE/` alone: those samples belong to Tracker CE
+Leave `Samples/OXIDE/` alone: those samples belong to Tracker CE
 and its `OXIDE` engine. Projects that used Mote keep their notes; the synth
 instrument falls back to another engine. Nothing else on the card is touched
 by this package.
@@ -464,9 +468,8 @@ must be as CE ships them.
 
 **Every patch is listed twice, once with a name starting with `._`**
 
-macOS left its hidden companion files on the card. Run
-`dot_clean -m /Volumes/TRACKER/System/Synths/Patches/MOTE` on the Mac, or
-delete the `._` files.
+macOS left its hidden companion files on the card. Use the command for
+your card's `System` or `.system` folder in [Install, step 5](#install).
 
 **Silence**
 
@@ -499,9 +502,9 @@ Density or Size, and please report it; CPU cost has only been estimated.
 
 **The Tracker freezes or does not boot with Mote on the card**
 
-Remove the card, delete `System/Synths/MOTE.psyn` on a computer, and boot
-again. Engines are loaded from the card at every boot and nothing is written
-to the Tracker itself, so removing the file undoes the install completely.
+Use a computer to move `MOTE.psyn` off the card from `System/Synths` or
+`.system/Synths`, whichever you used. Then restart the Tracker. The firmware
+loads engines from the card each time it starts.
 Then please report what you did just before.
 
 ## Licence

@@ -706,8 +706,8 @@ Back up the card first. Steps 1 to 5 are the 0.1.0 checklist condensed;
     project, power off and on, reopen: the Mote part returns with its patch,
     sample and modulation settings.
 
-If step 1 fails, remove `System/Synths/MOTE.psyn` on a computer (or put the
-0.1.0 file back); that undoes the update.
+If step 1 fails, remove `MOTE.psyn` or restore the 0.1.0 file in the
+`System/Synths` or `.system/Synths` folder you updated.
 
 ## Open items for 0.2.0
 
@@ -1150,8 +1150,8 @@ Back up the card first. Stop at the first step that fails and note which one.
 10. **Survives a restart.** Save the project, power off and on, reopen it. The
     Mote part comes back with its patch and sample.
 
-If step 1 fails, remove `System/Synths/MOTE.psyn` from the card on a computer;
-that undoes the install.
+If step 1 fails, remove `MOTE.psyn` from the `System/Synths` or
+`.system/Synths` folder where you installed it.
 
 ## Open items
 
