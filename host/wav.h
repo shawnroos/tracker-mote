@@ -1,8 +1,8 @@
 // Minimal 16-bit PCM WAV reader/writer for the host harness.
 // Copyright (c) 2026 Mote contributors. MIT License (see LICENSE).
 
-#ifndef MOTE_HOST_WAV_H_
-#define MOTE_HOST_WAV_H_
+#ifndef SKAN_HOST_WAV_H_
+#define SKAN_HOST_WAV_H_
 
 #include <cstdint>
 #include <cstdio>
@@ -98,4 +98,4 @@ inline bool WriteWav(const std::string& path, const Wav& wav) {
 
 }  // namespace host
 
-#endif  // MOTE_HOST_WAV_H_
+#endif  // SKAN_HOST_WAV_H_

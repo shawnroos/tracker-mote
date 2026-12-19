@@ -1,16 +1,21 @@
 // Compiled twice with different -I paths by tools/same_behaviour.py.
 #include <cmath>
 #include <cstdio>
+#if __has_include("skan_engine.h")
+#include "skan_engine.h"
+#else
 #include "mote_engine.h"
+namespace skan = mote;
+#endif
 #include "parity_controls.h"
 #include "wav.h"
 
 int main(int argc, char** argv) {
   host::Wav wav;
   if (argc != 2 || !host::ReadWav(argv[1], &wav)) return 2;
-  const auto view = mote::SampleView::Make(wav.data.data(), wav.data.size(), wav.channels,
-                                           wav.sample_rate, 60, mote::kSampleRate);
-  mote::Params p;
+  const auto view = skan::SampleView::Make(wav.data.data(), wav.data.size(), wav.channels,
+                                           wav.sample_rate, 60, skan::kSampleRate);
+  skan::Params p;
   bool ok = true;
   host::VisitControls(p, [&](auto& control) {
     float value;
@@ -22,7 +27,7 @@ int main(int argc, char** argv) {
   if (std::abs(p.scan) < 0.005f) p.scan = 0;
   constexpr int notes[] = {48, 55, 60, 64};
   for (int i = 0; i < 4; ++i) {
-    mote::Engine engine(i);
+    skan::Engine engine(i);
     engine.params = p;
     engine.NoteOn(notes[i], 100.0f / 127.0f, false);
     for (int b = 0; b < 400; ++b) {

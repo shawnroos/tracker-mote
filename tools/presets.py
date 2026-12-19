@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Mote's 20 factory presets (0.2.1): the definitions, and nothing else.
+"""SKAN's 20 factory presets (0.2.1): the definitions, and nothing else.
 
 Copyright (c) 2026 Mote contributors. MIT License (see LICENSE).
 
@@ -9,7 +9,7 @@ tools/preset_audition.py check and play them, INSTALL.md lists them.
 Samples. Every preset reads one of the 13 samples that Tracker CE ships in
 its SD-card content, /System/Synths/Samples/OXIDE/ (part of the pinned
 tracker-ce checkout, under that project's licence). They are referenced where they are; nothing is copied
-into Mote's own folder. A patch stores the path relative to
+into SKAN's own folder. A patch stores the path relative to
 /System/Synths/Samples/, so "OXIDE/Tex_GlassShimmer.wav" is that file whatever
 engine loads the patch (REPORT.md, "Presets", shows why from the firmware
 source). The firmware takes a sample's root note from its file name and
@@ -76,7 +76,7 @@ OFF, POSITION, SIZE, TEXTURE, PITCH, DENSITY = range(6)
 TARGET_NAMES = ["Off", "Position", "Size", "Texture", "Pitch", "Density"]
 FORWARD, REVERSE, BOTH = range(3)
 
-# src/mote_mod.h: kLfoDivisionNames, slowest first.
+# src/skan_mod.h: kLfoDivisionNames, slowest first.
 DIVISIONS = ["8 bars", "4 bars", "2 bars", "1 bar", "1/2.", "1/2", "1/4.", "1/2T", "1/4",
              "1/8.", "1/4T", "1/8", "1/16.", "1/8T", "1/16", "1/16T", "1/32"]
 LFO_MIN_HZ, LFO_MAX_HZ = 0.02, 40.0
@@ -90,7 +90,7 @@ def division_rate(name):
 
 
 def division_of(rate):
-    """LfoDivisionIndex() of src/mote_mod.h, as a name."""
+    """LfoDivisionIndex() of src/skan_mod.h, as a name."""
     norm = math.log2(min(max(rate, LFO_MIN_HZ), LFO_MAX_HZ) / LFO_MIN_HZ) / math.log2(
         LFO_MAX_HZ / LFO_MIN_HZ)
     return DIVISIONS[min(len(DIVISIONS) - 1, max(0, int(norm * (len(DIVISIONS) - 1) + 0.5)))]

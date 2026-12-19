@@ -12,7 +12,7 @@ from emu.checks.metadata import check_editor
 from emu.checks.render import check_sample, check_voices
 from emu.firmware import firmware_deserialize, firmware_params, tile_labels
 from emu.signal import stats
-from mote_params import GOLDEN_PARAMS
+from skan_params import GOLDEN_PARAMS
 from psyn_common import Report
 from preset_audition import write_wav
 

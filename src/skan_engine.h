@@ -1,15 +1,15 @@
-// Mote voice engine: one grain scheduler + grain pool + filter + amp envelope.
+// SKAN voice engine: one grain scheduler + grain pool + filter + amp envelope.
 //
 // Copyright (c) 2026 Mote contributors. MIT License (see LICENSE).
 // The grain DSP in src/dsp/ is adapted from Mutable Instruments' granular
 // processor (Copyright 2017 Emilie Gillet, MIT License); see each file.
 //
 // This header has no dependency on the Polyend SDK, libc or libm. The plugin
-// (src/mote.cpp) wraps it in a CustomSynthVoice; the host test harness
+// (src/skan.cpp) wraps it in a CustomSynthVoice; the host test harness
 // (host/) drives it directly. It never allocates and performs no I/O.
 
-#ifndef MOTE_ENGINE_H_
-#define MOTE_ENGINE_H_
+#ifndef SKAN_ENGINE_H_
+#define SKAN_ENGINE_H_
 
 #include <cstdint>
 
@@ -18,24 +18,27 @@
 #include "dsp/sample_view.h"
 #include "dsp/trigger_generator.h"
 #include "dsp/util.h"
-#include "mote_params.h"
-#ifdef MOTE3
-#include "mote_routes.h"
+#include "skan_params.h"
+#ifdef SKAN_ROUTED
+#include "skan_routes.h"
+#ifdef SKAN_DIRECT
+#include "dsp/beat_slice.h"
+#endif
 #endif
 
-namespace mote {
+namespace skan {
 
 constexpr float kSampleRate = 44100.0f;
 constexpr int kMaxBlockSize = 128;
 
-// Grains per voice. Beads uses one pool of 32; a Mote patch can play 4 voices
+// Grains per voice. Beads uses one pool of 32; a SKAN patch can play 4 voices
 // at once, so the pool is per voice and smaller. The scheduler always keeps
 // the 4 grains closest to their end on a fade-out, so about 8 overlap freely.
 // 12 keeps the worst case of 4 voices near the CPU cost of 8 voices of the
 // SDK's reference engine (see REPORT.md).
 constexpr int kNumGrains = 12;
 
-constexpr float kFilterOffHz = kSpecs[static_cast<int>(MoteParamId::kCutoff)].hi;
+constexpr float kFilterOffHz = kSpecs[static_cast<int>(SkanParamId::kCutoff)].hi;
 constexpr float kDefaultTempo = 120.0f;   // BPM, the firmware's default
 
 inline SampleView FallbackView() {
@@ -59,7 +62,7 @@ class Engine {
     player_.Init(kSampleRate);
     trigger_.Init(kSampleRate);
     fallback_ = FallbackView();
-#ifdef MOTE3
+#ifdef SKAN_ROUTED
     params.env[0].attack = params.attack;
     params.env[0].decay = params.decay;
     params.env[0].sustain = params.sustain;
@@ -68,8 +71,20 @@ class Engine {
   }
 
   Params params;
-#ifdef MOTE3
+#ifdef SKAN_ROUTED
   Router router;
+#endif
+#ifdef SKAN_DIRECT
+  BeatSlice slicer;
+  bool slicing = false;
+  void SetSlicing(bool on) {
+    if (on == slicing) return;
+    slicing = on;
+    player_.KillAll();
+    trigger_.Reset();
+    slicer.Reset();
+    scan_offset_ = 0;
+  }
 #endif
 
   bool active() const { return stage_ != STAGE_IDLE; }
@@ -81,6 +96,9 @@ class Engine {
     if (!legato || was_idle || stage_ == STAGE_RELEASE) {
       stage_ = STAGE_ATTACK;
       source_chosen_ = false;
+#ifdef SKAN_DIRECT
+      slicer.Reset();
+#endif
       if (was_idle) {
         amp_ = 0.0f;
         ResetFilter();
@@ -168,7 +186,7 @@ class Engine {
       return;
     }
     SanitizeParams();
-#ifdef MOTE3
+#ifdef SKAN_ROUTED
     ComputeRoutes(size, tempo_bpm);
     const auto& params = router.working;
 #else
@@ -192,6 +210,9 @@ class Engine {
       // The grains' positions refer to another buffer: drop them.
       player_.KillAll();
       view_ = view;
+#ifdef SKAN_DIRECT
+      slicer.Reset();
+#endif
     }
 
     // ---- Per-block grain parameters ------------------------------------
@@ -214,6 +235,15 @@ class Engine {
     gp.spread = params.spread;
     gp.direction = params.direction;
 
+#ifdef SKAN_DIRECT
+    if (slicing) {
+      if (!source_missing)
+        slicer.Render(view, gp.pitch_ratio, modulated_[MOD_TARGET_POSITION], gp.size,
+                      modulated_[MOD_TARGET_DENSITY], params.direction, tempo_bpm,
+                      out_l, out_r, size);
+    } else
+#endif
+    {
     trigger_.Configure(modulated_[MOD_TARGET_DENSITY], params.jitter);
 
     // Position scan: `scan` times real time through the sample.
@@ -244,6 +274,7 @@ class Engine {
       }
     }
 
+    }
     // ---- Filter (stereo 12 dB/oct state-variable low-pass) -------------
     const float key_octaves =
         Clamp(params.key_track, 0.0f, 1.0f) * (note_ - 60.0f) * (1.0f / 12.0f);
@@ -273,7 +304,7 @@ class Engine {
     }
 
     // ---- Amp envelope, gain and safety limiter -------------------------
-#ifdef MOTE3
+#ifdef SKAN_ROUTED
     // Slew each control-rate gain step over one block, including the fallback
     // gate. Do not stop the voice until its final fade has actually run.
     const float step = (router.gain - amp_) / static_cast<float>(size);
@@ -390,7 +421,7 @@ class Engine {
     Fix(&scan_offset_, 0.0f);
   }
 
-#ifdef MOTE3
+#ifdef SKAN_ROUTED
   void ComputeRoutes(int size, float tempo) {
     float sources[4];
     for (int i = 0; i < 2; ++i) {
@@ -455,9 +486,9 @@ class Engine {
     struct Target {
       float Params::*member;
       Law law;
-      MoteParamId id;
+      SkanParamId id;
     };
-    using Id = MoteParamId;
+    using Id = SkanParamId;
     static constexpr Target targets[] = {
       {&Params::position, Law::Linear, Id::kPosition},
       {&Params::size, Law::Exponential, Id::kSize},
@@ -548,6 +579,6 @@ class Engine {
   float ic2_[2] = {0.0f, 0.0f};
 };
 
-}  // namespace mote
+}  // namespace skan
 
-#endif  // MOTE_ENGINE_H_
+#endif  // SKAN_ENGINE_H_

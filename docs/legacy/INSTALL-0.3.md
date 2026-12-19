@@ -1,3 +1,5 @@
+> Archived for SKAN compatibility tests. For the current instrument, see the [SKAN guide](../../INSTALL.md).
+
 # Mote 3 • Tracker+ / Tracker Mini
 
 Mote 3 is the instrument in Mote 0.3.1. It needs Tracker Community Edition 1.1.0 or later. It does not run on the original Tracker. No firmware changes are needed on a compatible CE installation.

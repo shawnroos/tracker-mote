@@ -1,7 +1,7 @@
 import math
-import mote_params
+import skan_params
 import os
-from emu.abi import BLOCK_SIZE, mote_targets
+from emu.abi import BLOCK_SIZE, skan_targets
 from emu.firmware import firmware_deserialize, firmware_params
 from emu.machine import Machine
 from emu.signal import flatten, read_wav_pcm, stats, stats_of
@@ -18,10 +18,10 @@ def run_legacy_patches(path, report, legacy_dir, sample_dir, results=None):
     m = Machine(path)
     meta = m.create_metadata()
     params = firmware_params(meta)
-    v010 = mote_params.V010_PARAM_COUNT
-    report.check(len(params) == mote_params.PARAM_COUNT_WITH_VOICE_SLEEP
+    v010 = skan_params.V010_PARAM_COUNT
+    report.check(len(params) == skan_params.PARAM_COUNT_WITH_VOICE_SLEEP
                  and params[-1]["name"] == "Voice Sleep",
-                 "the firmware's parameter list for this build: %d of Mote's + Voice Sleep at "
+                 "the firmware's parameter list for this build: %d engine parameters + Voice Sleep at "
                  "index %d (it was at index %d in 0.1.0)" % (len(params) - 1, len(params) - 1, v010))
     landing = params[v010]
     report.info("index %d now holds %r: range %g..%g, default %g"
@@ -36,7 +36,7 @@ def run_legacy_patches(path, report, legacy_dir, sample_dir, results=None):
         problems = []
         if not accepted:
             problems.append("the firmware would reject it")
-        if len(stored) != mote_params.V010_PARAM_COUNT_WITH_VOICE_SLEEP:
+        if len(stored) != skan_params.V010_PARAM_COUNT_WITH_VOICE_SLEEP:
             problems.append("%d stored values, expected %d" % (len(stored), v010 + 1))
         if accepted:
             # Every 0.1.0 knob lands on the same parameter with the same value.
@@ -44,7 +44,7 @@ def run_legacy_patches(path, report, legacy_dir, sample_dir, results=None):
                 if values[i] != stored[i]:
                     problems.append("%s: stored %r, loaded %r" % (params[i]["name"], stored[i],
                                                                  values[i]))
-                if params[i]["name"] != mote_params.GOLDEN_PARAMS[i][1]:
+                if params[i]["name"] != skan_params.GOLDEN_PARAMS[i][1]:
                     problems.append("index %d is now %s" % (i, params[i]["name"]))
             # Every 0.2 parameter, and Voice Sleep, at its default.
             for i in range(v010, len(params)):
@@ -146,7 +146,7 @@ def run_patches(path, report, patch_dir, sample_dir, ce_samples=None):
     import patch_codec
     print("\n[13] Factory patches played through the plugin")
     names = sorted(n for n in os.listdir(patch_dir) if n.endswith(".patch"))
-    expected = mote_params.SPACE_PATCH_COUNT if os.path.basename(path) == "MOTE3.psyn" else mote_params.FACTORY_PATCH_COUNT
+    expected = skan_params.SPACE_PATCH_COUNT if os.path.basename(path) in ("SKAN.psyn", "MOTE3.psyn") else skan_params.FACTORY_PATCH_COUNT
     report.check(len(names) == expected,
                  "%d factory patches found" % len(names),
                  "expected %d" % expected)
@@ -163,16 +163,19 @@ def run_patches(path, report, patch_dir, sample_dir, ce_samples=None):
         m.apply_defaults(voices)
         params = firmware_params(meta)
         stored = [p["value"] for p in patch["params"]]
-        legacy = len(stored) == mote_params.V010_PARAM_COUNT_WITH_VOICE_SLEEP
+        legacy = len(stored) == skan_params.V010_PARAM_COUNT_WITH_VOICE_SLEEP
         accepted, values, reset = firmware_deserialize(
             params, stored, patch["instrumentTypeId"] == h.type_id_play_tracker)
         if legacy:
             # A 0.1.0 file: its Voice Sleep value sits on LFO 1 Rate. "On"
             # (1) is that parameter's default; nothing may be reset.
             reset = reset + ([] if stored[-1] == 1.0 else ["Voice Sleep was not On"])
+        if accepted and h.code_name == "SKAN":
+            m.patch_values.update(enumerate(values))
+            m.create_metadata()
         for pid in range(len(meta["params"]) if accepted else 0):
             m.set_param(voices, pid, values[pid])
-        space = h.code_name == "MOTE3"
+        space = h.code_name in ("SKAN", "MOTE3")
         if space:
             routed = accepted and any(values[i] not in (0, 15) and values[i + 1] != 0
                                       for i in (26, 28, 34, 36, 42, 44, 50, 52))
@@ -180,12 +183,13 @@ def run_patches(path, report, patch_dir, sample_dir, ce_samples=None):
             routed = accepted and (
                 any(values[names_by["LFO %d Dest" % i]] > 0 and values[names_by["LFO %d Depth" % i]] != 0
                     for i in (1, 2)) or
-                any(values[names_by["Env %d %s" % (i, t)]] != 0 for i in (1, 2) for t in mote_targets))
+                any(values[names_by["Env %d %s" % (i, t)]] != 0 for i in (1, 2) for t in skan_targets))
         sample_path = patch["samples"][0]["filePath"]
         local = resolve_patch_sample(sample_path, h.code_name, sample_dir, ce_samples)
         okay = (accepted and patch["instrumentTypeId"] == h.type_id_play_tracker
                 and local is not None and not reset
-                and len(stored) in (len(params), mote_params.V010_PARAM_COUNT_WITH_VOICE_SLEEP)
+                and (len(stored) == 57 if h.code_name == "SKAN" else
+                     len(stored) in (len(params), skan_params.V010_PARAM_COUNT_WITH_VOICE_SLEEP))
                 and routed == (name[:-6] not in classic_starters if space else not legacy))
         modulated += 1 if routed else 0
         if local is not None:
@@ -215,7 +219,7 @@ def run_patches(path, report, patch_dir, sample_dir, ce_samples=None):
                      "%-20s type id %d, %d params (%s), sample %s: 4-note chord for 1.2 s "
                      "rms=%.4f peak=%.4f (sum of %d voices)"
                      % (name, patch["instrumentTypeId"], len(patch["params"]),
-                        "Mote 3" if space else "0.1.0 file, no modulation" if legacy else "0.2 file, modulation routed",
+                        h.display_name if space else "0.1.0 file, no modulation" if legacy else "0.2 file, modulation routed",
                         sample_path, st["rms"], st["peak"], len(voices)),
                      "; ".join(m.violations[:2]) or "reset=%s sample found=%s peak=%.3f"
                      % (reset, local is not None, st["peak"]))

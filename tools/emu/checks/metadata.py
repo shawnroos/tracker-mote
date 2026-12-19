@@ -1,5 +1,5 @@
 import math
-import mote_params
+import skan_params
 from emu.abi import FLAG_IDLE_SLEEP, FLAG_SAMPLE_SLOTS
 from emu.firmware import firmware_deserialize, firmware_params, GRID_TILES, MACRO_TILES, MAX_LIST_STRING, MAX_SECTION_PARAMS, tile_labels
 
@@ -48,11 +48,11 @@ def check_metadata(m, report, expect):
         report.info("sample slot %r type=%d default_path=%r" % (s["name"], s["type"], s["default_path"]))
 
     if expect.get("golden"):
-        problems = mote_params.compare(params)
+        problems = skan_params.compare(params)
         report.check(not problems,
                      "parameter contract: all %d (id, name, min, max, default) rows match the "
-                     "golden table in tools/mote_params.py (ids are append-only)"
-                     % len(mote_params.GOLDEN_PARAMS), "; ".join(problems[:6]))
+                     "golden table in tools/skan_params.py (ids are append-only)"
+                     % len(skan_params.GOLDEN_PARAMS), "; ".join(problems[:6]))
 
     check_layout(meta, h, report, expect)
 
@@ -163,7 +163,7 @@ def check_voice_sleep(meta, report):
     params = firmware_params(meta)
     defaults = [p["default"] for p in params]
     count = len(meta["params"])
-    boundaries = mote_params.VOICE_SLEEP_BOUNDARIES
+    boundaries = skan_params.VOICE_SLEEP_BOUNDARIES
     report.check(boundaries[-1] == count and len(params) == count + 1,
                  "Voice Sleep follows the last registered boundary (id %d)" % count)
     for boundary in boundaries:
@@ -186,8 +186,8 @@ def check_editor(m, report, results):
     if h.code_name == "MOTE3":
         check_metadata(m, report, {"param_count": 56})
     else:
-        check_metadata(m, report, {"param_count": mote_params.PARAM_COUNT, "golden": True,
-                                   "tiles": mote_params.EXPECTED_TILES})
+        check_metadata(m, report, {"param_count": skan_params.PARAM_COUNT, "golden": True,
+                                   "tiles": skan_params.EXPECTED_TILES})
         check_voice_sleep(meta, report)
     results["params"] = [{"id": pid, **p} for pid, p in sorted(meta["params"].items())]
     results["pages"] = meta["flat"]

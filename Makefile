@@ -1,13 +1,13 @@
-# Mote - granular sample synth engine for Polyend Tracker CE (.psyn)
+# SKAN - granular sample synth engine for Polyend Tracker CE (.psyn)
 #
 #   ./dependencies.sh    fetch the pinned SDK, DSP sources and toolchain (once)
-#   make                 build MOTE3.psyn and the classic MOTE.psyn reference
+#   make                 build SKAN.psyn (the only installable engine)
 #   make test            host tests under AddressSanitizer + UBSan
 #   make render          render demo WAVs to host/out/ and check them
-#   make check           verify MOTE.psyn against the firmware's loader
-#   make presets         play the 20 presets, check them, write audition WAVs
-#                        and index.html to host/out/presets/
-#   make release         build dist/Mote-<version>/ and dist/Mote-<version>.zip
+#   make check           test the current instrument and compatible factory bank
+#   make skan-presets    audition all 42 CE-sample presets and write WAVs
+#                        and index.html to host/out/skan/
+#   make release         build dist/SKAN-<version>/ and dist/SKAN-<version>.zip
 #   make mutants         break the code on purpose and watch the tests fail
 #   make verify          everything above
 #   make check-releases  compare the pinned firmware source with release tags
@@ -19,7 +19,7 @@ TRACKER_CE  := $(ROOT)/third_party/tracker-ce
 SDK_DIR     := $(TRACKER_CE)/synth-plugin-sdk
 BUILD       := $(ROOT)/build
 DIST        := $(ROOT)/dist
-BUNDLE      := $(DIST)/Mote-$(VERSION)
+BUNDLE      := $(DIST)/SKAN-$(VERSION)
 
 # The SDK is written for GNU Arm Embedded 10.3-2021.10 (the toolchain the
 # firmware's CI uses). Newer GCCs (13+) reject the SDK headers under
@@ -42,14 +42,14 @@ ifeq ($(wildcard $(SDK_DIR)/Makefile),)
   $(error $(SDK_DIR) is missing. Run ./dependencies.sh first)
 endif
 
-# Exactly the SDK's flags (see tools/sdk_flags.mk), plus Mote's include path.
+# Exactly the SDK's flags (see tools/sdk_flags.mk), plus SKAN's include path.
 SDK_FLAGS_MAKE := $(MAKE) -s --no-print-directory -f $(ROOT)/tools/sdk_flags.mk \
                   SDK=$(SDK_DIR) TOOLCHAIN=$(TOOLCHAIN)
 SDK_CXXFLAGS := $(shell $(SDK_FLAGS_MAKE) print-CXXFLAGS)
 SDK_LDFLAGS  := $(shell $(SDK_FLAGS_MAKE) print-LDFLAGS)
 
-MOTE_SOURCES := $(ROOT)/src/mote.cpp
-MOTE_HEADERS := $(ROOT)/src/mote_params.h $(ROOT)/src/mote_engine.h $(ROOT)/src/mote_mod.h $(wildcard $(ROOT)/src/dsp/*.h) \
+SKAN_SOURCES := $(ROOT)/src/skan.cpp
+SKAN_HEADERS := $(ROOT)/src/skan_params.h $(ROOT)/src/skan_engine.h $(ROOT)/src/skan_mod.h $(wildcard $(ROOT)/src/dsp/*.h) \
                 $(ROOT)/src/dsp/fallback_tone_data.inc
 SDK_DEPS     := $(SDK_DIR)/include/psyn/psyn_plugin.h \
                 $(SDK_DIR)/include/psyn/psyn_cpp_bridge.h \
@@ -57,24 +57,26 @@ SDK_DEPS     := $(SDK_DIR)/include/psyn/psyn_plugin.h \
 
 # .psyn header fields. See REFERENCE.md "Header fields" for why the Tracker type id
 # is fixed instead of 0.
-CODE_NAME        := MOTE
-DISPLAY_NAME     := Mote
-PATCH_FOLDER     := MOTE
+CODE_NAME        := SKAN
+DISPLAY_NAME     := SKAN
+PATCH_FOLDER     := SKAN
 TYPE_ID_WAVE     := 0
-TYPE_ID_TRACKER  := 77
+TYPE_ID_TRACKER  := 78
 DEFAULT_VOICES   := 2
 MAX_VOICES       := 4
 
 .PHONY: all size sdk-reference host test render check check-releases emu \
         emu-deps patches presets samples release test-release mutants verify clean distclean
 
-all: $(BUILD)/MOTE.psyn size $(BUILD)/MOTE3.psyn
-.PHONY: mote3
-mote3: $(BUILD)/MOTE3.psyn
+all: skan size
+.PHONY: skan
+skan: $(BUILD)/SKAN.psyn
+.PHONY: legacy-space
+legacy-space: $(BUILD)/MOTE3.psyn
 
-$(BUILD)/host/test_space: $(ROOT)/host/test_space.cpp $(MOTE_HEADERS) $(ROOT)/src/mote_routes.h
+$(BUILD)/host/test_space: $(ROOT)/host/test_space.cpp $(SKAN_HEADERS) $(ROOT)/src/skan_routes.h
 	@mkdir -p $(@D)
-	$(HOST_CXX) $(HOST_CXXFLAGS) $(HOST_SAN) -DMOTE3 -I$(ROOT)/src $< -o $@
+	$(HOST_CXX) $(HOST_CXXFLAGS) $(HOST_SAN) -DSKAN_ROUTED -I$(ROOT)/src $< -o $@
 
 .PHONY: test-space
 test-space: $(BUILD)/host/test_space
@@ -83,22 +85,29 @@ test-space: $(BUILD)/host/test_space
 # ---------------------------------------------------------------------------
 # Plugin
 # ---------------------------------------------------------------------------
-$(BUILD)/MOTE3.elf: $(ROOT)/src/mote3_controls.h $(ROOT)/src/mote_routes.h
-$(BUILD)/MOTE3.elf: EDITION_FLAGS := -DMOTE3
-$(BUILD)/MOTE.elf $(BUILD)/MOTE3.elf: $(MOTE_SOURCES) $(MOTE_HEADERS) $(SDK_DEPS)
+$(BUILD)/MOTE3.elf: $(ROOT)/src/legacy_controls.h $(ROOT)/src/skan_routes.h
+$(BUILD)/MOTE3.elf: EDITION_FLAGS := -DSKAN_ROUTED
+$(BUILD)/SKAN.elf: $(ROOT)/src/skan_controls.h $(ROOT)/src/skan_routes.h $(ROOT)/src/direct_controls.h
+$(BUILD)/SKAN.elf: EDITION_FLAGS := -DSKAN_ROUTED -DSKAN_DIRECT
+$(BUILD)/SKAN.elf $(BUILD)/MOTE.elf $(BUILD)/MOTE3.elf: $(SKAN_SOURCES) $(SKAN_HEADERS) $(SDK_DEPS)
 	@mkdir -p $(BUILD)
 	@test -x $(CXX_ARM) || command -v $(CXX_ARM) >/dev/null || \
 	  { echo "error: $(CXX_ARM) not found. Run ./dependencies.sh or pass TOOLCHAIN=<prefix>"; exit 1; }
-	$(CXX_ARM) $(SDK_CXXFLAGS) $(EDITION_FLAGS) -I$(ROOT)/src $(MOTE_SOURCES) $(SDK_LDFLAGS) \
+	$(CXX_ARM) $(SDK_CXXFLAGS) $(EDITION_FLAGS) -I$(ROOT)/src $(SKAN_SOURCES) $(SDK_LDFLAGS) \
 	  -Wl,-Map=$(@:.elf=.map) -o $@
 
 # The header fields below come from variables in this file, so the Makefile
-# itself is a prerequisite: change one and MOTE.psyn is packed again.
+# itself is a prerequisite: change one and SKAN.psyn is packed again.
+# Historical names reproduce old images for compatibility checks only.
+$(BUILD)/MOTE.psyn: CODE_NAME := MOTE
+$(BUILD)/MOTE.psyn: DISPLAY_NAME := Mote
+$(BUILD)/MOTE.psyn: PATCH_FOLDER := MOTE
+$(BUILD)/MOTE.psyn: TYPE_ID_TRACKER := 77
 $(BUILD)/MOTE3.psyn: CODE_NAME := MOTE3
 $(BUILD)/MOTE3.psyn: DISPLAY_NAME := Mote 3
 $(BUILD)/MOTE3.psyn: PATCH_FOLDER := MOTE3
 $(BUILD)/MOTE3.psyn: TYPE_ID_TRACKER := 78
-$(BUILD)/MOTE3.psyn $(BUILD)/MOTE.psyn: $(BUILD)/%.psyn: $(BUILD)/%.elf $(ROOT)/Makefile $(ROOT)/VERSION
+$(BUILD)/SKAN.psyn $(BUILD)/MOTE3.psyn $(BUILD)/MOTE.psyn: $(BUILD)/%.psyn: $(BUILD)/%.elf $(ROOT)/Makefile $(ROOT)/VERSION
 	$(PYTHON) $(SDK_DIR)/tools/psyn_builder.py \
 		--elf $< \
 		--out $@ \
@@ -116,7 +125,7 @@ $(BUILD)/MOTE3.psyn $(BUILD)/MOTE.psyn: $(BUILD)/%.psyn: $(BUILD)/%.elf $(ROOT)/
 		--has-voice-tick-idle 1 \
 		--has-randomize-patch 1
 
-size: $(BUILD)/MOTE.elf
+size: $(BUILD)/SKAN.elf
 	$(SIZE_ARM) -A $< | grep -E "section|\.text|\.rodata|\.init_array|\.data|\.bss|Total"
 	$(SIZE_ARM) $<
 
@@ -135,7 +144,7 @@ $(BUILD)/sdk/CHIP.psyn: $(BUILD)/sdk/OXIDE.psyn
 HOST_CXXFLAGS := -std=c++20 -Wall -Wextra
 HOST_SAN      := -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=undefined \
                  -fno-omit-frame-pointer
-HOST_DEPS     := $(MOTE_HEADERS) $(ROOT)/host/wav.h $(ROOT)/host/test_util.h
+HOST_DEPS     := $(SKAN_HEADERS) $(ROOT)/host/wav.h $(ROOT)/host/test_util.h
 
 $(BUILD)/host/test_engine: $(ROOT)/host/test_engine.cpp $(HOST_DEPS)
 	@mkdir -p $(BUILD)/host
@@ -158,7 +167,7 @@ $(BUILD)/v010/.ready:
 	git -C $(ROOT) archive $(V010_COMMIT) src | tar -x -C $(BUILD)/v010
 	@touch $@
 
-$(BUILD)/host/regress_new: $(ROOT)/host/regress_render.cpp $(MOTE_HEADERS)
+$(BUILD)/host/regress_new: $(ROOT)/host/regress_render.cpp $(SKAN_HEADERS)
 	@mkdir -p $(BUILD)/host
 	$(HOST_CXX) $(HOST_CXXFLAGS) -O2 -I$(ROOT)/src -o $@ $<
 
@@ -225,7 +234,7 @@ emu-deps: $(VENV)/.ready
 BASELINES := $(sort $(wildcard $(TRACKER_CE)/synth/prebuilt/*.psyn)) \
              $(BUILD)/sdk/CHIP.psyn $(BUILD)/sdk/OXIDE.psyn
 FACTORY_PATCHES := $(TRACKER_CE)/sd-card/System/Synths/Patches
-# The samples Tracker CE ships on its SD card. Mote's presets name the ones
+# The samples Tracker CE ships on its SD card. SKAN's presets name the ones
 # in OXIDE/ in place; they are played from here and never copied.
 CE_SAMPLES := $(TRACKER_CE)/sd-card/System/Synths/Samples
 
@@ -247,7 +256,7 @@ EMU_MODULES := $(wildcard $(ROOT)/tools/emu/*.py $(ROOT)/tools/emu/checks/*.py) 
 $(BUILD)/emu.json: $(EMU_MODULES) $(BUILD)/MOTE.psyn $(BUILD)/sdk/OXIDE.psyn $(VENV)/.ready \
                    $(BUILD)/host/ref_scene.f32 $(BUILD)/host/ref_scene_mod.f32 \
                    $(ROOT)/tools/psyn_check.py $(ROOT)/tools/psyn_emu.py \
-                   $(ROOT)/tools/mote_params.py $(ROOT)/tools/patch_codec.py \
+                   $(ROOT)/tools/skan_params.py $(ROOT)/tools/patch_codec.py \
                    $(LEGACY_PATCHES)
 	$(PYTHON) $(ROOT)/tools/psyn_check.py --psyn $(BUILD)/MOTE.psyn \
 	  --elf $(BUILD)/MOTE.elf --map $(BUILD)/MOTE.map --tracker-ce $(TRACKER_CE) \
@@ -274,11 +283,11 @@ $(BUILD)/patches/.ready: $(BUILD)/emu.json $(BUILD)/samples/.ready $(ROOT)/tools
 patches: $(BUILD)/patches/.ready
 
 $(BUILD)/patches/.checked: $(BUILD)/patches/.ready $(BUILD)/host/patch_decode \
-                           $(ROOT)/tools/check_patches.py $(ROOT)/INSTALL.md
+                           $(ROOT)/tools/check_patches.py $(ROOT)/docs/legacy/INSTALL.md
 	$(PYTHON) $(ROOT)/tools/check_patches.py --decoder $(BUILD)/host/patch_decode \
 	  --meta $(BUILD)/emu.json --patches $(BUILD)/patches --samples $(BUILD)/samples \
 	  --factory $(FACTORY_PATCHES) --tmp $(BUILD)/tmp --legacy $(LEGACY_PATCHES) \
-	  --ce-samples $(CE_SAMPLES) --tracker-ce $(TRACKER_CE) --install $(ROOT)/INSTALL.md
+	  --ce-samples $(CE_SAMPLES) --tracker-ce $(TRACKER_CE) --install $(ROOT)/docs/legacy/INSTALL.md
 	$(VENV_PY) $(ROOT)/tools/psyn_emu.py $(BUILD)/MOTE.psyn --patches-only \
 	  --patch-dir $(BUILD)/patches --sample-dir $(BUILD)/samples --ce-samples $(CE_SAMPLES)
 	@touch $@
@@ -301,18 +310,18 @@ presets: $(PRESET_OUT)/.checked
 
 emu: $(BUILD)/emu.json
 
-check: $(BUILD)/emu.json $(BUILD)/patches/.checked $(PRESET_OUT)/.checked
+check-legacy: $(BUILD)/emu.json $(BUILD)/patches/.checked $(PRESET_OUT)/.checked
 
 # ---------------------------------------------------------------------------
 # Release bundle (laid out as the SD card root)
 # ---------------------------------------------------------------------------
 RELEASE_INPUTS := --psyn $(BUILD)/MOTE.psyn --samples $(BUILD)/samples \
-                  --patches $(BUILD)/patches --install $(ROOT)/INSTALL.md \
+                  --patches $(BUILD)/patches --install $(ROOT)/docs/legacy/INSTALL.md \
                   --license $(ROOT)/LICENSE --emulator $(ROOT)/tools/psyn_emu.py \
                   --ce-samples $(CE_SAMPLES) --engine-sha256 $(ENGINE_SHA256)
 
 # make_release.py must not leave an unverified zip behind when it fails.
-test-release: check
+test-release: check-legacy
 	$(VENV_PY) $(ROOT)/tools/test_release.py --python $(VENV_PY) $(RELEASE_INPUTS) \
 	  --expect-version 0.2.2
 
@@ -321,11 +330,11 @@ test-release: check
 SPACE_SHA256 := e52034b349b4e0277c41a678e086179fc3c903f1263ec577658948536985622b
 SPACE_OUT := $(ROOT)/host/out/space
 .PHONY: space-bank check-space space-presets
-space-bank: mote3 $(BUILD)/patches/.ready $(BUILD)/host/patch_decode
+space-bank: legacy-space $(BUILD)/patches/.ready $(BUILD)/host/patch_decode
 	$(VENV_PY) $(ROOT)/tools/space_presets.py $(BUILD)
 	$(BUILD)/host/patch_decode $(BUILD)/space-patches/*.patch >$(BUILD)/space-decode.log
 
-check-space: test-space mote3 $(BUILD)/sdk/OXIDE.psyn $(VENV)/.ready samples
+check-space: test-space legacy-space $(BUILD)/sdk/OXIDE.psyn $(VENV)/.ready samples
 	$(PYTHON) $(ROOT)/tools/psyn_check.py --psyn $(BUILD)/MOTE3.psyn \
 	  --elf $(BUILD)/MOTE3.elf --map $(BUILD)/MOTE3.map --tracker-ce $(TRACKER_CE) \
 	  --toolchain $(TOOLCHAIN) --reference-elf $(BUILD)/sdk/OXIDE.elf \
@@ -339,12 +348,12 @@ space-presets: space-bank
 	  --out $(SPACE_OUT) --json $(BUILD)/space-presets.json
 	$(VENV_PY) $(ROOT)/tools/space_preview.py $(SPACE_OUT)
 
-release: all test render check test-release check-space space-presets
-	$(VENV_PY) $(ROOT)/tools/make_release.py --version $(VERSION) \
+legacy-release: test render check-legacy test-release check-space space-presets
+	$(VENV_PY) $(ROOT)/tools/make_release.py --version 0.3.1 \
 	  --psyn $(BUILD)/MOTE3.psyn --samples $(BUILD)/samples --patches $(BUILD)/space-patches \
-	  --install $(ROOT)/INSTALL-0.3.md --license $(ROOT)/LICENSE --emulator $(ROOT)/tools/psyn_emu.py \
+	  --install $(ROOT)/docs/legacy/INSTALL-0.3.md --license $(ROOT)/LICENSE --emulator $(ROOT)/tools/psyn_emu.py \
 	  --ce-samples $(CE_SAMPLES) --engine-sha256 $(SPACE_SHA256) --dist $(DIST)
-	$(VENV_PY) $(ROOT)/tools/space_update.py $(BUNDLE).zip
+	$(VENV_PY) $(ROOT)/tools/space_update.py $(DIST)/Mote-0.3.1.zip
 
 # Needs network: compares the firmware files the checks rely on with the
 # released firmware tags.
@@ -355,10 +364,43 @@ check-releases:
 # defect listed in tools/mutants.py to a scratch copy and requires the tests
 # to fail. Needs a finished `make check` (it reuses build/ for the release
 # script tests).
-mutants: check
+mutants: check-legacy
 	$(VENV_PY) $(ROOT)/tools/mutants.py --root $(ROOT) --python $(VENV_PY)
 
-verify: release
+# The compatibility bank is built first. SKAN ships only its own identity.
+SKAN_SHA256 := 4c84e891df159d9942c85f17ece3937326ff02eb10195979b8edbd94c383b469
+.PHONY: skan-bank skan-presets check-legacy legacy-release
+skan-bank: space-bank skan
+	$(VENV_PY) $(ROOT)/tools/skan_bank.py $(BUILD)
+	$(BUILD)/host/patch_decode $(BUILD)/skan-patches/*.patch >$(BUILD)/skan-decode.log
+
+$(BUILD)/host/test_notifications: $(ROOT)/host/test_notifications.cpp $(SKAN_HEADERS) $(ROOT)/src/skan_routes.h $(ROOT)/src/direct_controls.h
+	@mkdir -p $(@D)
+	$(HOST_CXX) $(HOST_CXXFLAGS) $(HOST_SAN) -DSKAN_ROUTED -DSKAN_DIRECT -I$(ROOT)/src $< -o $@
+
+check: skan-bank $(BUILD)/host/test_notifications test-space
+	$(BUILD)/host/test_notifications
+	$(PYTHON) $(ROOT)/tools/psyn_check.py --psyn $(BUILD)/SKAN.psyn \
+	  --elf $(BUILD)/SKAN.elf --map $(BUILD)/SKAN.map --tracker-ce $(TRACKER_CE) \
+	  --toolchain $(TOOLCHAIN) --reference-elf $(BUILD)/sdk/OXIDE.elf \
+	  --reference-psyn $(BUILD)/sdk/OXIDE.psyn --factory-patches $(FACTORY_PATCHES) \
+	  --expect-param-count 117
+	cd $(ROOT) && $(VENV_PY) tools/test_modes.py layout pulses switching_cost parity
+	cd $(ROOT) && $(VENV_PY) tools/test_direct.py
+
+skan-presets: skan-bank
+	$(VENV_PY) $(ROOT)/tools/preset_audition.py --psyn $(BUILD)/SKAN.psyn \
+	  --patches $(BUILD)/skan-patches --samples $(BUILD)/skan-samples --ce-samples $(CE_SAMPLES) \
+	  --out $(ROOT)/host/out/skan --json $(BUILD)/skan-presets.json
+	$(VENV_PY) $(ROOT)/tools/space_preview.py $(ROOT)/host/out/skan
+
+release: check
+	$(VENV_PY) $(ROOT)/tools/make_release.py --version $(VERSION) \
+	  --psyn $(BUILD)/SKAN.psyn --samples $(BUILD)/skan-samples --patches $(BUILD)/skan-patches \
+	  --install $(ROOT)/INSTALL.md --license $(ROOT)/LICENSE --emulator $(ROOT)/tools/psyn_emu.py \
+	  --ce-samples $(CE_SAMPLES) --engine-sha256 $(SKAN_SHA256) --dist $(DIST)
+
+verify: test render test-release check-space skan-presets release
 	@echo "All builds, tests and checks passed. Bundle: $(DIST)/Mote-$(VERSION).zip"
 
 .PHONY: same-behaviour

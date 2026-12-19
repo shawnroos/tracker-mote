@@ -1,3 +1,5 @@
+> Archived for SKAN compatibility tests. For the current instrument, see the [SKAN guide](../../INSTALL.md).
+
 # Brief: structural refactor after the thermo-nuclear review (no behaviour change)
 
 Start only after the 20-preset work (`BRIEF-presets.md`) is committed and verified. This is a **pure refactor**: the shipped `MOTE.psyn` must behave identically. Resolve all five findings below.

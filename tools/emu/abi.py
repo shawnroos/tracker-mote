@@ -70,4 +70,4 @@ def u2f(value):
     return struct.unpack("<f", struct.pack("<I", value & 0xFFFFFFFF))[0]
 
 
-mote_targets = ["Position", "Size", "Texture", "Pitch", "Density"]
+skan_targets = ["Position", "Size", "Texture", "Pitch", "Density"]

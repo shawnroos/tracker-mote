@@ -1,17 +1,17 @@
 #!/usr/bin/env python3
-"""Assembles the Mote release bundle and its zip, then checks the result.
+"""Assembles the SKAN release bundle and its zip, then checks the result.
 
 Copyright (c) 2026 Mote contributors. MIT License (see LICENSE).
 
 The bundle mirrors the SD card root:
 
-    Mote-<version>/
+    SKAN-<version>/
       INSTALL.md
       LICENSE.txt
       CHECKSUMS.sha256
-      System/Synths/MOTE.psyn
-      System/Synths/Samples/MOTE/*.wav
-      System/Synths/Patches/MOTE/*.patch
+      System/Synths/SKAN.psyn
+      System/Synths/Samples/SKAN/*.wav
+      System/Synths/Patches/SKAN/*.patch
 
 The zip holds the same tree without the top folder, so extracting it at the
 card root merges into /System. It is written with fixed timestamps and sorted
@@ -20,17 +20,17 @@ entries (the same inputs give the same bytes) and contains no macOS metadata.
 After writing, the zip is read back: every file must match its source, every
 patch must name a sample that is in the zip or one of the samples of the
 Tracker CE SD-card content (which are named in place and must NOT be in the
-zip), and the MOTE.psyn taken out of the zip is loaded and played in the
+zip), and the SKAN.psyn taken out of the zip is loaded and played in the
 emulator once more. What gets verified is the artifact that ships, not the
 build directory.
 
 --engine-sha256 pins the exact engine verified for this release.
 
 Nothing appears under its final name until those checks have passed. The
-bundle and the zip are built as `Mote-<version>.part/` and
-`Mote-<version>.zip.part`; a previous bundle and zip of the same version are
+bundle and the zip are built as `SKAN-<version>.part/` and
+`SKAN-<version>.zip.part`; a previous bundle and zip of the same version are
 removed first. If a check fails, or anything raises, the .part files are
-deleted and dist/ holds no Mote-<version> at all, so a zip in dist/ is
+deleted and dist/ holds no SKAN-<version> at all, so a zip in dist/ is
 always one that passed. tools/test_release.py proves this.
 """
 
@@ -67,16 +67,17 @@ def main():
     parser.add_argument("--ce-samples", required=True,
                         help="sd-card/System/Synths/Samples of the pinned tracker-ce")
     parser.add_argument("--engine-sha256",
-                        help="SHA-256 the MOTE.psyn must have (the verified engine for this release)")
+                        help="SHA-256 the SKAN.psyn must have (the verified engine for this release)")
     args = parser.parse_args()
 
     here = os.path.dirname(os.path.abspath(__file__))
     sys.path.insert(0, here)
     import patch_codec
-    import mote_params
-    args.patch_count = mote_params.SPACE_PATCH_COUNT if os.path.basename(args.psyn) == "MOTE3.psyn" else mote_params.FACTORY_PATCH_COUNT
+    import skan_params
+    args.patch_count = skan_params.SPACE_PATCH_COUNT if os.path.basename(args.psyn) in ("SKAN.psyn", "MOTE3.psyn") else skan_params.FACTORY_PATCH_COUNT
 
-    name = "Mote-%s" % args.version
+    product = "SKAN" if os.path.basename(args.psyn) == "SKAN.psyn" else "Mote"
+    name = f"{product}-{args.version}"
     final_bundle = os.path.join(args.dist, name)
     final_zip = os.path.join(args.dist, name + ".zip")
     bundle = final_bundle + ".part"
@@ -164,14 +165,14 @@ def build_and_verify(args, patch_codec, name, bundle, zip_path, final_bundle, fi
                 problems.append("unwanted entry %s" % n)
             if not all(32 <= ord(c) < 127 for c in n):
                 problems.append("non-ASCII path %s" % n)
-            # Only Mote's own folders: nothing of another engine is shipped
+            # Only SKAN's own folders: nothing of another engine is shipped
             # (or could be overwritten on the card).
             if n.startswith("System/") and not (
                     n == "System/Synths/%s.psyn" % code_name
                     or n.startswith("System/Synths/Samples/%s/" % code_name)
                     or n.startswith("System/Synths/Patches/%s/" % code_name)):
-                problems.append("%s is outside Mote's own folders" % n)
-        tmp = tempfile.mkdtemp(prefix="mote-release-")
+                problems.append("%s is outside SKAN's own folders" % n)
+        tmp = tempfile.mkdtemp(prefix="skan-release-")
         try:
             z.extractall(tmp)
             for source, rel in plan:

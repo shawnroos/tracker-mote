@@ -1,4 +1,4 @@
-"""Make short samplers from the Mote 3 ARM audition renders."""
+"""Make short samplers from the SKAN ARM audition renders."""
 from array import array
 from pathlib import Path
 import sys

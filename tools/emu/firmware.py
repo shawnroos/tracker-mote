@@ -130,7 +130,9 @@ def firmware_params(meta):
     the Voice Sleep switch PsynLoader::injectVoiceSleepParameter() appends
     when a layout has a section called "Voice"."""
     params = [meta["params"][i] for i in sorted(meta["params"])]
-    has_voice = any(sec["name"] == "Voice" or sec["short"] == "Voice" for sec in meta["flat"])
+    has_voice = any(sec["name"] == "Voice" or sec["short"] == "Voice"
+                    or any(sub["name"] == "Voice" for sub in sec.get("subsections", []))
+                    for layout in ("flat", "l23", "l33") for sec in meta.get(layout, []))
     return params + ([VOICE_SLEEP] if has_voice else [])
 
 

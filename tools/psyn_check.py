@@ -394,9 +394,9 @@ def main():
     mine = c_functions(elf)
     theirs = c_functions(ref)
     extra = sorted(mine - theirs - {"psyn_plugin_entry"})
-    check(not extra, "every C runtime function linked into MOTE (%d) is also linked into the "
+    check(not extra, "every C runtime function linked into the plugin (%d) is also linked into the "
           "SDK reference engine (%d): nothing new for the device to cope with" % (len(mine), len(theirs)),
-          "only in MOTE: " + ", ".join(extra))
+          "only in plugin: " + ", ".join(extra))
     forbidden = sorted(n for n in mine if re.fullmatch(
         r"(_?malloc(_r)?|_?free(_r)?|_?calloc(_r)?|_?realloc(_r)?|printf|sprintf|snprintf|vsnprintf|"
         r"fopen|fread|fwrite|fclose|_write|_read|_open|_close|_lseek|_fstat|__cxa_guard_acquire|"
@@ -445,12 +445,12 @@ def main():
     if args.factory_patches:
         print("\n[F] Other engines' patches cannot load into this engine")
         sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-        import mote_params
+        import skan_params
         import patch_codec
         # PatchImpl::deserialize() accepts a file when its type id is
         # compatible with the engine's, OR its parameter count equals the
         # engine's, OR equals the engine's minus the injected Voice Sleep.
-        count = args.expect_param_count or mote_params.PARAM_COUNT
+        count = args.expect_param_count or skan_params.PARAM_COUNT
         mine = {count + 1, count}
         counts = {}      # engine folder -> {parameter count: files}
         type_ids = {}
@@ -479,14 +479,14 @@ def main():
               "(ids in the factory patches: %s)"
               % (h.type_id_play_tracker, ", ".join(str(t) for t in sorted(type_ids))),
               "used by %s" % sorted(type_ids.get(h.type_id_play_tracker, [])))
-        # The reverse direction: a Mote patch offered to another engine.
+        # The reverse direction: a saved patch offered to another engine.
         other_counts = {c for per in counts.values() for c in per}
         check(not (other_counts & {count + 1, count + 2,
-                                   mote_params.V010_PARAM_COUNT_WITH_VOICE_SLEEP,
-                                   mote_params.V010_PARAM_COUNT_WITH_VOICE_SLEEP + 1}),
-              "and a Mote patch (%d values, or %d from 0.1.0) matches no factory engine's "
+                                   skan_params.V010_PARAM_COUNT_WITH_VOICE_SLEEP,
+                                   skan_params.V010_PARAM_COUNT_WITH_VOICE_SLEEP + 1}),
+              "and a saved patch (%d values, or %d from 0.1.0) matches no factory engine's "
               "count, with or without its Voice Sleep"
-              % (count + 1, mote_params.V010_PARAM_COUNT_WITH_VOICE_SLEEP))
+              % (count + 1, skan_params.V010_PARAM_COUNT_WITH_VOICE_SLEEP))
 
     failures = report.failures
     print("\n%s (%d failure%s)" % ("STATIC CHECKS FAILED" if failures else "STATIC CHECKS PASSED",

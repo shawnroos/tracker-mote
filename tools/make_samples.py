@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Generates Mote's demo samples (deterministic, standard library only).
+"""Generates SKAN's source WAVs under the original compatibility filenames (deterministic, standard library only).
 
 Copyright (c) 2026 Mote contributors. MIT License (see LICENSE).
 

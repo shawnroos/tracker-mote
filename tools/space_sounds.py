@@ -1,4 +1,4 @@
-"""New Mote 3 patches. Each line of modulation is (target name, signed depth)."""
+"""SKAN factory patches (also used in the 0.3 reference bank). Each line of modulation is (target name, signed depth)."""
 from presets import oxide, division_rate, SINE, TRIANGLE, SAW, SQUARE, SAMPLE_HOLD, SMOOTH_RANDOM
 
 FAMILIES = ['Everyday', 'Experiments']

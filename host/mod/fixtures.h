@@ -1,4 +1,4 @@
-// fixtures — Mote modulation tests. MIT License (see LICENSE).
+// fixtures — SKAN modulation tests. MIT License (see LICENSE).
 #pragma once
 
 #include "../test_util.h"
@@ -7,16 +7,16 @@ namespace {
 
 const char* kTargetNames[] = {"Position", "Size", "Texture", "Pitch", "Density"};
 
-using mote::Engine;
-using mote::kMaxBlockSize;
-using mote::kSampleRate;
+using skan::Engine;
+using skan::kMaxBlockSize;
+using skan::kSampleRate;
 
 constexpr double kBlockSeconds = kMaxBlockSize / 44100.0;
 constexpr double kPi = 3.14159265358979323846;
 
-const mote::SampleView kNone;  // empty slot: the built-in tone
+const skan::SampleView kNone;  // empty slot: the built-in tone
 
-void Step(Engine* e, float tempo = mote::kDefaultTempo) {
+void Step(Engine* e, float tempo = skan::kDefaultTempo) {
   float l[kMaxBlockSize], r[kMaxBlockSize];
   e->Render(kNone, l, r, kMaxBlockSize, tempo);
 }
@@ -31,7 +31,7 @@ double EdgeDistance(double phase) {
 
 void SetLfo(Engine* e, int index, float rate, int shape, int destination, float depth,
             bool retrigger = true, bool sync = false) {
-  mote::LfoParams& p = e->params.lfo[index];
+  skan::LfoParams& p = e->params.lfo[index];
   p.rate = rate;
   p.shape = shape;
   p.destination = destination;

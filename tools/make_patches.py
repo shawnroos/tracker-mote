@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Writes Mote's factory .patch files.
+"""Build the historical ID 77 fixtures used to generate the SKAN bank.
 
 Copyright (c) 2026 Mote contributors. MIT License (see LICENSE).
 

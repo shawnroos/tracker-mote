@@ -1,4 +1,4 @@
-// compatibility — Mote modulation tests. MIT License (see LICENSE).
+// compatibility — SKAN modulation tests. MIT License (see LICENSE).
 #pragma once
 
 #include "fixtures.h"
@@ -6,7 +6,7 @@
 namespace {
 
 // Two notes, a release and a pitch bend: everything the engine does.
-void RenderPerformance(Engine* e, const mote::SampleView& view, std::vector<float>* out,
+void RenderPerformance(Engine* e, const skan::SampleView& view, std::vector<float>* out,
                        float tempo) {
   float l[kMaxBlockSize], r[kMaxBlockSize];
   for (int k = 0; k < 500; ++k) {
@@ -22,7 +22,7 @@ void RenderPerformance(Engine* e, const mote::SampleView& view, std::vector<floa
 
 void TestOffIsBitIdentical(const Buffer& noise) {
   std::printf("modulation that is not routed changes nothing, bit for bit\n");
-  const mote::SampleView view = noise.View(1);
+  const skan::SampleView view = noise.View(1);
   Engine plain(0);
   plain.params.scan = 0.3f;
   plain.params.size_random = 0.5f;
@@ -33,12 +33,12 @@ void TestOffIsBitIdentical(const Buffer& noise) {
   struct Variant { const char* name; void (*apply)(Engine*); };
   const Variant variants[] = {
       {"LFOs running at full depth, Destination Off", [](Engine* e) {
-         SetLfo(e, 0, 7.0f, mote::LFO_SHAPE_SAMPLE_HOLD, 0, 1.0f, false, true);
-         SetLfo(e, 1, 33.0f, mote::LFO_SHAPE_SMOOTH_RANDOM, 0, -1.0f, true, false);
+         SetLfo(e, 0, 7.0f, skan::LFO_SHAPE_SAMPLE_HOLD, 0, 1.0f, false, true);
+         SetLfo(e, 1, 33.0f, skan::LFO_SHAPE_SMOOTH_RANDOM, 0, -1.0f, true, false);
        }},
       {"LFOs routed to every target in turn, Depth 0", [](Engine* e) {
-         SetLfo(e, 0, 7.0f, mote::LFO_SHAPE_SQUARE, mote::MOD_TARGET_PITCH + 1, 0.0f);
-         SetLfo(e, 1, 0.5f, mote::LFO_SHAPE_SAW, mote::MOD_TARGET_SIZE + 1, 0.0f, false);
+         SetLfo(e, 0, 7.0f, skan::LFO_SHAPE_SQUARE, skan::MOD_TARGET_PITCH + 1, 0.0f);
+         SetLfo(e, 1, 0.5f, skan::LFO_SHAPE_SAW, skan::MOD_TARGET_SIZE + 1, 0.0f, false);
        }},
       {"envelopes with other ADSR settings, all depths 0", [](Engine* e) {
          for (int i = 0; i < 2; ++i) {
@@ -67,7 +67,7 @@ void TestOffIsBitIdentical(const Buffer& noise) {
   routed.params.scan = 0.3f;
   routed.params.size_random = 0.5f;
   routed.params.cutoff = 3000.0f;
-  SetLfo(&routed, 0, 7.0f, mote::LFO_SHAPE_SINE, mote::MOD_TARGET_TEXTURE + 1, 0.01f);
+  SetLfo(&routed, 0, 7.0f, skan::LFO_SHAPE_SINE, skan::MOD_TARGET_TEXTURE + 1, 0.01f);
   std::vector<float> out;
   RenderPerformance(&routed, view, &out, 120.0f);
   CHECK(std::memcmp(out.data(), reference.data(), out.size() * sizeof(float)) != 0,

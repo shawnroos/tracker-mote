@@ -1,3 +1,5 @@
+> Archived for SKAN compatibility tests. For the current instrument, see the [SKAN guide](../../INSTALL.md).
+
 # Brief: Mote 0.2.0 — modulation sources, tile layout, review fixes
 
 Mote 0.1.0 (see `BRIEF.md`, `REPORT.md`) is built and packaged. This brief adds modulation, regroups the Patch Editor tiles, and fixes the findings of the code review of `256b8c5..e116b73` (report: `/tmp/compound-engineering-501/ce-code-review/20261218-193351-f310d061/report.md`; if that file is gone, the findings are restated below). The user will install the result on a real Tracker+ / Tracker Mini, so every rule from `BRIEF.md` still holds: stock CE firmware ≥ 1.1.0 only, no firmware changes, nothing in the audio path that allocates or does I/O, a green check that cannot fail is not evidence.

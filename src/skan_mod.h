@@ -1,4 +1,4 @@
-// Mote modulation sources: two LFOs and two ADSR envelopes per voice.
+// SKAN modulation sources: two LFOs and two ADSR envelopes per voice.
 //
 // Copyright (c) 2026 Mote contributors. MIT License (see LICENSE).
 //
@@ -18,14 +18,14 @@
 //                       knob travel.
 //   Pitch               semitones; a modulation of 1 is kModPitchSemitones.
 
-#ifndef MOTE_MOD_H_
-#define MOTE_MOD_H_
+#ifndef SKAN_MOD_H_
+#define SKAN_MOD_H_
 
 #include <cstdint>
 
 #include "dsp/util.h"
 
-namespace mote {
+namespace skan {
 
 enum ModTarget {
   MOD_TARGET_POSITION = 0,
@@ -266,6 +266,6 @@ inline float ModulateExponentialKnob(float value, float modulation, float lo, fl
   return Clamp(lo + out * (hi - lo), lo, hi);
 }
 
-}  // namespace mote
+}  // namespace skan
 
-#endif  // MOTE_MOD_H_
+#endif  // SKAN_MOD_H_

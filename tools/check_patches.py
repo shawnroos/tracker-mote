@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Verifies Mote's factory patches with the firmware's own decoder.
+"""Verifies the classic compatibility fixtures with the firmware's own decoder.
 
 Copyright (c) 2026 Mote contributors. MIT License (see LICENSE).
 
@@ -7,7 +7,7 @@ Copyright (c) 2026 Mote contributors. MIT License (see LICENSE).
      firmware byte-for-byte (decode, then encode), so its writer emits the
      serializer's exact wire format.
   2. build/host/patch_decode (nanopb's pb_decode + the generated Patch.pb.c
-     from the pinned tracker-ce) must accept each Mote patch, and the fields
+     from the pinned tracker-ce) must accept each classic patch, and the fields
      it returns must satisfy what PatchImpl::deserialize() and
      Synth::loadPatchByPath() require for the engine described by the JSON
      that tools/psyn_emu.py wrote from the real MOTE.psyn.
@@ -33,7 +33,7 @@ import wave
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import patch_codec as codec  # noqa: E402
-import mote_params  # noqa: E402
+import skan_params  # noqa: E402
 import presets as preset_data  # noqa: E402
 
 from psyn_common import Report
@@ -113,7 +113,7 @@ def firmware_sample_file(card_samples, engine_name, stored_path):
 
 def check_cross_folder(args, code_name, patches):
     """`patches` is {file name: stored sample path}."""
-    print("\n[4] A Mote patch naming a sample in another engine's folder")
+    print("\n[4] A classic patch naming a sample in another engine's folder")
     missing = []
     for rel, line, _why in SOURCE_ANCHORS:
         path = os.path.join(args.tracker_ce, rel)
@@ -125,7 +125,7 @@ def check_cross_folder(args, code_name, patches):
           "engines; a stored path is opened as <samples directory>/<path>"
           % len(SOURCE_ANCHORS), "; ".join(missing))
 
-    # A card laid out like the real one: the CE content plus Mote's folder.
+    # A card laid out like the real one: the CE content plus the reference engine's folder.
     card = os.path.join(args.tmp, "card-samples")
     os.makedirs(card, exist_ok=True)
     for name, target in ((preset_data.CE_SAMPLE_FOLDER,
@@ -325,8 +325,8 @@ def main():
     code, fields = decode(args.decoder, short)
     check(code != 0, "rejects a patch with 3 instead of 4 sample entries (%s)" % fields.get("error"))
 
-    print("\n[3] Mote factory patches")
-    check(len(names) == mote_params.FACTORY_PATCH_COUNT,
+    print("\n[3] Classic compatibility patches")
+    check(len(names) == skan_params.FACTORY_PATCH_COUNT,
           "%d patches: %s" % (len(names), ", ".join(n[:-6] for n in names)))
     preset_files = {p["name"] + ".patch" for p in preset_data.PRESETS}
     decoded = {}

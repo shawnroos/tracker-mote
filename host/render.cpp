@@ -1,10 +1,10 @@
-// Mote host harness: renders the engine to WAV files and checks the output.
+// SKAN host harness: renders the engine to WAV files and checks the output.
 // Copyright (c) 2026 Mote contributors. MIT License (see LICENSE).
 //
 // Usage: render <input.wav> <output-dir>
 //
 // Renders a set of scenes from the input sample with the same engine code
-// that goes into MOTE.psyn (src/mote_engine.h), prints peak / RMS for each,
+// that goes into SKAN.psyn (src/skan_engine.h), prints peak / RMS for each,
 // and fails (non-zero exit) if a scene is silent, clips, contains a
 // non-finite value, or does not differ measurably from the reference scene.
 // Scenes 07-12 show the modulation: for each, the range every target covered
@@ -18,7 +18,7 @@
 #include <string>
 #include <vector>
 
-#include "../src/mote_engine.h"
+#include "../src/skan_engine.h"
 #include "wav.h"
 #include "parity_controls.h"
 
@@ -33,7 +33,7 @@ struct NoteEvent {
 struct Scene {
   const char* name;
   const char* what;
-  mote::Params params;
+  skan::Params params;
   std::vector<NoteEvent> events;
   double seconds;
   float tempo = 120.0f;
@@ -43,8 +43,8 @@ struct Scene {
 // What the modulation did to the first voice during a scene: the lowest and
 // highest value each target took while that voice was sounding.
 struct ModTrace {
-  float lo[mote::kNumModTargets];
-  float hi[mote::kNumModTargets];
+  float lo[skan::kNumModTargets];
+  float hi[skan::kNumModTargets];
   bool any = false;
 };
 
@@ -56,30 +56,30 @@ struct Stats {
 
 constexpr int kVoices = 4;
 
-std::vector<float> RenderScene(const Scene& scene, const mote::SampleView& loaded,
+std::vector<float> RenderScene(const Scene& scene, const skan::SampleView& loaded,
                                ModTrace* trace = nullptr) {
-  const mote::SampleView sample = scene.use_tone ? mote::SampleView() : loaded;
-  std::vector<std::unique_ptr<mote::Engine>> owned;
-  std::vector<mote::Engine*> engine_list;
+  const skan::SampleView sample = scene.use_tone ? skan::SampleView() : loaded;
+  std::vector<std::unique_ptr<skan::Engine>> owned;
+  std::vector<skan::Engine*> engine_list;
   for (int v = 0; v < kVoices; ++v) {
-    owned.push_back(std::make_unique<mote::Engine>(v));
+    owned.push_back(std::make_unique<skan::Engine>(v));
     owned.back()->params = scene.params;
   }
   struct Voices {
-    std::vector<std::unique_ptr<mote::Engine>>& list;
-    mote::Engine& operator[](int i) { return *list[static_cast<size_t>(i)]; }
+    std::vector<std::unique_ptr<skan::Engine>>& list;
+    skan::Engine& operator[](int i) { return *list[static_cast<size_t>(i)]; }
   } engines{owned};
   std::vector<int> voice_note(kVoices, -1);
   int next_voice = 0;
 
-  const int total = static_cast<int>(scene.seconds * mote::kSampleRate);
+  const int total = static_cast<int>(scene.seconds * skan::kSampleRate);
   std::vector<float> out(static_cast<size_t>(total) * 2, 0.0f);
   size_t event = 0;
-  float l[mote::kMaxBlockSize], r[mote::kMaxBlockSize];
+  float l[skan::kMaxBlockSize], r[skan::kMaxBlockSize];
 
-  for (int start = 0; start < total; start += mote::kMaxBlockSize) {
-    const int n = std::min(mote::kMaxBlockSize, total - start);
-    const double now = start / static_cast<double>(mote::kSampleRate);
+  for (int start = 0; start < total; start += skan::kMaxBlockSize) {
+    const int n = std::min(skan::kMaxBlockSize, total - start);
+    const double now = start / static_cast<double>(skan::kSampleRate);
     while (event < scene.events.size() && scene.events[event].time <= now) {
       const NoteEvent& e = scene.events[event++];
       if (e.note < 0) {
@@ -100,7 +100,7 @@ std::vector<float> RenderScene(const Scene& scene, const mote::SampleView& loade
       }
       engines[v].Render(sample, l, r, n, scene.tempo);
       if (v == 0 && trace) {
-        for (int t = 0; t < mote::kNumModTargets; ++t) {
+        for (int t = 0; t < skan::kNumModTargets; ++t) {
           const float value = engines[v].modulated(t);
           trace->lo[t] = trace->any ? std::min(trace->lo[t], value) : value;
           trace->hi[t] = trace->any ? std::max(trace->hi[t], value) : value;
@@ -156,7 +156,7 @@ double Brightness(const std::vector<float>& x) {
 bool WriteFloatStereo(const std::string& path, const std::vector<float>& x) {
   host::Wav wav;
   wav.channels = 2;
-  wav.sample_rate = static_cast<int>(mote::kSampleRate);
+  wav.sample_rate = static_cast<int>(skan::kSampleRate);
   wav.data.resize(x.size());
   for (size_t i = 0; i < x.size(); ++i) {
     float v = x[i] * 32767.0f;
@@ -179,9 +179,9 @@ int main(int argc, char** argv) {
     return 2;
   }
   const std::string out_dir = argv[2];
-  const mote::SampleView sample = mote::SampleView::Make(
+  const skan::SampleView sample = skan::SampleView::Make(
       input.data.data(), static_cast<uint32_t>(input.data.size()),
-      input.channels, input.sample_rate, 60, mote::kSampleRate);
+      input.channels, input.sample_rate, 60, skan::kSampleRate);
   std::printf("input: %s  frames=%zu channels=%d rate=%d\n", argv[1],
               input.frames(), input.channels, input.sample_rate);
 
@@ -215,7 +215,7 @@ int main(int argc, char** argv) {
     s.params.jitter = 1.0f;
     s.params.pitch_random = 0.25f;
     s.params.spread = 1.0f;
-    s.params.direction = mote::GRAIN_DIRECTION_BOTH;
+    s.params.direction = skan::GRAIN_DIRECTION_BOTH;
     s.events = {{0.0, 60, 0.9f}, {0.5, 67, 0.8f}, {1.0, 72, 0.8f}, {4.5, -1, 0.0f}};
     scenes.push_back(s);
   }
@@ -245,7 +245,7 @@ int main(int argc, char** argv) {
   }
   {
     Scene s{"06_free_mode_stabs", "free trigger mode, short notes", {}, {}, 4.0};
-    s.params.trigger_mode = mote::TRIGGER_MODE_FREE;
+    s.params.trigger_mode = skan::TRIGGER_MODE_FREE;
     s.params.density = 24.0f;
     s.params.release = 0.2f;
     s.events = {{0.0, 60, 0.9f}, {0.4, -1, 0.0f}, {1.0, 63, 0.9f}, {1.4, -1, 0.0f},
@@ -298,30 +298,30 @@ int main(int argc, char** argv) {
   // default scene and require a measurable change.
   struct Tweak {
     const char* name;
-    void (*apply)(mote::Params*);
+    void (*apply)(skan::Params*);
   };
   const Tweak tweaks[] = {
-      {"position 0.25 -> 0.75", [](mote::Params* p) { p->position = 0.75f; }},
-      {"size 0.15 -> 0.02", [](mote::Params* p) { p->size = 0.02f; }},
-      {"density 16 -> 80", [](mote::Params* p) { p->density = 80.0f; }},
-      {"pitch 0 -> +7", [](mote::Params* p) { p->pitch = 7.0f; }},
-      {"fine 0 -> +50", [](mote::Params* p) { p->fine = 50.0f; }},
-      {"texture 0.66 -> 0.0", [](mote::Params* p) { p->texture = 0.0f; }},
-      {"pos random 0.1 -> 1", [](mote::Params* p) { p->position_random = 1.0f; }},
-      {"size random 0 -> 1", [](mote::Params* p) { p->size_random = 1.0f; }},
-      {"pitch random 0 -> 0.5", [](mote::Params* p) { p->pitch_random = 0.5f; }},
-      {"jitter 0.2 -> 1", [](mote::Params* p) { p->jitter = 1.0f; }},
-      {"spread 0.5 -> 0", [](mote::Params* p) { p->spread = 0.0f; }},
-      {"scan 0 -> 1", [](mote::Params* p) { p->scan = 1.0f; }},
-      {"cutoff off -> 500", [](mote::Params* p) { p->cutoff = 500.0f; }},
-      {"resonance (at 500 Hz)", [](mote::Params* p) { p->cutoff = 500.0f; p->resonance = 0.95f; }},
-      {"key track (at 500 Hz)", [](mote::Params* p) { p->cutoff = 500.0f; p->key_track = 1.0f; }},
-      {"attack 0.02 -> 1.5", [](mote::Params* p) { p->attack = 1.5f; }},
-      {"decay/sustain -> 0.2/0.1", [](mote::Params* p) { p->decay = 0.2f; p->sustain = 0.1f; }},
-      {"release 0.6 -> 0.05", [](mote::Params* p) { p->release = 0.05f; }},
-      {"trigger retrig -> free", [](mote::Params* p) { p->trigger_mode = mote::TRIGGER_MODE_FREE; }},
-      {"direction fwd -> rev", [](mote::Params* p) { p->direction = mote::GRAIN_DIRECTION_REVERSE; }},
-      {"volume 1 -> 0.5", [](mote::Params* p) { p->volume = 0.5f; }},
+      {"position 0.25 -> 0.75", [](skan::Params* p) { p->position = 0.75f; }},
+      {"size 0.15 -> 0.02", [](skan::Params* p) { p->size = 0.02f; }},
+      {"density 16 -> 80", [](skan::Params* p) { p->density = 80.0f; }},
+      {"pitch 0 -> +7", [](skan::Params* p) { p->pitch = 7.0f; }},
+      {"fine 0 -> +50", [](skan::Params* p) { p->fine = 50.0f; }},
+      {"texture 0.66 -> 0.0", [](skan::Params* p) { p->texture = 0.0f; }},
+      {"pos random 0.1 -> 1", [](skan::Params* p) { p->position_random = 1.0f; }},
+      {"size random 0 -> 1", [](skan::Params* p) { p->size_random = 1.0f; }},
+      {"pitch random 0 -> 0.5", [](skan::Params* p) { p->pitch_random = 0.5f; }},
+      {"jitter 0.2 -> 1", [](skan::Params* p) { p->jitter = 1.0f; }},
+      {"spread 0.5 -> 0", [](skan::Params* p) { p->spread = 0.0f; }},
+      {"scan 0 -> 1", [](skan::Params* p) { p->scan = 1.0f; }},
+      {"cutoff off -> 500", [](skan::Params* p) { p->cutoff = 500.0f; }},
+      {"resonance (at 500 Hz)", [](skan::Params* p) { p->cutoff = 500.0f; p->resonance = 0.95f; }},
+      {"key track (at 500 Hz)", [](skan::Params* p) { p->cutoff = 500.0f; p->key_track = 1.0f; }},
+      {"attack 0.02 -> 1.5", [](skan::Params* p) { p->attack = 1.5f; }},
+      {"decay/sustain -> 0.2/0.1", [](skan::Params* p) { p->decay = 0.2f; p->sustain = 0.1f; }},
+      {"release 0.6 -> 0.05", [](skan::Params* p) { p->release = 0.05f; }},
+      {"trigger retrig -> free", [](skan::Params* p) { p->trigger_mode = skan::TRIGGER_MODE_FREE; }},
+      {"direction fwd -> rev", [](skan::Params* p) { p->direction = skan::GRAIN_DIRECTION_REVERSE; }},
+      {"volume 1 -> 0.5", [](skan::Params* p) { p->volume = 0.5f; }},
   };
   std::printf("\nsingle-parameter sensitivity (relative difference from default):\n");
   for (const Tweak& tweak : tweaks) {
@@ -352,7 +352,7 @@ int main(int argc, char** argv) {
   // the modulation switched off. A routed target must move, an unrouted one
   // must stay exactly on its knob, and the audio must change.
   std::vector<Scene> mod_scenes;
-  const auto lfo = [](mote::Params* p, int index, float rate, int shape, int target,
+  const auto lfo = [](skan::Params* p, int index, float rate, int shape, int target,
                       float depth, bool sync = false, bool retrigger = true) {
     p->lfo[index].rate = rate;
     p->lfo[index].shape = shape;
@@ -365,7 +365,7 @@ int main(int argc, char** argv) {
     Scene s{"07_lfo1_sine_position", "LFO 1 sine 0.5 Hz -> Position +/-30 %", {}, {}, 6.0};
     s.params.position = 0.5f;
     s.params.position_random = 0.02f;
-    lfo(&s.params, 0, 0.5f, mote::LFO_SHAPE_SINE, mote::MOD_TARGET_POSITION, 0.3f);
+    lfo(&s.params, 0, 0.5f, skan::LFO_SHAPE_SINE, skan::MOD_TARGET_POSITION, 0.3f);
     s.events = {{0.0, 60, 0.8f}, {5.0, -1, 0.0f}};
     mod_scenes.push_back(s);
   }
@@ -379,7 +379,7 @@ int main(int argc, char** argv) {
     s.params.size = 0.12f;
     s.params.density = 20.0f;
     s.params.texture = 0.0f;
-    lfo(&s.params, 0, 1.0f, mote::LFO_SHAPE_SQUARE, mote::MOD_TARGET_PITCH, 7.0f / 24.0f, true);
+    lfo(&s.params, 0, 1.0f, skan::LFO_SHAPE_SQUARE, skan::MOD_TARGET_PITCH, 7.0f / 24.0f, true);
     s.events = {{0.0, 60, 0.8f}, {3.5, -1, 0.0f}};
     mod_scenes.push_back(s);
   }
@@ -387,8 +387,8 @@ int main(int argc, char** argv) {
     Scene s{"09_lfo2_sh_density_lfo1_texture", "LFO 2 S&H 4 Hz -> Density, LFO 1 smooth random -> Texture",
             {}, {}, 6.0};
     s.params.size = 0.05f;
-    lfo(&s.params, 1, 4.0f, mote::LFO_SHAPE_SAMPLE_HOLD, mote::MOD_TARGET_DENSITY, 0.4f);
-    lfo(&s.params, 0, 1.5f, mote::LFO_SHAPE_SMOOTH_RANDOM, mote::MOD_TARGET_TEXTURE, 0.6f, false, false);
+    lfo(&s.params, 1, 4.0f, skan::LFO_SHAPE_SAMPLE_HOLD, skan::MOD_TARGET_DENSITY, 0.4f);
+    lfo(&s.params, 0, 1.5f, skan::LFO_SHAPE_SMOOTH_RANDOM, skan::MOD_TARGET_TEXTURE, 0.6f, false, false);
     s.events = {{0.0, 60, 0.8f}, {5.0, -1, 0.0f}};
     mod_scenes.push_back(s);
   }
@@ -400,9 +400,9 @@ int main(int argc, char** argv) {
     s.params.env[0].attack = 0.003f;
     s.params.env[0].decay = 0.4f;
     s.params.env[0].sustain = 0.0f;
-    s.params.env[0].depth[mote::MOD_TARGET_PITCH] = 0.5f;
-    s.params.env[0].depth[mote::MOD_TARGET_DENSITY] = 0.5f;
-    s.params.env[0].depth[mote::MOD_TARGET_SIZE] = -0.08f;
+    s.params.env[0].depth[skan::MOD_TARGET_PITCH] = 0.5f;
+    s.params.env[0].depth[skan::MOD_TARGET_DENSITY] = 0.5f;
+    s.params.env[0].depth[skan::MOD_TARGET_SIZE] = -0.08f;
     s.events = {{0.0, 60, 0.9f}, {1.0, -1, 0.0f}, {1.5, 55, 0.9f}, {2.5, -1, 0.0f},
                 {3.0, 67, 0.9f}, {4.0, -1, 0.0f}};
     mod_scenes.push_back(s);
@@ -413,21 +413,21 @@ int main(int argc, char** argv) {
     s.params.position_random = 0.02f;
     s.params.env[1].attack = 2.0f;
     s.params.env[1].sustain = 1.0f;
-    s.params.env[1].depth[mote::MOD_TARGET_POSITION] = 0.5f;
+    s.params.env[1].depth[skan::MOD_TARGET_POSITION] = 0.5f;
     s.events = {{0.0, 60, 0.8f}, {4.5, -1, 0.0f}};
     mod_scenes.push_back(s);
   }
   {
     Scene s{"12_all_sources", "both LFOs and both envelopes routed, 3 notes", {}, {}, 6.0};
-    lfo(&s.params, 0, 0.3f, mote::LFO_SHAPE_TRIANGLE, mote::MOD_TARGET_POSITION, 0.25f, false, false);
-    lfo(&s.params, 1, 2.6f, mote::LFO_SHAPE_SAW, mote::MOD_TARGET_SIZE, 0.15f, true);
+    lfo(&s.params, 0, 0.3f, skan::LFO_SHAPE_TRIANGLE, skan::MOD_TARGET_POSITION, 0.25f, false, false);
+    lfo(&s.params, 1, 2.6f, skan::LFO_SHAPE_SAW, skan::MOD_TARGET_SIZE, 0.15f, true);
     s.params.env[0].attack = 0.003f;
     s.params.env[0].decay = 0.3f;
-    s.params.env[0].depth[mote::MOD_TARGET_PITCH] = 0.25f;
-    s.params.env[0].depth[mote::MOD_TARGET_DENSITY] = 0.3f;
+    s.params.env[0].depth[skan::MOD_TARGET_PITCH] = 0.25f;
+    s.params.env[0].depth[skan::MOD_TARGET_DENSITY] = 0.3f;
     s.params.env[1].attack = 1.0f;
     s.params.env[1].sustain = 1.0f;
-    s.params.env[1].depth[mote::MOD_TARGET_TEXTURE] = -0.4f;
+    s.params.env[1].depth[skan::MOD_TARGET_TEXTURE] = -0.4f;
     s.events = {{0.0, 60, 0.9f}, {0.5, 67, 0.8f}, {1.0, 72, 0.8f}, {4.5, -1, 0.0f}};
     mod_scenes.push_back(s);
   }
@@ -448,9 +448,9 @@ int main(int argc, char** argv) {
   script.close();
   if (!script) return 2;
 
-  const char* target_names[mote::kNumModTargets] = {"Position", "Size", "Texture", "Pitch",
+  const char* target_names[skan::kNumModTargets] = {"Position", "Size", "Texture", "Pitch",
                                                     "Density"};
-  const char* target_format[mote::kNumModTargets] = {"%.3f..%.3f", "%.0f..%.0f ms",
+  const char* target_format[skan::kNumModTargets] = {"%.3f..%.3f", "%.0f..%.0f ms",
                                                      "%.2f..%.2f", "%+.1f..%+.1f st",
                                                      "%.1f..%.1f Hz"};
   std::printf("\nmodulation scenes:\n%-32s %8s %8s %10s  %s\n", "scene", "peak", "rms",
@@ -459,11 +459,11 @@ int main(int argc, char** argv) {
     ModTrace trace;
     const std::vector<float> out = RenderScene(scene, sample, &trace);
     Scene plain = scene;
-    for (int i = 0; i < mote::kNumLfos; ++i) {
-      plain.params.lfo[i].destination = mote::kLfoDestinationOff;
+    for (int i = 0; i < skan::kNumLfos; ++i) {
+      plain.params.lfo[i].destination = skan::kLfoDestinationOff;
     }
-    for (int i = 0; i < mote::kNumModEnvelopes; ++i) {
-      for (int t = 0; t < mote::kNumModTargets; ++t) {
+    for (int i = 0; i < skan::kNumModEnvelopes; ++i) {
+      for (int t = 0; t < skan::kNumModTargets; ++t) {
         plain.params.env[i].depth[t] = 0.0f;
       }
     }
@@ -482,20 +482,20 @@ int main(int argc, char** argv) {
       ok = false;
     }
     // Which targets this scene routes.
-    bool routed[mote::kNumModTargets] = {false, false, false, false, false};
-    for (int i = 0; i < mote::kNumLfos; ++i) {
-      const mote::LfoParams& p = scene.params.lfo[i];
+    bool routed[skan::kNumModTargets] = {false, false, false, false, false};
+    for (int i = 0; i < skan::kNumLfos; ++i) {
+      const skan::LfoParams& p = scene.params.lfo[i];
       if (p.destination > 0 && p.depth != 0.0f) {
         routed[p.destination - 1] = true;
       }
     }
-    for (int i = 0; i < mote::kNumModEnvelopes; ++i) {
-      for (int t = 0; t < mote::kNumModTargets; ++t) {
+    for (int i = 0; i < skan::kNumModEnvelopes; ++i) {
+      for (int t = 0; t < skan::kNumModTargets; ++t) {
         routed[t] = routed[t] || scene.params.env[i].depth[t] != 0.0f;
       }
     }
-    for (int t = 0; t < mote::kNumModTargets; ++t) {
-      const float scale = t == mote::MOD_TARGET_SIZE ? 1000.0f : 1.0f;
+    for (int t = 0; t < skan::kNumModTargets; ++t) {
+      const float scale = t == skan::MOD_TARGET_SIZE ? 1000.0f : 1.0f;
       const bool moved = trace.hi[t] != trace.lo[t];
       if (routed[t]) {
         char range[64];
@@ -528,12 +528,12 @@ int main(int argc, char** argv) {
     const std::vector<float> out = RenderScene(mod_scenes[1], sample);
     const auto pitch_at = [&out](double seconds, double expect) {
       std::vector<float> window;
-      const size_t start = static_cast<size_t>(seconds * mote::kSampleRate);
+      const size_t start = static_cast<size_t>(seconds * skan::kSampleRate);
       for (size_t i = start; i < start + 4096; ++i) {
         window.push_back(out[i * 2]);
       }
-      const int lag_min = static_cast<int>(mote::kSampleRate / (expect * 1.7));
-      const int lag_max = static_cast<int>(mote::kSampleRate / (expect * 0.6));
+      const int lag_min = static_cast<int>(skan::kSampleRate / (expect * 1.7));
+      const int lag_max = static_cast<int>(skan::kSampleRate / (expect * 0.6));
       double best = -1.0;
       int best_lag = lag_min;
       for (int lag = lag_min; lag <= lag_max; ++lag) {
@@ -547,7 +547,7 @@ int main(int argc, char** argv) {
           best_lag = lag;
         }
       }
-      return mote::kSampleRate / best_lag;
+      return skan::kSampleRate / best_lag;
     };
     const double up_expect = 261.63 * std::pow(2.0, 7.0 / 12.0);
     const double down_expect = 261.63 * std::pow(2.0, -7.0 / 12.0);

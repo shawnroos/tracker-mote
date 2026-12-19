@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Plays Mote's presets through the real MOTE.psyn, checks them, and writes
+"""Plays SKAN's presets through the actual ARM plugin, checks them, and writes
 an audition WAV per preset plus an index page.
 
 Copyright (c) 2026 Mote contributors. MIT License (see LICENSE).
@@ -55,7 +55,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import patch_codec  # noqa: E402
 import presets as preset_data  # noqa: E402
-from mote_params import SPACE_PATCH_COUNT
+from skan_params import SPACE_PATCH_COUNT
 
 SAMPLE_RATE = 44100
 BLOCK = 128
@@ -257,14 +257,14 @@ def load_emulator():
     return emu
 
 
-def resolve_sample(path, code_name, mote_samples, ce_samples):
+def resolve_sample(path, code_name, skan_samples, ce_samples):
     """The file a patch's sample path names. The firmware opens
     /System/Synths/Samples/<path>; the bundle's own samples are in
-    `mote_samples`, everything else must be in the CE SD-card content."""
+    `skan_samples`, everything else must be in the CE SD-card content."""
     folder, _, leaf = path.partition("/")
     if not leaf or "/" in leaf or ".." in path:
         return None
-    local = os.path.join(mote_samples, leaf) if folder == code_name else \
+    local = os.path.join(skan_samples, leaf) if folder == code_name else \
         os.path.join(ce_samples, folder, leaf)
     return local if os.path.isfile(local) else None
 
@@ -276,7 +276,7 @@ MOD_DEPTHS = (["LFO %d Depth" % i for i in (1, 2)] +
 class Player:
     """One emulated Tracker synth part with a patch loaded."""
 
-    def __init__(self, emu, psyn, patch_bytes, mote_samples, ce_samples):
+    def __init__(self, emu, psyn, patch_bytes, skan_samples, ce_samples):
         self.emu = emu
         m = emu.Machine(psyn)
         self.m = m
@@ -298,14 +298,20 @@ class Player:
             self.values = [p["default"] for p in self.params]
         if self.reset:
             self.problems.append("reset on load: %s" % "; ".join(self.reset))
+        if m.header.code_name == "SKAN":
+            m.patch_values.update(enumerate(self.values))
+            self.meta = meta = m.create_metadata()
+            self.ids = {d["name"]: pid for pid, d in meta["params"].items()}
         self.engine_count = len(meta["params"])
         for pid in range(self.engine_count):
             m.set_param(self.voices, pid, self.values[pid])
         # The firmware's own switch, after the engine's parameters.
         self.voice_sleep = len(self.values) <= self.engine_count or \
             self.values[self.engine_count] != 0.0
+        if m.header.code_name == "SKAN":
+            self.voice_sleep = bool(m.patch_values[self.engine_count])
         self.sample_path = patch["samples"][0]["filePath"]
-        local = resolve_sample(self.sample_path, m.header.code_name, mote_samples, ce_samples)
+        local = resolve_sample(self.sample_path, m.header.code_name, skan_samples, ce_samples)
         if local is None:
             # What the device does: the slot stays empty, the tone plays.
             self.problems.append("sample %s not found" % self.sample_path)
@@ -321,7 +327,7 @@ class Player:
         self.m.set_param(self.voices, pid, value)
 
     def remove_modulation(self):
-        if self.m.header.code_name == "MOTE3":
+        if self.m.header.code_name in ("SKAN", "MOTE3"):
             for pid in (27, 29, 35, 37, 43, 45, 51, 53):
                 if self.values[pid - 1] != 15:
                     self.set(self.meta["params"][pid]["name"], 0.0)
@@ -442,7 +448,7 @@ def job_preset(job):
     p = player()
     out["problems"] += p.problems
     out["voice_sleep"] = p.voice_sleep
-    if p.m.header.code_name == "MOTE3":
+    if p.m.header.code_name in ("SKAN", "MOTE3"):
         out["routes"] = ["%s to %s (%+.0f%%)" % (p.meta["params"][i]["name"].split(" Dest")[0],
                          p.m.format_param(i, p.values[i]), p.values[i+1]*100)
                          for i in (26, 28, 34, 36, 42, 44, 50, 52) if p.values[i]]
@@ -522,7 +528,7 @@ def run_job(job):
 # ---------------------------------------------------------------------------
 # Index page
 # ---------------------------------------------------------------------------
-def write_index(path, presets, results, summary):
+def write_index(path, presets, results, summary, binary):
     e = html.escape
     rows = []
     number = 0
@@ -571,7 +577,7 @@ the sound by %(mod).1f dB (grain randomness alone: %(ctl).1f dB; see REPORT.md f
                 "rms": r["stats"]["gated_rms"], "mod": r["mod_db"], "ctl": r["control_db"]})
     page = """<!doctype html>
 <html lang="en"><head><meta charset="utf-8">
-<title>Mote presets: audition</title>
+<title>%(title)s presets: audition</title>
 <style>
 body { font: 15px/1.45 -apple-system, "Segoe UI", sans-serif; max-width: 60rem; margin: 2rem auto; padding: 0 1rem; color: #222; }
 h2 { margin-top: 2.5rem; border-bottom: 1px solid #ccc; }
@@ -583,8 +589,8 @@ ul { margin: 0; padding-left: 1.1rem; }
 audio { height: 28px; vertical-align: middle; }
 .small { color: #666; font-size: 13px; }
 </style></head><body>
-<h1>Mote presets: audition</h1>
-<p>%(count)d presets, each played through the emulated <code>MOTE.psyn</code> (the ARM binary that ships)
+<h1>%(title)s presets: audition</h1>
+<p>%(count)d presets, each played through the emulated <code>%(binary)s</code> (the ARM binary that ships)
 with the Tracker CE sample it names. The second player of each preset is the same performance with
 every LFO and envelope depth set to 0, to hear what the modulation does. Notes are MIDI numbers; 60
 is the note the Tracker shows as C5. %(summary)s</p>
@@ -592,9 +598,9 @@ is the note the Tracker shows as C5. %(summary)s</p>
 own mixer, effects and output stage are not in them.</p>
 %(rows)s
 </body></html>
-""" % {"count": len(presets), "summary": e(summary), "rows": "\n".join(rows)}
+""" % {"binary": e(binary), "title": e(os.path.splitext(binary)[0]), "count": len(presets), "summary": e(summary), "rows": "\n".join(rows)}
     if any("routes" in r for r in results.values()):
-        page = page.replace("MOTE.psyn", "MOTE3.psyn").replace(
+        page = page.replace(
             "every LFO and envelope depth", "every non-amplitude modulation depth")
     with open(path, "w", encoding="utf-8") as f:
         f.write(page)
@@ -605,7 +611,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--psyn", required=True)
     parser.add_argument("--patches", required=True, help="directory of the bundle's .patch files")
-    parser.add_argument("--samples", required=True, help="the bundle's own samples (MOTE/)")
+    parser.add_argument("--samples", required=True, help="the bundle's own samples (SKAN/)")
     parser.add_argument("--ce-samples", required=True,
                         help="sd-card/System/Synths/Samples of the pinned tracker-ce")
     parser.add_argument("--out", required=True, help="directory for the WAVs and index.html")
@@ -618,7 +624,7 @@ def main():
 
     emu = load_emulator()
     report = emu.Report()
-    space = os.path.basename(args.psyn) == "MOTE3.psyn"
+    space = os.path.basename(args.psyn) in ("SKAN.psyn", "MOTE3.psyn")
     presets = preset_data.PRESETS
     if space:
         import space_sounds
@@ -851,7 +857,7 @@ def main():
                  "near-duplicate" % (victim["name"], d))
 
     os.makedirs(args.out, exist_ok=True)
-    write_index(os.path.join(args.out, "index.html"), presets, by_preset, summary)
+    write_index(os.path.join(args.out, "index.html"), presets, by_preset, summary, os.path.basename(args.psyn))
     print("\n        %d audition WAVs, their no-modulation twins and index.html written to %s"
           % (len(by_preset), os.path.relpath(args.out)))
     with open(args.json, "w") as out:

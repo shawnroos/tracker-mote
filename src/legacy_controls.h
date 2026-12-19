@@ -7,20 +7,20 @@ constexpr int kReverb = 15;
 constexpr int kLfo = 22;
 constexpr int kEnv = 38;
 constexpr int kStride = 8;
-constexpr int kAmp = static_cast<int>(mote::Destination::Amp);
+constexpr int kAmp = static_cast<int>(skan::Destination::Amp);
 constexpr const char* destinations[] = {
     "Off", "Position", "Size", "Texture", "Pitch", "Density", "Fine",
     "Pos Random", "Size Random", "Pitch Random", "Jitter", "Stereo Spread",
     "Scan", "Cutoff", "Resonance", "Amp"
 };
-static_assert(std::size(destinations) == mote::kDestinationCount);
+static_assert(std::size(destinations) == skan::kDestinationCount);
 struct EffectControl {
     const char* name;
-    float mote::Space::*field;
+    float skan::Space::*field;
 };
 constexpr EffectControl effect[] = {
-    {"Reverb Mix", &mote::Space::mix}, {"Decay", &mote::Space::decay},
-    {"Tone", &mote::Space::tone}, {"Diffusion", &mote::Space::diffusion}
+    {"Reverb Mix", &skan::Space::mix}, {"Decay", &skan::Space::decay},
+    {"Tone", &skan::Space::tone}, {"Diffusion", &skan::Space::diffusion}
 };
 
 // The first four controls in each group have the original DSP units.
@@ -51,7 +51,7 @@ Param describe(int id) {
         const auto& control = effect[id - kReverb];
         Param p{};
         p.displayName = control.name;
-        p.defaultValue = mote::Space{}.*control.field;
+        p.defaultValue = skan::Space{}.*control.field;
         p.minValue = 0;
         p.maxValue = 1;
         p.valueFormatter = sdk::createPercentFormatter();
@@ -62,12 +62,12 @@ Param describe(int id) {
     const int group = (id - kLfo) / kStride;
     if (offset < 4) {
         auto p = definition(original(id));
-        if (group == 2) p.defaultValue = mote::kSpecs[15 + offset].initial;
+        if (group == 2) p.defaultValue = skan::kSpecs[15 + offset].initial;
         // In the second LFO, Sync is now at id 32, not 30.
         if (group < 2 && offset == 0) {
             p.valueFormatter = [id](const Patch& patch, float v) -> std::string {
                 if (patch.getParamValue(id + 2).value_or(0) >= 0.5f)
-                    return mote::kLfoDivisionNames[mote::LfoDivisionIndex(v)];
+                    return skan::kLfoDivisionNames[skan::LfoDivisionIndex(v)];
                 return v < 10 ? fmt::format("{:.2f} Hz", v) : fmt::format("{:.1f} Hz", v);
             };
         }
@@ -79,47 +79,47 @@ Param describe(int id) {
     p.displayName = fmt::format("{} {} {} {}", group < 2 ? "LFO" : "Env", group % 2 + 1,
                                 dest ? "Dest" : "Depth", offset < 6 ? "A" : "B");
     p.minValue = dest ? 0 : -1;
-    p.maxValue = dest ? mote::kDestinationCount - 1 : 1;
+    p.maxValue = dest ? skan::kDestinationCount - 1 : 1;
     p.defaultValue = amp ? (dest ? kAmp : 1) : 0;
     p.isEnum = dest;
     if (dest) {
         p.valueFormatter = [](const Patch&, float v) {
-            return std::string(destinations[toIndex(v, mote::kDestinationCount - 1)]);
+            return std::string(destinations[toIndex(v, skan::kDestinationCount - 1)]);
         };
     } else {
         p.valueFormatter = [id](const Patch& patch, float v) -> std::string {
-            int target = toIndex(patch.getParamValue(id - 1).value_or(0), mote::kDestinationCount - 1);
-            return formatDepth(v, target == static_cast<int>(mote::Destination::Pitch));
+            int target = toIndex(patch.getParamValue(id - 1).value_or(0), skan::kDestinationCount - 1);
+            return formatDepth(v, target == static_cast<int>(skan::Destination::Pitch));
         };
     }
     return p;
 }
 
-inline void set(mote::Engine& engine, mote::Space& space, int id, float v) {
+inline void set(skan::Engine& engine, skan::Space& space, int id, float v) {
     if (id == kFreeze || id == kShimmer) {
-        if (!mote::IsFinite(v)) v = 0;
+        if (!skan::IsFinite(v)) v = 0;
         if (id == kFreeze) space.freeze = v >= 0.5f;
-        else space.shimmer = mote::Clamp(v, 0, 1);
+        else space.shimmer = skan::Clamp(v, 0, 1);
         return;
     }
     if (id >= kReverb && id < kReverb + 4) {
         const auto field = effect[id - kReverb].field;
-        space.*field = mote::IsFinite(v) ? mote::Clamp(v, 0, 1) : mote::Space{}.*field;
+        space.*field = skan::IsFinite(v) ? skan::Clamp(v, 0, 1) : skan::Space{}.*field;
         return;
     }
     const int offset = (id - kLfo) % kStride;
     if (id < kLfo || offset < 4) {
-        if (id >= kEnv && id < kEnv + 4 && !mote::IsFinite(v))
-            v = mote::kSpecs[15 + offset].initial;
-        mote::ApplyParam(engine.params, mote::kSpecs[original(id)], v);
+        if (id >= kEnv && id < kEnv + 4 && !skan::IsFinite(v))
+            v = skan::kSpecs[15 + offset].initial;
+        skan::ApplyParam(engine.params, skan::kSpecs[original(id)], v);
         return;
     }
     const int group = (id - kLfo) / kStride;
     auto& route = engine.router.routing.sends[group][(offset - 4) / 2];
-    if (!mote::IsFinite(v)) v = group == 2 && offset < 6 ? (offset == 4 ? kAmp : 1) : 0;
+    if (!skan::IsFinite(v)) v = group == 2 && offset < 6 ? (offset == 4 ? kAmp : 1) : 0;
     if (offset % 2 == 0)
-        route.destination = static_cast<mote::Destination>(toIndex(v, mote::kDestinationCount - 1));
+        route.destination = static_cast<skan::Destination>(toIndex(v, skan::kDestinationCount - 1));
     else
-        route.depth = mote::Clamp(v, -1, 1);
+        route.depth = skan::Clamp(v, -1, 1);
 }
 } // namespace routed

@@ -1,4 +1,4 @@
-"""Mote's parameter contract: the golden (id, name, min, max, default) table.
+"""SKAN's classic compatibility contract: the golden (id, name, min, max, default) table.
 
 Copyright (c) 2026 Mote contributors. MIT License (see LICENSE).
 

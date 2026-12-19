@@ -29,12 +29,12 @@
 // -----------------------------------------------------------------------------
 //
 
-// Adapted for Mote from Tracker CE's ReverbModelMutable (24e7d401).
+// Adapted for SKAN from Tracker CE's ReverbModelMutable (24e7d401).
 // Fixed 44.1 kHz stereo tank. One set of lines per part, not per voice.
 #pragma once
 #include "util.h"
 
-namespace mote {
+namespace skan {
 struct Space {
   float mix = 0, decay = 0.55f, tone = 0.55f, diffusion = 0.6f;
   float shimmer = 0, freeze = 0;
@@ -152,4 +152,4 @@ class Reverb {
     if (mix_ == 0 && !space.freeze) Reset();
   }
 };
-}  // namespace mote
+}  // namespace skan

@@ -1,8 +1,8 @@
-"""Revoice the verified 0.2 bank for Mote 3. Never rewrite a user's patches."""
+"""Build the ID 78 reference bank used by SKAN. Never rewrite a user's patches."""
 from pathlib import Path
 import patch_codec as codec
 import space_sounds
-from mote_params import SPACE_PATCH_COUNT
+from skan_params import SPACE_PATCH_COUNT
 from make_patches import build_patch
 from emu.firmware import firmware_deserialize, firmware_params
 from emu.machine import Machine

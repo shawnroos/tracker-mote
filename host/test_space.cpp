@@ -1,6 +1,6 @@
 // Exercise the actual shared effect and routes, independently of the SDK.
-#include "mote_engine.h"
-#include "dsp/mote_reverb.h"
+#include "skan_engine.h"
+#include "dsp/skan_reverb.h"
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -8,7 +8,7 @@
 #include <cstdlib>
 
 namespace {
-using namespace mote;
+using namespace skan;
 #define CHECK(x) do { if (!(x)) { std::fprintf(stderr, "FAIL %d: %s\n", __LINE__, #x); std::exit(1); } } while (0)
 constexpr int N = 128;
 using Block = std::array<float, N>;

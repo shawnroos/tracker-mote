@@ -1,3 +1,5 @@
+> Archived for SKAN compatibility tests. For the current instrument, see the [SKAN guide](../../INSTALL.md).
+
 # Brief: 20 Mote factory presets (after 0.2.0)
 
 Start only after Mote 0.2.0 (`BRIEF-0.2.md`) is merged and verified; presets use the 0.2.0 parameter set, including the LFOs and modulation envelopes.

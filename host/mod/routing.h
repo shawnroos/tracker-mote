@@ -1,4 +1,4 @@
-// routing — Mote modulation tests. MIT License (see LICENSE).
+// routing — SKAN modulation tests. MIT License (see LICENSE).
 #pragma once
 
 #include "fixtures.h"
@@ -12,8 +12,8 @@ struct Route {
 };
 
 const Route kRoutes[] = {
-    {"LFO 1", [](Engine* e, int t, float d) { SetLfo(e, 0, 3.0f, mote::LFO_SHAPE_SQUARE, t + 1, d); }},
-    {"LFO 2", [](Engine* e, int t, float d) { SetLfo(e, 1, 3.0f, mote::LFO_SHAPE_SQUARE, t + 1, d); }},
+    {"LFO 1", [](Engine* e, int t, float d) { SetLfo(e, 0, 3.0f, skan::LFO_SHAPE_SQUARE, t + 1, d); }},
+    {"LFO 2", [](Engine* e, int t, float d) { SetLfo(e, 1, 3.0f, skan::LFO_SHAPE_SQUARE, t + 1, d); }},
     {"Env 1", [](Engine* e, int t, float d) {
        e->params.env[0].attack = 0.002f;
        e->params.env[0].sustain = 1.0f;
@@ -29,24 +29,24 @@ const Route kRoutes[] = {
 
 float KnobValue(const Engine& e, int target) {
   switch (target) {
-    case mote::MOD_TARGET_POSITION: return e.params.position;
-    case mote::MOD_TARGET_SIZE: return e.params.size;
-    case mote::MOD_TARGET_TEXTURE: return e.params.texture;
-    case mote::MOD_TARGET_PITCH: return e.params.pitch;
+    case skan::MOD_TARGET_POSITION: return e.params.position;
+    case skan::MOD_TARGET_SIZE: return e.params.size;
+    case skan::MOD_TARGET_TEXTURE: return e.params.texture;
+    case skan::MOD_TARGET_PITCH: return e.params.pitch;
     default: return e.params.density;
   }
 }
 
 void TestRouting(const Buffer& noise) {
   std::printf("routing: a target moves only when something is routed to it\n");
-  const mote::SampleView view = noise.View(1);
+  const skan::SampleView view = noise.View(1);
   Engine plain(0);
   plain.NoteOn(60.0f, 1.0f, false);
   std::vector<float> reference;
   Run(&plain, view, 60, &reference);
 
   for (const Route& route : kRoutes) {
-    for (int target = 0; target < mote::kNumModTargets; ++target) {
+    for (int target = 0; target < skan::kNumModTargets; ++target) {
       Engine e(0);
       route.apply(&e, target, 0.4f);
       e.NoteOn(60.0f, 1.0f, false);
@@ -56,7 +56,7 @@ void TestRouting(const Buffer& noise) {
       for (int k = 0; k < 60; ++k) {
         e.Render(view, l, r, kMaxBlockSize);
         left.insert(left.end(), l, l + kMaxBlockSize);
-        for (int t = 0; t < mote::kNumModTargets; ++t) {
+        for (int t = 0; t < skan::kNumModTargets; ++t) {
           if (t == target) {
             moved = moved || (e.modulation(t) != 0.0f && e.modulated(t) != KnobValue(e, t));
           } else if (e.modulation(t) != 0.0f || e.modulated(t) != KnobValue(e, t)) {
@@ -79,13 +79,13 @@ void TestRouting(const Buffer& noise) {
   // Destination Off, and destinations that do not exist.
   for (int destination : {0, 6, 9999, -1, -9999}) {
     Engine e(0);
-    SetLfo(&e, 0, 3.0f, mote::LFO_SHAPE_SQUARE, destination, 1.0f);
-    SetLfo(&e, 1, 7.0f, mote::LFO_SHAPE_SAW, destination, -1.0f);
+    SetLfo(&e, 0, 3.0f, skan::LFO_SHAPE_SQUARE, destination, 1.0f);
+    SetLfo(&e, 1, 7.0f, skan::LFO_SHAPE_SAW, destination, -1.0f);
     e.NoteOn(60.0f, 1.0f, false);
     bool still = true;
     for (int k = 0; k < 40; ++k) {
       Step(&e);
-      for (int t = 0; t < mote::kNumModTargets; ++t) {
+      for (int t = 0; t < skan::kNumModTargets; ++t) {
         still = still && e.modulation(t) == 0.0f && e.modulated(t) == KnobValue(e, t);
       }
     }
@@ -98,21 +98,21 @@ void TestDepthSign() {
   // A square LFO is +1 for the first half cycle.
   struct Case { int target; float depth; double expect; double tolerance; };
   const Case cases[] = {
-      {mote::MOD_TARGET_POSITION, 0.3f, 0.55, 1e-6},
-      {mote::MOD_TARGET_POSITION, -0.2f, 0.05, 1e-6},
-      {mote::MOD_TARGET_TEXTURE, 0.2f, 0.86, 1e-6},
-      {mote::MOD_TARGET_TEXTURE, -0.5f, 0.16, 1e-6},
-      {mote::MOD_TARGET_PITCH, 0.5f, 12.0, 1e-5},    // +/- 24 st at full depth
-      {mote::MOD_TARGET_PITCH, -0.25f, -6.0, 1e-5},
-      {mote::MOD_TARGET_PITCH, 1.0f, 24.0, 1e-5},
-      {mote::MOD_TARGET_SIZE, 0.3f, ExpectExponentialKnob(0.15, 0.3, 0.008, 4.0), 0.004},
-      {mote::MOD_TARGET_SIZE, -0.05f, ExpectExponentialKnob(0.15, -0.05, 0.008, 4.0), 0.002},
-      {mote::MOD_TARGET_DENSITY, 0.25f, ExpectExponentialKnob(16.0, 0.25, 0.25, 120.0), 0.2},
-      {mote::MOD_TARGET_DENSITY, -0.1f, ExpectExponentialKnob(16.0, -0.1, 0.25, 120.0), 0.05},
+      {skan::MOD_TARGET_POSITION, 0.3f, 0.55, 1e-6},
+      {skan::MOD_TARGET_POSITION, -0.2f, 0.05, 1e-6},
+      {skan::MOD_TARGET_TEXTURE, 0.2f, 0.86, 1e-6},
+      {skan::MOD_TARGET_TEXTURE, -0.5f, 0.16, 1e-6},
+      {skan::MOD_TARGET_PITCH, 0.5f, 12.0, 1e-5},    // +/- 24 st at full depth
+      {skan::MOD_TARGET_PITCH, -0.25f, -6.0, 1e-5},
+      {skan::MOD_TARGET_PITCH, 1.0f, 24.0, 1e-5},
+      {skan::MOD_TARGET_SIZE, 0.3f, ExpectExponentialKnob(0.15, 0.3, 0.008, 4.0), 0.004},
+      {skan::MOD_TARGET_SIZE, -0.05f, ExpectExponentialKnob(0.15, -0.05, 0.008, 4.0), 0.002},
+      {skan::MOD_TARGET_DENSITY, 0.25f, ExpectExponentialKnob(16.0, 0.25, 0.25, 120.0), 0.2},
+      {skan::MOD_TARGET_DENSITY, -0.1f, ExpectExponentialKnob(16.0, -0.1, 0.25, 120.0), 0.05},
   };
   for (const Case& c : cases) {
     Engine e(0);
-    SetLfo(&e, 0, 1.0f, mote::LFO_SHAPE_SQUARE, c.target + 1, c.depth);
+    SetLfo(&e, 0, 1.0f, skan::LFO_SHAPE_SQUARE, c.target + 1, c.depth);
     e.NoteOn(60.0f, 1.0f, false);
     Step(&e);
     const double got = e.modulated(c.target);
@@ -137,10 +137,10 @@ void TestDepthSign() {
     e.params.attack = 0.001f;
     e.params.env[0].attack = 0.002f;
     e.params.env[0].sustain = 1.0f;
-    e.params.env[0].depth[mote::MOD_TARGET_PITCH] = depth;
+    e.params.env[0].depth[skan::MOD_TARGET_PITCH] = depth;
     e.NoteOn(60.0f, 1.0f, false);
-    const mote::SampleView tone = mote::SampleView::Make(
-        mote::kFallbackTone, mote::kFallbackToneFrames, 1, 44100, 60, kSampleRate);
+    const skan::SampleView tone = skan::SampleView::Make(
+        skan::kFallbackTone, skan::kFallbackToneFrames, 1, 44100, 60, kSampleRate);
     std::vector<float> left;
     Run(&e, tone, 16, &left);
     left.erase(left.begin(), left.begin() + 256);
@@ -155,14 +155,14 @@ void TestDepthSign() {
 
 void TestSumClamp() {
   std::printf("the sum of all sources is clamped to the knob's range\n");
-  const float lo[mote::kNumModTargets] = {0.0f, 0.008f, 0.0f, -24.0f, 0.25f};
-  const float hi[mote::kNumModTargets] = {1.0f, 4.0f, 1.0f, 24.0f, 120.0f};
-  for (int target = 0; target < mote::kNumModTargets; ++target) {
+  const float lo[skan::kNumModTargets] = {0.0f, 0.008f, 0.0f, -24.0f, 0.25f};
+  const float hi[skan::kNumModTargets] = {1.0f, 4.0f, 1.0f, 24.0f, 120.0f};
+  for (int target = 0; target < skan::kNumModTargets; ++target) {
     for (float sign : {1.0f, -1.0f}) {
       Engine e(0);
       // Both LFOs (square, +1) and both envelopes, all at full depth.
-      SetLfo(&e, 0, 1.0f, mote::LFO_SHAPE_SQUARE, target + 1, sign);
-      SetLfo(&e, 1, 1.0f, mote::LFO_SHAPE_SQUARE, target + 1, sign);
+      SetLfo(&e, 0, 1.0f, skan::LFO_SHAPE_SQUARE, target + 1, sign);
+      SetLfo(&e, 1, 1.0f, skan::LFO_SHAPE_SQUARE, target + 1, sign);
       for (int i = 0; i < 2; ++i) {
         e.params.env[i].attack = 0.002f;
         e.params.env[i].sustain = 1.0f;
@@ -186,34 +186,34 @@ void TestSumClamp() {
 
   // Opposite sources cancel: the target sits on its knob value.
   Engine e(0);
-  SetLfo(&e, 0, 1.0f, mote::LFO_SHAPE_SQUARE, mote::MOD_TARGET_PITCH + 1, 0.75f);
-  SetLfo(&e, 1, 1.0f, mote::LFO_SHAPE_SQUARE, mote::MOD_TARGET_PITCH + 1, -0.75f);
+  SetLfo(&e, 0, 1.0f, skan::LFO_SHAPE_SQUARE, skan::MOD_TARGET_PITCH + 1, 0.75f);
+  SetLfo(&e, 1, 1.0f, skan::LFO_SHAPE_SQUARE, skan::MOD_TARGET_PITCH + 1, -0.75f);
   e.params.pitch = 5.0f;
   e.NoteOn(60.0f, 1.0f, false);
   Step(&e);
-  CHECK(e.modulated(mote::MOD_TARGET_PITCH) == 5.0f, "+0.75 and -0.75 must cancel, got %f",
-        e.modulated(mote::MOD_TARGET_PITCH));
+  CHECK(e.modulated(skan::MOD_TARGET_PITCH) == 5.0f, "+0.75 and -0.75 must cancel, got %f",
+        e.modulated(skan::MOD_TARGET_PITCH));
 
   // The clamp is on the sum, not on each source: +1 and -0.5 on a knob at
   // 0.8 gives 0.8 + 0.5 = 1.0 (clamped), not (0.8 + 1 -> 1.0) - 0.5 = 0.5.
   Engine order(0);
   order.params.position = 0.8f;
-  SetLfo(&order, 0, 1.0f, mote::LFO_SHAPE_SQUARE, mote::MOD_TARGET_POSITION + 1, 1.0f);
-  SetLfo(&order, 1, 1.0f, mote::LFO_SHAPE_SQUARE, mote::MOD_TARGET_POSITION + 1, -0.5f);
+  SetLfo(&order, 0, 1.0f, skan::LFO_SHAPE_SQUARE, skan::MOD_TARGET_POSITION + 1, 1.0f);
+  SetLfo(&order, 1, 1.0f, skan::LFO_SHAPE_SQUARE, skan::MOD_TARGET_POSITION + 1, -0.5f);
   order.NoteOn(60.0f, 1.0f, false);
   Step(&order);
-  CHECK(order.modulated(mote::MOD_TARGET_POSITION) == 1.0f,
+  CHECK(order.modulated(skan::MOD_TARGET_POSITION) == 1.0f,
         "sources are summed first and clamped once, got %f",
-        order.modulated(mote::MOD_TARGET_POSITION));
+        order.modulated(skan::MOD_TARGET_POSITION));
 }
 
 // Adding 0.5 rounds the float immediately below the switch threshold to 1.
 void TestParamBoundaries() {
   Engine e(0);
-  auto set = [&](mote::MoteParamId id, float value) {
-    mote::ApplyParam(e.params, mote::kSpecs[static_cast<int>(id)], value);
+  auto set = [&](skan::SkanParamId id, float value) {
+    skan::ApplyParam(e.params, skan::kSpecs[static_cast<int>(id)], value);
   };
-  using Id = mote::MoteParamId;
+  using Id = skan::SkanParamId;
   for (float value : {std::nextafter(0.5f, 0.0f), 0.5f}) {
     set(Id::kTrigger, value);
     set(Id::kDirection, value);

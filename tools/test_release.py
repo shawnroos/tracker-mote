@@ -191,7 +191,7 @@ def main():
     args = parser.parse_args()
 
     here = os.path.dirname(os.path.abspath(__file__))
-    work = tempfile.mkdtemp(prefix="mote-release-test-")
+    work = tempfile.mkdtemp(prefix="skan-release-test-")
     version = "0.0.0-test"
     name = "Mote-" + version
     try:

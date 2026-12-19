@@ -5,7 +5,7 @@
 //
 // This file uses only what the Mote 0.1.0 engine offers (the 22 parameters,
 // NoteOn / NoteOff / SetPitchBend / Reset / Render without a tempo), and
-// includes "mote_engine.h" from the include path. `make test` compiles it
+// includes "skan_engine.h" from the include path. `make test` compiles it
 // twice, once against src/ and once against the 0.1.0 sources taken from git
 // (commit e116b73), runs both and compares the outputs byte for byte: with
 // no modulation routed, 0.2 must render exactly what 0.1.0 rendered.
@@ -18,7 +18,12 @@
 #include <cstdio>
 #include <vector>
 
+#if __has_include("skan_engine.h")
+#include "skan_engine.h"
+#else
 #include "mote_engine.h"
+namespace skan = mote;
+#endif
 
 namespace {
 
@@ -40,17 +45,17 @@ int main(int argc, char** argv) {
   std::vector<int16_t> mono(60000), stereo(9000);
   for (int16_t& v : mono) v = static_cast<int16_t>(rng.word() >> 17);
   for (int16_t& v : stereo) v = static_cast<int16_t>(rng.word() >> 17);
-  const mote::SampleView views[3] = {
-      mote::SampleView::Make(mono.data(), 60000, 1, 44100, 60, mote::kSampleRate),
-      mote::SampleView::Make(stereo.data(), 9000, 2, 32000, 57, mote::kSampleRate),
-      mote::SampleView(),
+  const skan::SampleView views[3] = {
+      skan::SampleView::Make(mono.data(), 60000, 1, 44100, 60, skan::kSampleRate),
+      skan::SampleView::Make(stereo.data(), 9000, 2, 32000, 57, skan::kSampleRate),
+      skan::SampleView(),
   };
 
   std::vector<float> out;
-  float l[mote::kMaxBlockSize], r[mote::kMaxBlockSize];
+  float l[skan::kMaxBlockSize], r[skan::kMaxBlockSize];
   for (int patch = 0; patch < 24; ++patch) {
-    mote::Engine e(patch % 4);
-    mote::Params& p = e.params;
+    skan::Engine e(patch % 4);
+    skan::Params& p = e.params;
     if (patch > 0) {  // patch 0 is the default patch
       p.position = rng.range(0.0f, 1.0f);
       p.size = rng.range(0.008f, 1.5f);
@@ -75,7 +80,7 @@ int main(int argc, char** argv) {
       p.direction = static_cast<int>(rng.word() % 3);
       p.volume = rng.range(0.0f, 2.0f);
     }
-    const mote::SampleView& view = views[patch % 3];
+    const skan::SampleView& view = views[patch % 3];
     for (int block = 0; block < 250; ++block) {
       const float u = rng.unit();
       if (block == 0 || u < 0.04f) {
@@ -87,9 +92,9 @@ int main(int argc, char** argv) {
       } else if (u < 0.085f) {
         e.Reset();
       }
-      e.Render(view, l, r, mote::kMaxBlockSize);
-      out.insert(out.end(), l, l + mote::kMaxBlockSize);
-      out.insert(out.end(), r, r + mote::kMaxBlockSize);
+      e.Render(view, l, r, skan::kMaxBlockSize);
+      out.insert(out.end(), l, l + skan::kMaxBlockSize);
+      out.insert(out.end(), r, r + skan::kMaxBlockSize);
     }
   }
   double energy = 0.0;

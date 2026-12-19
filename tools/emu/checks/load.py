@@ -123,7 +123,7 @@ def check_load(path, report):
                  if not (h.flags & FLAG_TICK_IDLE) else bool(m.api.get("voice_tick_idle")),
                  "voice_tick_idle present <=> HAS_VOICE_TICK_IDLE flag (flag is %s)"
                  % ("set" if h.flags & FLAG_TICK_IDLE else "clear"))
-    shared = h.code_name == "MOTE3"
+    shared = h.code_name in ("SKAN", "MOTE3")
     report.check(bool(m.api.get("voice_render_post_process")) == shared,
-                 "voice_render_post_process is present only on Mote 3")
+                 "voice_render_post_process is present on SKAN and its routed predecessor")
     return m

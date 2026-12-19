@@ -1,4 +1,4 @@
-// envelopes — Mote modulation tests. MIT License (see LICENSE).
+// envelopes — SKAN modulation tests. MIT License (see LICENSE).
 #pragma once
 
 #include "fixtures.h"
@@ -14,7 +14,7 @@ void TestEnvelope() {
     e->params.env[0].decay = 0.1f;
     e->params.env[0].sustain = 0.4f;
     e->params.env[0].release = 0.2f;
-    e->params.env[0].depth[mote::MOD_TARGET_POSITION] = 1.0f;
+    e->params.env[0].depth[skan::MOD_TARGET_POSITION] = 1.0f;
   };
   Engine e(0);
   configure(&e);
@@ -27,7 +27,7 @@ void TestEnvelope() {
     Step(&e);
     const float v = e.env_value(0);
     CHECK(v >= 0.0f && v <= 1.0f, "envelope value %f outside 0..1", v);
-    CHECK(e.modulated(mote::MOD_TARGET_POSITION) == v,
+    CHECK(e.modulated(skan::MOD_TARGET_POSITION) == v,
           "Position (knob 0, depth 1) must equal the envelope");
     if (peak_block < 0) {
       rising = rising && (trace.empty() || v > trace.back());
@@ -73,7 +73,7 @@ void TestEnvelope() {
     Step(&e);
   }
   CHECK(e.env_value(0) == 0.0f, "the release must end at exactly 0, got %g", e.env_value(0));
-  CHECK(e.modulated(mote::MOD_TARGET_POSITION) == 0.0f, "and the target is back on its knob");
+  CHECK(e.modulated(skan::MOD_TARGET_POSITION) == 0.0f, "and the target is back on its knob");
 
   // A new note starts the envelope again.
   e.NoteOn(62.0f, 1.0f, false);
@@ -135,32 +135,32 @@ void TestEnvelope() {
 
 void TestEnvelopeMultiTarget() {
   std::printf("one envelope drives several targets at once, each with its own depth\n");
-  const float depth[mote::kNumModTargets] = {0.2f, 0.1f, -0.3f, 0.25f, -0.2f};
+  const float depth[skan::kNumModTargets] = {0.2f, 0.1f, -0.3f, 0.25f, -0.2f};
   Engine e(0);
   e.params.env[0].attack = 0.002f;
   e.params.env[0].decay = 0.3f;
   e.params.env[0].sustain = 0.5f;
-  for (int t = 0; t < mote::kNumModTargets; ++t) {
+  for (int t = 0; t < skan::kNumModTargets; ++t) {
     e.params.env[0].depth[t] = depth[t];
   }
   e.NoteOn(60.0f, 1.0f, false);
-  double worst[mote::kNumModTargets] = {0, 0, 0, 0, 0};
+  double worst[skan::kNumModTargets] = {0, 0, 0, 0, 0};
   for (int k = 0; k < 200; ++k) {
     Step(&e);
     const double v = e.env_value(0);
-    const double expect[mote::kNumModTargets] = {
+    const double expect[skan::kNumModTargets] = {
         0.25 + depth[0] * v,
         ExpectExponentialKnob(0.15, depth[1] * v, 0.008, 4.0),
         0.66 + depth[2] * v,
         depth[3] * v * 24.0,
         ExpectExponentialKnob(16.0, depth[4] * v, 0.25, 120.0),
     };
-    for (int t = 0; t < mote::kNumModTargets; ++t) {
+    for (int t = 0; t < skan::kNumModTargets; ++t) {
       const double scale = std::max(1.0, std::fabs(expect[t]));
       worst[t] = std::max(worst[t], std::fabs(e.modulated(t) - expect[t]) / scale);
     }
   }
-  for (int t = 0; t < mote::kNumModTargets; ++t) {
+  for (int t = 0; t < skan::kNumModTargets; ++t) {
     CHECK(worst[t] < 0.004, "%s is off its expected value by %f", kTargetNames[t], worst[t]);
   }
   std::printf("  five depths (%+.2f %+.2f %+.2f %+.2f %+.2f) from one envelope: every target "
@@ -173,15 +173,15 @@ void TestEnvelopeMultiTarget() {
     sum.params.env[i].attack = 0.002f;
     sum.params.env[i].sustain = 1.0f;
   }
-  sum.params.env[0].depth[mote::MOD_TARGET_POSITION] = 0.2f;
-  sum.params.env[1].depth[mote::MOD_TARGET_POSITION] = 0.15f;
-  SetLfo(&sum, 1, 1.0f, mote::LFO_SHAPE_SQUARE, mote::MOD_TARGET_POSITION + 1, -0.1f);
+  sum.params.env[0].depth[skan::MOD_TARGET_POSITION] = 0.2f;
+  sum.params.env[1].depth[skan::MOD_TARGET_POSITION] = 0.15f;
+  SetLfo(&sum, 1, 1.0f, skan::LFO_SHAPE_SQUARE, skan::MOD_TARGET_POSITION + 1, -0.1f);
   sum.NoteOn(60.0f, 1.0f, false);
   Step(&sum);
-  CHECK(std::fabs(sum.modulation(mote::MOD_TARGET_POSITION) - 0.25f) < 1e-6f,
-        "0.2 + 0.15 - 0.1 should be 0.25, got %f", sum.modulation(mote::MOD_TARGET_POSITION));
-  CHECK(std::fabs(sum.modulated(mote::MOD_TARGET_POSITION) - 0.5f) < 1e-6f,
-        "Position 0.25 + 0.25 should be 0.5, got %f", sum.modulated(mote::MOD_TARGET_POSITION));
+  CHECK(std::fabs(sum.modulation(skan::MOD_TARGET_POSITION) - 0.25f) < 1e-6f,
+        "0.2 + 0.15 - 0.1 should be 0.25, got %f", sum.modulation(skan::MOD_TARGET_POSITION));
+  CHECK(std::fabs(sum.modulated(skan::MOD_TARGET_POSITION) - 0.5f) < 1e-6f,
+        "Position 0.25 + 0.25 should be 0.5, got %f", sum.modulated(skan::MOD_TARGET_POSITION));
 }
 
 }  // namespace

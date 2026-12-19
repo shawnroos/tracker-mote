@@ -1,4 +1,4 @@
-// Shared helpers for the Mote host tests.
+// Shared helpers for the SKAN host tests.
 // Copyright (c) 2026 Mote contributors. MIT License (see LICENSE).
 //
 // Each test program includes this once. Build with
@@ -6,8 +6,8 @@
 // to the engine is an exactly-sized heap allocation, so a read one word
 // before or after it trips AddressSanitizer.
 
-#ifndef MOTE_HOST_TEST_UTIL_H_
-#define MOTE_HOST_TEST_UTIL_H_
+#ifndef SKAN_HOST_TEST_UTIL_H_
+#define SKAN_HOST_TEST_UTIL_H_
 
 #include <algorithm>
 #include <cmath>
@@ -18,7 +18,7 @@
 #include <memory>
 #include <vector>
 
-#include "../src/mote_engine.h"
+#include "../src/skan_engine.h"
 
 namespace {
 
@@ -69,9 +69,9 @@ struct Buffer {
     }
     return b;
   }
-  mote::SampleView View(int channels, int rate = 44100, int root = 60) const {
-    return mote::SampleView::Make(data.get(), words, channels, rate, root,
-                                  mote::kSampleRate);
+  skan::SampleView View(int channels, int rate = 44100, int root = 60) const {
+    return skan::SampleView::Make(data.get(), words, channels, rate, root,
+                                  skan::kSampleRate);
   }
 };
 
@@ -96,22 +96,22 @@ struct BlockStats {
   double rms() const { return samples ? std::sqrt(energy / (2.0 * samples)) : 0.0; }
 };
 
-[[maybe_unused]] BlockStats Run(mote::Engine* e, const mote::SampleView& view, int blocks,
+[[maybe_unused]] BlockStats Run(skan::Engine* e, const skan::SampleView& view, int blocks,
                std::vector<float>* capture_left = nullptr,
                std::vector<float>* capture_right = nullptr,
-               float tempo = mote::kDefaultTempo) {
+               float tempo = skan::kDefaultTempo) {
   BlockStats st;
   // Guarded output buffers too.
-  std::unique_ptr<float[]> l(new float[mote::kMaxBlockSize]);
-  std::unique_ptr<float[]> r(new float[mote::kMaxBlockSize]);
+  std::unique_ptr<float[]> l(new float[skan::kMaxBlockSize]);
+  std::unique_ptr<float[]> r(new float[skan::kMaxBlockSize]);
   for (int b = 0; b < blocks; ++b) {
-    e->Render(view, l.get(), r.get(), mote::kMaxBlockSize, tempo);
-    st.Add(l.get(), r.get(), mote::kMaxBlockSize);
+    e->Render(view, l.get(), r.get(), skan::kMaxBlockSize, tempo);
+    st.Add(l.get(), r.get(), skan::kMaxBlockSize);
     if (capture_left) {
-      capture_left->insert(capture_left->end(), l.get(), l.get() + mote::kMaxBlockSize);
+      capture_left->insert(capture_left->end(), l.get(), l.get() + skan::kMaxBlockSize);
     }
     if (capture_right) {
-      capture_right->insert(capture_right->end(), r.get(), r.get() + mote::kMaxBlockSize);
+      capture_right->insert(capture_right->end(), r.get(), r.get() + skan::kMaxBlockSize);
     }
   }
   return st;
@@ -120,8 +120,8 @@ struct BlockStats {
 // Fundamental estimate by autocorrelation peak search.
 [[maybe_unused]] double EstimateFrequency(const std::vector<float>& x, double lo_hz, double hi_hz) {
   const int n = static_cast<int>(x.size());
-  const int lag_min = static_cast<int>(mote::kSampleRate / hi_hz);
-  const int lag_max = static_cast<int>(mote::kSampleRate / lo_hz);
+  const int lag_min = static_cast<int>(skan::kSampleRate / hi_hz);
+  const int lag_max = static_cast<int>(skan::kSampleRate / lo_hz);
   double best = -1.0;
   int best_lag = lag_min;
   for (int lag = lag_min; lag <= lag_max && lag < n / 2; ++lag) {
@@ -135,7 +135,7 @@ struct BlockStats {
       best_lag = lag;
     }
   }
-  return mote::kSampleRate / best_lag;
+  return skan::kSampleRate / best_lag;
 }
 
 // High-frequency content: energy of the first difference over the energy
@@ -167,4 +167,4 @@ struct BlockStats {
 
 }  // namespace
 
-#endif  // MOTE_HOST_TEST_UTIL_H_
+#endif  // SKAN_HOST_TEST_UTIL_H_

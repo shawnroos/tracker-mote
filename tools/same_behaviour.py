@@ -92,7 +92,8 @@ def fingerprint(root):
     header = vars(machine.header)
     # The bridge serializes Flat and 33 but not the SDK's 23 layout.
     # Only infer 23 from Flat while the explicit alias is the sole use.
-    source = (root / 'src/mote.cpp').read_text()
+    plugin = root / 'src/skan.cpp'
+    source = (plugin if plugin.exists() else root / 'src/mote.cpp').read_text()
     if source.count('layout23') != 1 or 'metadata.layout23 = metadata.layoutFlat;' not in source:
         raise ValueError('Cannot infer layout23 from layoutFlat; inspect the SDK layout')
     result = {'metadata': metadata, 'strings': strings, 'layout23': metadata['flat'],
@@ -138,7 +139,7 @@ def fingerprint(root):
 
 def compare(base):
     base = subprocess.check_output(['git', 'rev-parse', '--verify', base + '^{commit}'], text=True).strip()
-    with tempfile.TemporaryDirectory(prefix='mote-compare-') as temp:
+    with tempfile.TemporaryDirectory(prefix='skan-compare-') as temp:
         other = Path(temp) / 'base'
         subprocess.run(['git', 'clone', '-q', '--local', str(ROOT), str(other)], check=True)
         subprocess.run(['git', 'checkout', '-q', '--detach', base], cwd=other, check=True)

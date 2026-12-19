@@ -39,7 +39,7 @@ from emu.abi import ARENA_BASE, ARENA_SIZE
 from emu.checks.load import run_generic
 from emu.checks.patches import run_patches
 from emu.checks.self_test import run_self_test
-from emu.checks.suite import run_mote
+from emu.checks.suite import run_skan
 from emu.firmware import firmware_deserialize, firmware_params
 from emu.machine import Machine
 from emu.signal import read_wav_pcm
@@ -48,7 +48,7 @@ from psyn_common import PluginFault, Report
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
-    parser.add_argument("psyn", help="plugin under test (MOTE.psyn)")
+    parser.add_argument("psyn", help="plugin under test (SKAN.psyn)")
     parser.add_argument("--sample", help="16-bit WAV to load into the sample slot")
     parser.add_argument("--reference", help="native float32 stereo render of scene [6]")
     parser.add_argument("--mod-reference", help="native float32 stereo render of the "
@@ -87,7 +87,7 @@ def main():
             run_patches(args.psyn, report, args.patch_dir, args.sample_dir, args.ce_samples)
         elif os.path.basename(args.psyn).upper().startswith("MOTE") and args.sample:
             run_self_test(args.psyn, report)
-            run_mote(args.psyn, report, args.sample, args.reference, args.json,
+            run_skan(args.psyn, report, args.sample, args.reference, args.json,
                      args.map, args.cpu_baseline, args.mod_reference,
                      args.legacy_patch_dir, args.sample_dir)
             if args.patch_dir and args.sample_dir:

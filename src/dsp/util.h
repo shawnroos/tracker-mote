@@ -1,4 +1,4 @@
-// Mote DSP utilities.
+// SKAN DSP utilities.
 //
 // Copyright (c) 2026 Mote contributors. MIT License (see LICENSE).
 //
@@ -10,12 +10,12 @@
 // Everything here is header-only, allocation-free and calls no libc/libm
 // function, so the same code builds for the Cortex-M7 plugin and natively.
 
-#ifndef MOTE_DSP_UTIL_H_
-#define MOTE_DSP_UTIL_H_
+#ifndef SKAN_DSP_UTIL_H_
+#define SKAN_DSP_UTIL_H_
 
 #include <cstdint>
 
-namespace mote {
+namespace skan {
 
 inline float Clamp(float x, float lo, float hi) {
   return x < lo ? lo : (x > hi ? hi : x);
@@ -104,7 +104,7 @@ inline float SoftLimit(float x) {
 }
 
 // Per-instance linear congruential generator (stmlib::Random constants).
-// stmlib keeps one global state; each Mote voice owns its own so voices are
+// stmlib keeps one global state; each SKAN voice owns its own so voices are
 // decorrelated and the plugin needs no mutable global.
 class Rng {
  public:
@@ -125,6 +125,6 @@ class Rng {
   uint32_t state_ = 0x21u;
 };
 
-}  // namespace mote
+}  // namespace skan
 
-#endif  // MOTE_DSP_UTIL_H_
+#endif  // SKAN_DSP_UTIL_H_

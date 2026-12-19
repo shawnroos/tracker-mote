@@ -26,7 +26,7 @@
 //
 // Granular player.
 //
-// Mote: adapted from beads/dsp/granular_player.h and
+// SKAN: adapted from beads/dsp/granular_player.h and
 // beads/dsp/delay_granular_player.h (pichenettes/eurorack f4cfa769).
 //
 // Kept from Beads: the grain pool with a priority list, the voice-stealing
@@ -35,7 +35,7 @@
 // four candidates), the 1/sqrt(active grains) amplitude normalization, and
 // the three time constants below. They are all expressed in seconds and
 // scaled by the sample rate given to Init(): Beads runs this code at 48, 32
-// or 24 kHz depending on the quality setting; Mote runs it at the Tracker's
+// or 24 kHz depending on the quality setting; SKAN runs it at the Tracker's
 // 44.1 kHz.
 //
 // Changed: grains are SampleGrain (read a loaded sample) instead of
@@ -49,8 +49,8 @@
 // total amount of randomization; the monophonic mode is not ported; random
 // numbers come from a per-voice Rng; rendering is per block.
 
-#ifndef MOTE_DSP_GRANULAR_PLAYER_H_
-#define MOTE_DSP_GRANULAR_PLAYER_H_
+#ifndef SKAN_DSP_GRANULAR_PLAYER_H_
+#define SKAN_DSP_GRANULAR_PLAYER_H_
 
 #include <algorithm>
 
@@ -59,7 +59,7 @@
 #include "sample_view.h"
 #include "util.h"
 
-namespace mote {
+namespace skan {
 
 // These three constants can be adjusted, but the inequality:
 // kInstantCrossfadeTime < kSimpleSchedulerThreshold < kPreemptiveCrossfadeTime
@@ -146,7 +146,7 @@ class GranularPlayer {
 
   // Starts one grain (Beads: the `if (trigger.trigger)` block of
   // DelayGranularPlayer::Render).
-  MOTE_NOINLINE void StartGrain(
+  SKAN_NOINLINE void StartGrain(
       const SampleView& view,
       const GrainParameters& p,
       Rng* rng,
@@ -185,7 +185,7 @@ class GranularPlayer {
   }
 
   // Adds `size` samples of every active grain to out_l / out_r.
-  MOTE_NOINLINE void Render(
+  SKAN_NOINLINE void Render(
       const SampleView& view, float* out_l, float* out_r, int size) {
     for (int i = 0; i < num_grains; ++i) {
       grain_[i].Render(view, out_l, out_r, size, scratch_);
@@ -281,6 +281,6 @@ class GranularPlayer {
   int grain_interval_ = 1;
 };
 
-}  // namespace mote
+}  // namespace skan
 
-#endif  // MOTE_DSP_GRANULAR_PLAYER_H_
+#endif  // SKAN_DSP_GRANULAR_PLAYER_H_

@@ -26,25 +26,25 @@
 //
 // Grain trigger generator.
 //
-// Mote: adapted from TriggerGenerator::RenderPulseTrain in
+// SKAN: adapted from TriggerGenerator::RenderPulseTrain in
 // beads/dsp/trigger_generator.cc (pichenettes/eurorack f4cfa769). Kept: the
 // phase accumulator with sub-sample trigger timing (fractional_sample), the
 // reset-on-gate-rising behaviour and the exponentially distributed interval
 // ratio of Beads' "random" density half (-1 / log(1 - x)). Changed: Beads
 // selects "regular" or "random" with the two halves of the DENSITY knob and
-// derives the rate from knob position; Mote takes the rate directly in Hz and
+// derives the rate from knob position; SKAN takes the rate directly in Hz and
 // a continuous `jitter` amount that blends the interval ratio from 1 (regular)
 // to Beads' random ratio. The clock divider, the tap mode, the external gate
 // input and the audio-rate tracker are not ported. Instead of one Output per
 // sample, Next() reports how many samples remain until the next trigger, so
 // the caller can render whole segments.
 
-#ifndef MOTE_DSP_TRIGGER_GENERATOR_H_
-#define MOTE_DSP_TRIGGER_GENERATOR_H_
+#ifndef SKAN_DSP_TRIGGER_GENERATOR_H_
+#define SKAN_DSP_TRIGGER_GENERATOR_H_
 
 #include "util.h"
 
-namespace mote {
+namespace skan {
 
 // Beads caps the regular grain rate at C3 (130.81 Hz).
 const float kMaxGrainFrequency = 130.81278f;  // Hz
@@ -129,6 +129,6 @@ class TriggerGenerator {
   bool pending_reset_ = false;
 };
 
-}  // namespace mote
+}  // namespace skan
 
-#endif  // MOTE_DSP_TRIGGER_GENERATOR_H_
+#endif  // SKAN_DSP_TRIGGER_GENERATOR_H_

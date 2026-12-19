@@ -9,7 +9,7 @@ from emu.checks.patches import run_legacy_patches
 from emu.checks.render import check_knobs, check_sample, check_voices
 
 
-def run_mote(path, report, sample_path, reference_path=None, json_out=None,
+def run_skan(path, report, sample_path, reference_path=None, json_out=None,
              map_path=None, cpu_baseline=None, mod_reference_path=None,
              legacy_dir=None, sample_dir=None):
     results = {}

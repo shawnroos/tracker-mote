@@ -1,4 +1,4 @@
-// lfo — Mote modulation tests. MIT License (see LICENSE).
+// lfo — SKAN modulation tests. MIT License (see LICENSE).
 #pragma once
 
 #include "fixtures.h"
@@ -11,9 +11,9 @@ void TestLfoShapes() {
   const double rate = 2.0;
   const double increment = rate * kBlockSeconds;
   const char* names[] = {"Sine", "Triangle", "Saw", "Square", "S&H", "Smooth Random"};
-  for (int shape = 0; shape < mote::kNumLfoShapes; ++shape) {
+  for (int shape = 0; shape < skan::kNumLfoShapes; ++shape) {
     Engine e(0);
-    SetLfo(&e, 0, static_cast<float>(rate), shape, mote::MOD_TARGET_POSITION + 1, 1.0f);
+    SetLfo(&e, 0, static_cast<float>(rate), shape, skan::MOD_TARGET_POSITION + 1, 1.0f);
     e.params.position = 0.0f;
     e.NoteOn(60.0f, 1.0f, false);
     double worst = 0.0, lo = 1.0, hi = -1.0, biggest_step = 0.0;
@@ -30,23 +30,23 @@ void TestLfoShapes() {
       lo = std::min(lo, v);
       hi = std::max(hi, v);
       CHECK(v >= -1.0 && v <= 1.0, "%s: value %f outside -1..1", names[shape], v);
-      CHECK(e.modulation(mote::MOD_TARGET_POSITION) == static_cast<float>(v),
+      CHECK(e.modulation(skan::MOD_TARGET_POSITION) == static_cast<float>(v),
             "%s: modulation must be value x depth", names[shape]);
       double expect = v;
       bool compare = EdgeDistance(phase) > 0.01;
       switch (shape) {
-        case mote::LFO_SHAPE_SINE:
+        case skan::LFO_SHAPE_SINE:
           expect = std::sin(2.0 * kPi * phase);
           compare = true;
           break;
-        case mote::LFO_SHAPE_TRIANGLE:
+        case skan::LFO_SHAPE_TRIANGLE:
           expect = phase < 0.25 ? 4.0 * phase : (phase < 0.75 ? 2.0 - 4.0 * phase : 4.0 * phase - 4.0);
           compare = true;
           break;
-        case mote::LFO_SHAPE_SAW:
+        case skan::LFO_SHAPE_SAW:
           expect = 2.0 * phase - 1.0;
           break;
-        case mote::LFO_SHAPE_SQUARE:
+        case skan::LFO_SHAPE_SQUARE:
           expect = phase < 0.5 ? 1.0 : -1.0;
           break;
         default:
@@ -77,24 +77,24 @@ void TestLfoShapes() {
                 "largest step %.3f, %zu distinct values\n",
                 names[shape], lo, hi, worst, biggest_step, seen.size());
     switch (shape) {
-      case mote::LFO_SHAPE_SINE:
-      case mote::LFO_SHAPE_TRIANGLE:
-      case mote::LFO_SHAPE_SAW:
+      case skan::LFO_SHAPE_SINE:
+      case skan::LFO_SHAPE_TRIANGLE:
+      case skan::LFO_SHAPE_SAW:
         CHECK(worst < 0.01, "%s is off its waveform by %f", names[shape], worst);
         CHECK(lo < -0.97 && hi > 0.97, "%s must swing the full range", names[shape]);
         break;
-      case mote::LFO_SHAPE_SQUARE:
+      case skan::LFO_SHAPE_SQUARE:
         CHECK(worst == 0.0, "Square must be exactly +1 / -1");
         CHECK(seen.size() == 2, "Square has two levels, saw %zu", seen.size());
         break;
-      case mote::LFO_SHAPE_SAMPLE_HOLD:
+      case skan::LFO_SHAPE_SAMPLE_HOLD:
         CHECK(changes >= 4 && changes <= 6, "S&H must step once per cycle (%d steps in 6 cycles)",
               changes);
         CHECK(changes_off_boundary == 0, "S&H changed %d times inside a cycle",
               changes_off_boundary);
         CHECK(hi - lo > 0.3, "S&H values must vary (%f..%f)", lo, hi);
         break;
-      case mote::LFO_SHAPE_SMOOTH_RANDOM:
+      case skan::LFO_SHAPE_SMOOTH_RANDOM:
         CHECK(biggest_step < 0.02, "Smooth Random must not jump (step %f)", biggest_step);
         CHECK(seen.size() > 200, "Smooth Random must keep moving (%zu values)", seen.size());
         CHECK(hi - lo > 0.3, "Smooth Random values must vary (%f..%f)", lo, hi);
@@ -103,8 +103,8 @@ void TestLfoShapes() {
   }
   // Voices are decorrelated: two voices' random LFOs differ.
   Engine a(0), b(1);
-  SetLfo(&a, 0, 5.0f, mote::LFO_SHAPE_SAMPLE_HOLD, 1, 1.0f);
-  SetLfo(&b, 0, 5.0f, mote::LFO_SHAPE_SAMPLE_HOLD, 1, 1.0f);
+  SetLfo(&a, 0, 5.0f, skan::LFO_SHAPE_SAMPLE_HOLD, 1, 1.0f);
+  SetLfo(&b, 0, 5.0f, skan::LFO_SHAPE_SAMPLE_HOLD, 1, 1.0f);
   a.NoteOn(60.0f, 1.0f, false);
   b.NoteOn(60.0f, 1.0f, false);
   Step(&a);
@@ -115,7 +115,7 @@ void TestLfoShapes() {
 // Cycles of a sine LFO over `seconds`, counted from its rising zero crossings.
 int CountCycles(float rate, bool sync, float tempo, double seconds) {
   Engine e(0);
-  SetLfo(&e, 0, rate, mote::LFO_SHAPE_SINE, mote::MOD_TARGET_TEXTURE + 1, 0.1f, true, sync);
+  SetLfo(&e, 0, rate, skan::LFO_SHAPE_SINE, skan::MOD_TARGET_TEXTURE + 1, 0.1f, true, sync);
   e.NoteOn(60.0f, 1.0f, false);
   int cycles = 0;
   float previous = 0.0f;
@@ -147,7 +147,7 @@ void TestLfoRates() {
   // range clamps to it.
   for (float rate : {0.02f, 0.0f, -3.0f}) {
     Engine e(0);
-    SetLfo(&e, 0, rate, mote::LFO_SHAPE_SINE, 1, 0.1f);
+    SetLfo(&e, 0, rate, skan::LFO_SHAPE_SINE, 1, 0.1f);
     e.NoteOn(60.0f, 1.0f, false);
     const int blocks = static_cast<int>(12.5 / kBlockSeconds);
     for (int k = 0; k < blocks; ++k) {
@@ -172,9 +172,9 @@ void TestLfoTempoSync() {
   const Case cases[] = {{1.0f, "1/4", 1.0}, {40.0f, "1/32", 0.125}, {knob(3), "1 bar", 4.0},
                         {knob(11), "1/8", 0.5}, {knob(10), "1/4T", 2.0 / 3.0}};
   for (const Case& c : cases) {
-    CHECK(std::string_view(mote::kLfoDivisionNames[mote::LfoDivisionIndex(c.rate)]) == c.division,
+    CHECK(std::string_view(skan::kLfoDivisionNames[skan::LfoDivisionIndex(c.rate)]) == c.division,
           "rate %g should select %s, selects %s", c.rate, c.division,
-          mote::kLfoDivisionNames[mote::LfoDivisionIndex(c.rate)]);
+          skan::kLfoDivisionNames[skan::LfoDivisionIndex(c.rate)]);
     for (float tempo : {120.0f, 90.0f}) {
       const double hz = tempo / 60.0 / c.beats;
       const double seconds = 12.0 / hz + 0.02;  // 12 cycles and a little
@@ -189,7 +189,7 @@ void TestLfoTempoSync() {
   // 240 BPM 8 s.
   for (float tempo : {120.0f, 240.0f}) {
     Engine e(0);
-    SetLfo(&e, 0, 0.02f, mote::LFO_SHAPE_SINE, 1, 0.1f, true, true);
+    SetLfo(&e, 0, 0.02f, skan::LFO_SHAPE_SINE, 1, 0.1f, true, true);
     e.NoteOn(60.0f, 1.0f, false);
     const int blocks = static_cast<int>(4.0 / kBlockSeconds);
     for (int k = 0; k < blocks; ++k) {
@@ -202,33 +202,33 @@ void TestLfoTempoSync() {
   // Every division is reachable, in order, as the Rate knob travels.
   int last = -1;
   bool monotonic = true;
-  std::vector<bool> reached(mote::kNumLfoDivisions, false);
+  std::vector<bool> reached(skan::kNumLfoDivisions, false);
   for (int i = 0; i <= 2000; ++i) {
     const float rate = 0.02f * std::pow(2000.0f, i / 2000.0f);
-    const int index = mote::LfoDivisionIndex(rate);
+    const int index = skan::LfoDivisionIndex(rate);
     monotonic = monotonic && index >= last;
     last = index;
     reached[static_cast<size_t>(index)] = true;
   }
   CHECK(monotonic, "a higher Rate must never select a slower division");
-  CHECK(std::count(reached.begin(), reached.end(), true) == mote::kNumLfoDivisions,
+  CHECK(std::count(reached.begin(), reached.end(), true) == skan::kNumLfoDivisions,
         "every division must be reachable");
-  for (int i = 1; i < mote::kNumLfoDivisions; ++i) {
-    CHECK(mote::kLfoDivisionBeats[i] < mote::kLfoDivisionBeats[i - 1],
+  for (int i = 1; i < skan::kNumLfoDivisions; ++i) {
+    CHECK(skan::kLfoDivisionBeats[i] < skan::kLfoDivisionBeats[i - 1],
           "the division table must run from slow to fast");
   }
   // A broken tempo falls back to something sane instead of stopping.
   for (float tempo : {std::numeric_limits<float>::quiet_NaN(),
                       std::numeric_limits<float>::infinity(), 0.0f, -120.0f, 1.0e9f}) {
-    mote::LfoParams p;
+    skan::LfoParams p;
     p.sync = true;
-    const float hz = mote::LfoFrequency(p, tempo);
+    const float hz = skan::LfoFrequency(p, tempo);
     CHECK(std::isfinite(hz) && hz >= 0.333f && hz <= 6.667f,
           "tempo %g gave %g Hz for a quarter note", tempo, hz);
   }
-  mote::LfoParams p;
+  skan::LfoParams p;
   p.sync = true;
-  CHECK(mote::LfoFrequency(p, std::numeric_limits<float>::quiet_NaN()) == 2.0f,
+  CHECK(skan::LfoFrequency(p, std::numeric_limits<float>::quiet_NaN()) == 2.0f,
         "a NaN tempo must fall back to 120 BPM");
 }
 
@@ -240,7 +240,7 @@ void TestRetriggerAndFreeRun() {
   // On note: every (non-legato) note-on restarts the cycle.
   {
     Engine e(0);
-    SetLfo(&e, 0, rate, mote::LFO_SHAPE_SINE, 1, 0.5f, true);
+    SetLfo(&e, 0, rate, skan::LFO_SHAPE_SINE, 1, 0.5f, true);
     e.NoteOn(60.0f, 1.0f, false);
     for (int k = 0; k < 100; ++k) {
       Step(&e);
@@ -267,7 +267,7 @@ void TestRetriggerAndFreeRun() {
   // Free-running: notes do not touch the phase.
   {
     Engine e(0);
-    SetLfo(&e, 0, rate, mote::LFO_SHAPE_SINE, 1, 0.5f, false);
+    SetLfo(&e, 0, rate, skan::LFO_SHAPE_SINE, 1, 0.5f, false);
     e.NoteOn(60.0f, 1.0f, false);
     for (int k = 0; k < 100; ++k) {
       Step(&e);
@@ -288,7 +288,7 @@ void TestRetriggerAndFreeRun() {
   // idle voice when Voice Sleep is off) advances the phase.
   {
     Engine e(0);
-    SetLfo(&e, 0, rate, mote::LFO_SHAPE_SINE, mote::MOD_TARGET_POSITION + 1, 0.5f, false);
+    SetLfo(&e, 0, rate, skan::LFO_SHAPE_SINE, skan::MOD_TARGET_POSITION + 1, 0.5f, false);
     e.params.position = 0.5f;
     CHECK(!e.active() && e.lfo_phase(0) == 0.0f, "fresh engine: idle, phase 0");
     for (int k = 0; k < 86; ++k) {  // 0.2496 s: a quarter cycle at 1 Hz
@@ -301,16 +301,16 @@ void TestRetriggerAndFreeRun() {
     Step(&e);
     std::printf("  free-running LFO after 0.25 s of silence: phase %.4f, first block of the "
                 "note sees value %+.4f, Position %.4f\n", 86 * inc, e.lfo_value(0),
-                e.modulated(mote::MOD_TARGET_POSITION));
+                e.modulated(skan::MOD_TARGET_POSITION));
     CHECK(e.lfo_value(0) > 0.99f, "after a quarter cycle of silence the sine is at its peak (%f)",
           e.lfo_value(0));
-    CHECK(std::fabs(e.modulated(mote::MOD_TARGET_POSITION) - 1.0f) < 0.01f,
+    CHECK(std::fabs(e.modulated(skan::MOD_TARGET_POSITION) - 1.0f) < 0.01f,
           "the note starts at the modulated position (%f)",
-          e.modulated(mote::MOD_TARGET_POSITION));
+          e.modulated(skan::MOD_TARGET_POSITION));
 
     // Render() on an idle engine does the same as TickIdle().
     Engine f(0);
-    SetLfo(&f, 0, rate, mote::LFO_SHAPE_SINE, 1, 0.5f, false);
+    SetLfo(&f, 0, rate, skan::LFO_SHAPE_SINE, 1, 0.5f, false);
     for (int k = 0; k < 86; ++k) {
       Step(&f);
     }
@@ -320,7 +320,7 @@ void TestRetriggerAndFreeRun() {
 
     // Tempo-synced and idle: follows the tempo it is ticked with.
     Engine g(0);
-    SetLfo(&g, 0, 1.0f, mote::LFO_SHAPE_SINE, 1, 0.5f, false, true);  // 1/4 note
+    SetLfo(&g, 0, 1.0f, skan::LFO_SHAPE_SINE, 1, 0.5f, false, true);  // 1/4 note
     for (int k = 0; k < 86; ++k) {
       g.TickIdle(kMaxBlockSize, 60.0f);  // 1 Hz
     }
@@ -330,7 +330,7 @@ void TestRetriggerAndFreeRun() {
 
     // A retriggered LFO starts from 0 whatever happened during the silence.
     Engine h(0);
-    SetLfo(&h, 0, rate, mote::LFO_SHAPE_SINE, 1, 0.5f, true);
+    SetLfo(&h, 0, rate, skan::LFO_SHAPE_SINE, 1, 0.5f, true);
     for (int k = 0; k < 86; ++k) {
       h.TickIdle(kMaxBlockSize);
     }

@@ -26,17 +26,17 @@
 //
 // Envelope for voice stealing.
 //
-// Mote: adapted from beads/dsp/voice_stealing_envelope.h (pichenettes/eurorack
-// f4cfa769). Changes: namespace beads -> mote, DISALLOW_COPY_AND_ASSIGN
+// SKAN: adapted from beads/dsp/voice_stealing_envelope.h (pichenettes/eurorack
+// f4cfa769). Changes: namespace beads -> skan, DISALLOW_COPY_AND_ASSIGN
 // dropped, members given default values, block helper Apply() added. Logic
 // unchanged.
 
-#ifndef MOTE_DSP_VOICE_STEALING_ENVELOPE_H_
-#define MOTE_DSP_VOICE_STEALING_ENVELOPE_H_
+#ifndef SKAN_DSP_VOICE_STEALING_ENVELOPE_H_
+#define SKAN_DSP_VOICE_STEALING_ENVELOPE_H_
 
 #include <algorithm>
 
-namespace mote {
+namespace skan {
 
 class VoiceStealingEnvelope {
  public:
@@ -62,7 +62,7 @@ class VoiceStealingEnvelope {
     return std::max(value_, 0.0f);
   }
 
-  // Mote: multiplies up to `size` samples of `amplitude` by the fade-out and
+  // SKAN: multiplies up to `size` samples of `amplitude` by the fade-out and
   // returns how many samples remain valid (the fade may complete early).
   // Equivalent to calling Render() per sample and testing done() after each.
   inline int Apply(float* amplitude, int size) {
@@ -92,6 +92,6 @@ class VoiceStealingEnvelope {
   float decrement_ = 0.0f;
 };
 
-}  // namespace mote
+}  // namespace skan
 
-#endif  // MOTE_DSP_VOICE_STEALING_ENVELOPE_H_
+#endif  // SKAN_DSP_VOICE_STEALING_ENVELOPE_H_

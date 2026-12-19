@@ -26,7 +26,7 @@
 //
 // Randomized grain parameters.
 //
-// Mote: adapted from beads/dsp/randomized_parameter.h (pichenettes/eurorack
+// SKAN: adapted from beads/dsp/randomized_parameter.h (pichenettes/eurorack
 // f4cfa769). Beads' RandomizedParameter merges a knob, an attenurandomizer
 // and a CV input. A Tracker voice has no CV, so only the "attenuverter > 0,
 // no CV" branch is kept: the value is blended towards a uniform random value
@@ -34,14 +34,14 @@
 // stmlib::Random. RandomWalkModulation, PseudoGaussian and the CV branches
 // are not ported.
 
-#ifndef MOTE_DSP_RANDOMIZED_PARAMETER_H_
-#define MOTE_DSP_RANDOMIZED_PARAMETER_H_
+#ifndef SKAN_DSP_RANDOMIZED_PARAMETER_H_
+#define SKAN_DSP_RANDOMIZED_PARAMETER_H_
 
 #include <algorithm>
 
 #include "util.h"
 
-namespace mote {
+namespace skan {
 
 inline float CenteredUniform(Rng* rng) {
   return 2.0f * rng->GetFloat() - 1.0f;
@@ -90,6 +90,6 @@ struct RandomizedParameter {
   }
 };
 
-}  // namespace mote
+}  // namespace skan
 
-#endif  // MOTE_DSP_RANDOMIZED_PARAMETER_H_
+#endif  // SKAN_DSP_RANDOMIZED_PARAMETER_H_

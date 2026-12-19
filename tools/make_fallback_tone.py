@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Generates src/dsp/fallback_tone_data.inc, Mote's built-in source tone.
+"""Generates src/dsp/fallback_tone_data.inc, SKAN's built-in source tone.
 
 Copyright (c) 2026 Mote contributors. MIT License (see LICENSE).
 

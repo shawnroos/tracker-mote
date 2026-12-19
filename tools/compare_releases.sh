@@ -1,14 +1,14 @@
 #!/bin/sh
-# Compares the firmware files Mote's verification relies on between the
+# Compares the firmware files SKAN's verification relies on between the
 # pinned tracker-ce commit and the released firmware tags.
 #
 # Copyright (c) 2026 Mote contributors. MIT License (see LICENSE).
 #
-# `make check` verifies MOTE.psyn against the loader source at the pinned
+# `make check` verifies SKAN.psyn against the loader source at the pinned
 # commit. A device runs a released firmware. If the loader, the plugin ABI
 # header, the C++ bridge, the patch serializer and the SD path code are
 # byte-identical in a release, everything `make check` shows holds for that
-# release too. The same goes for the sample path resolution Mote's presets
+# release too. The same goes for the sample path resolution SKAN's presets
 # rely on, and for the 13 samples in Samples/OXIDE they name: a card set up
 # from a release has the samples the presets were tuned on only if these are
 # the same files. Needs network access; fetches only the files it compares.

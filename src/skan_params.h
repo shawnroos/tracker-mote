@@ -1,13 +1,13 @@
-// Mote parameter contract. MIT License (see LICENSE).
+// SKAN parameter contract. MIT License (see LICENSE).
 #pragma once
 
 #include <array>
 #include <utility>
-#include "mote_mod.h"
+#include "skan_mod.h"
 
-namespace mote {
+namespace skan {
 
-enum class MoteParamId : int
+enum class SkanParamId : int
 {
     // 0.1.0 page 1: Grain Oscillator (Source slot + 6 knobs)
     kPosition = 0,
@@ -42,7 +42,7 @@ enum class MoteParamId : int
     kVolume,
 
     // ---- added in 0.2.0 (ids 22-51) ------------------------------------
-    // LFO 1 (kLfo1Rate must stay id 22, see mote.cpp)
+    // LFO 1 (kLfo1Rate must stay id 22, see skan.cpp)
     kLfo1Rate = 22,
     kLfo1Shape,
     kLfo1Sync,
@@ -81,19 +81,19 @@ enum class MoteParamId : int
     kEnv2ToDensity,
 };
 
-constexpr int kMoteParamCount = 52;
-constexpr int kMoteParamCountV010 = 22;
+constexpr int kSkanParamCount = 52;
+constexpr int kSkanParamCountV010 = 22;
 constexpr int kLfoParamCount = 6;
 constexpr int kEnvParamCount = 9;
 
-static_assert(static_cast<int>(MoteParamId::kVolume) == kMoteParamCountV010 - 1,
+static_assert(static_cast<int>(SkanParamId::kVolume) == kSkanParamCountV010 - 1,
               "ids 0-21 are frozen (Mote 0.1.0)");
-static_assert(static_cast<int>(MoteParamId::kLfo1Rate) == kMoteParamCountV010,
+static_assert(static_cast<int>(SkanParamId::kLfo1Rate) == kSkanParamCountV010,
               "kLfo1Rate must be the id a 0.1.0 patch stores Voice Sleep at");
-static_assert(static_cast<int>(MoteParamId::kLfo2Rate) ==
-                static_cast<int>(MoteParamId::kLfo1Rate) + kLfoParamCount &&
-              static_cast<int>(MoteParamId::kEnv2Attack) ==
-                static_cast<int>(MoteParamId::kEnv1Attack) + kEnvParamCount,
+static_assert(static_cast<int>(SkanParamId::kLfo2Rate) ==
+                static_cast<int>(SkanParamId::kLfo1Rate) + kLfoParamCount &&
+              static_cast<int>(SkanParamId::kEnv2Attack) ==
+                static_cast<int>(SkanParamId::kEnv1Attack) + kEnvParamCount,
               "the two LFOs and the two envelopes use the same parameter order");
 
 enum TriggerMode {
@@ -164,10 +164,10 @@ struct ParamSpec {
 template<float Params::*Member>
 constexpr float& Field(Params& p) { return p.*Member; }
 
-using Specs = std::array<ParamSpec, kMoteParamCount>;
+using Specs = std::array<ParamSpec, kSkanParamCount>;
 
 template<int I>
-constexpr void AddLfo(Specs& rows, MoteParamId first, int cc) {
+constexpr void AddLfo(Specs& rows, SkanParamId first, int cc) {
   auto* r = &rows[static_cast<int>(first)];
   r[0] = {"Rate", kLfoMinHz, kLfoMaxHz, LfoParams{}.rate, cc, Curve::Exponential, Format::Rate,
           [](Params& p) -> float& { return p.lfo[I].rate; }};
@@ -191,7 +191,7 @@ constexpr ParamSpec EnvDepth(const char* name) {
 }
 
 template<int I>
-constexpr void AddEnv(Specs& rows, MoteParamId first, int cc) {
+constexpr void AddEnv(Specs& rows, SkanParamId first, int cc) {
   auto* r = &rows[static_cast<int>(first)];
   r[0] = {"Attack", 0.002f, 6, ModEnvParams{}.attack, cc, Curve::Exponential, Format::Time,
           [](Params& p) -> float& { return p.env[I].attack; }};
@@ -209,7 +209,7 @@ constexpr void AddEnv(Specs& rows, MoteParamId first, int cc) {
 }
 
 constexpr Specs MakeSpecs() {
-  using Id = MoteParamId;
+  using Id = SkanParamId;
   Specs rows{};
   auto put = [&](Id id, ParamSpec row) { rows[static_cast<int>(id)] = row; };
   put(Id::kPosition, {"Position", 0.0f, 1.0f, 0.25f, 20,
@@ -298,4 +298,4 @@ inline Params::Params() {
   }
 }
 
-}  // namespace mote
+}  // namespace skan

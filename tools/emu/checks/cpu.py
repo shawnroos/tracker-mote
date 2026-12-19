@@ -141,7 +141,7 @@ def check_stack(m, report, voices, sample, cpu_baseline, results):
         "3-channel sample": render_stack(m, voices[:1], prepare_with(stereo_pcm[:39996], 3)),
         "no sample": render_stack(m, voices[:1], prepare_with(None, 1)),
     }
-    mote_stack = max(stacks.values())
+    skan_stack = max(stacks.values())
     results["render_stack_bytes"] = stacks
     report.info("render-path stack: " + ", ".join("%s %d" % kv for kv in stacks.items()) + " bytes")
     if cpu_baseline:
@@ -151,9 +151,9 @@ def check_stack(m, report, voices, sample, cpu_baseline, results):
         b.apply_defaults(bv)
         base_stack = render_stack(b, bv, lambda: None)
         results["render_stack_baseline"] = base_stack
-        report.check(mote_stack <= 1.5 * base_stack,
+        report.check(skan_stack <= 1.5 * base_stack,
                      "render-path stack peaks at %d bytes; the SDK's %s uses %d on the same "
-                     "calls (limit 1.5 x)" % (mote_stack, b.header.code_name, base_stack))
+                     "calls (limit 1.5 x)" % (skan_stack, b.header.code_name, base_stack))
     m.set_sample(pcm, channels=channels, rate=rate, guard="after")
     m.apply_defaults(voices)
 

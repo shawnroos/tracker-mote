@@ -1,8 +1,8 @@
 import math
-import mote_params
+import skan_params
 import os
 import struct
-from emu.abi import ARENA_SIZE, BLOCK_SIZE, UC_HOOK_BLOCK, mote_targets
+from emu.abi import ARENA_SIZE, BLOCK_SIZE, UC_HOOK_BLOCK, skan_targets
 from emu.machine import Machine
 from emu.signal import estimate_frequency, flatten, relative_difference, stats
 
@@ -78,7 +78,7 @@ def check_controls(held, names, path, play, report):
             tested += 1
             if not diff > 0.02:
                 weak.append("%s%s (%.3f)" % (prefix, key, diff))
-    report.check(not weak and tested == mote_params.PARAM_COUNT - mote_params.V010_PARAM_COUNT,
+    report.check(not weak and tested == skan_params.PARAM_COUNT - skan_params.V010_PARAM_COUNT,
                  "all %d modulation parameters measurably change the output" % tested,
                  "no effect: " + ", ".join(weak))
 
@@ -226,20 +226,20 @@ def check_routes(base, held, play, report):
             ("LFO 1", lambda t: {"LFO 1 Rate": 6.0, "LFO 1 Dest": t + 1.0, "LFO 1 Depth": 0.5}),
             ("LFO 2", lambda t: {"LFO 2 Rate": 6.0, "LFO 2 Dest": t + 1.0, "LFO 2 Depth": 0.5}),
             ("Env 1", lambda t: {"Env 1 Sustain": 1.0,
-                                 "Env 1 " + mote_targets[t]: 0.5}),
+                                 "Env 1 " + skan_targets[t]: 0.5}),
             ("Env 2", lambda t: {"Env 2 Sustain": 1.0,
-                                 "Env 2 " + mote_targets[t]: 0.5})):
+                                 "Env 2 " + skan_targets[t]: 0.5})):
         row = []
-        for t in range(len(mote_targets)):
+        for t in range(len(skan_targets)):
             other, _ = play(make(t), held)
             diff = relative_difference(base, other)
             row.append(diff)
             if not diff > 0.02:
-                weak.append("%s -> %s (%.3f)" % (source, mote_targets[t], diff))
+                weak.append("%s -> %s (%.3f)" % (source, skan_targets[t], diff))
         table.append((source, row))
     for source, row in table:
         report.info("%-6s -> %s" % (source, "  ".join(
-            "%s %.2f" % (mote_targets[t], row[t]) for t in range(len(row)))))
+            "%s %.2f" % (skan_targets[t], row[t]) for t in range(len(row)))))
     report.check(not weak, "each of the 4 sources changes the sound through each of the 5 "
                  "targets (20 routes, relative difference from the unmodulated render above)",
                  ", ".join(weak))

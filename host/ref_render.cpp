@@ -16,7 +16,7 @@
 #include <cstring>
 #include <vector>
 
-#include "../src/mote_engine.h"
+#include "../src/skan_engine.h"
 #include "wav.h"
 
 int main(int argc, char** argv) {
@@ -30,35 +30,35 @@ int main(int argc, char** argv) {
     std::fprintf(stderr, "cannot read %s\n", argv[1]);
     return 2;
   }
-  const mote::SampleView view = mote::SampleView::Make(
+  const skan::SampleView view = skan::SampleView::Make(
       input.data.data(), static_cast<uint32_t>(input.data.size()), input.channels,
-      input.sample_rate, 60, mote::kSampleRate);
-  mote::Engine engine(0);
+      input.sample_rate, 60, skan::kSampleRate);
+  skan::Engine engine(0);
   if (modulated) {
-    mote::Params& p = engine.params;
+    skan::Params& p = engine.params;
     p.lfo[0].rate = 3.0f;
-    p.lfo[0].destination = mote::MOD_TARGET_POSITION + 1;
+    p.lfo[0].destination = skan::MOD_TARGET_POSITION + 1;
     p.lfo[0].depth = 0.3f;
     p.lfo[1].rate = 5.0f;
-    p.lfo[1].shape = mote::LFO_SHAPE_SMOOTH_RANDOM;
+    p.lfo[1].shape = skan::LFO_SHAPE_SMOOTH_RANDOM;
     p.lfo[1].sync = true;
     p.lfo[1].retrigger = false;
-    p.lfo[1].destination = mote::MOD_TARGET_PITCH + 1;
+    p.lfo[1].destination = skan::MOD_TARGET_PITCH + 1;
     p.lfo[1].depth = 0.1f;
     p.env[0].attack = 0.05f;
     p.env[0].decay = 0.3f;
     p.env[0].sustain = 0.5f;
-    p.env[0].depth[mote::MOD_TARGET_SIZE] = 0.2f;
-    p.env[0].depth[mote::MOD_TARGET_DENSITY] = -0.2f;
+    p.env[0].depth[skan::MOD_TARGET_SIZE] = 0.2f;
+    p.env[0].depth[skan::MOD_TARGET_DENSITY] = -0.2f;
     p.env[1].decay = 0.2f;
-    p.env[1].depth[mote::MOD_TARGET_TEXTURE] = 0.3f;
+    p.env[1].depth[skan::MOD_TARGET_TEXTURE] = 0.3f;
   }
   engine.NoteOn(60.0f, 100.0f / 127.0f, false);
   std::vector<float> out;
-  float l[mote::kMaxBlockSize], r[mote::kMaxBlockSize];
+  float l[skan::kMaxBlockSize], r[skan::kMaxBlockSize];
   for (int block = 0; block < 200; ++block) {
-    engine.Render(view, l, r, mote::kMaxBlockSize);
-    for (int i = 0; i < mote::kMaxBlockSize; ++i) {
+    engine.Render(view, l, r, skan::kMaxBlockSize);
+    for (int i = 0; i < skan::kMaxBlockSize; ++i) {
       out.push_back(l[i]);
       out.push_back(r[i]);
     }

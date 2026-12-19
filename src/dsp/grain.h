@@ -26,19 +26,19 @@
 //
 // Grain.
 //
-// Mote: adapted from beads/dsp/grain.h (pichenettes/eurorack f4cfa769).
-// Changes: namespace beads -> mote, DISALLOW_COPY_AND_ASSIGN dropped,
+// SKAN: adapted from beads/dsp/grain.h (pichenettes/eurorack f4cfa769).
+// Changes: namespace beads -> skan, DISALLOW_COPY_AND_ASSIGN dropped,
 // remaining_samples_ given a default value, FadeOut() guards against a
-// non-positive duration (Beads never passes one; Mote's block-based scheduler
+// non-positive duration (Beads never passes one; SKAN's block-based scheduler
 // can ask for a 0-sample fade when two grains start on the same sample).
 
-#ifndef MOTE_DSP_GRAIN_H_
-#define MOTE_DSP_GRAIN_H_
+#ifndef SKAN_DSP_GRAIN_H_
+#define SKAN_DSP_GRAIN_H_
 
 #include "grain_envelope.h"
 #include "voice_stealing_envelope.h"
 
-namespace mote {
+namespace skan {
 
 class Grain {
  public:
@@ -73,6 +73,6 @@ class Grain {
   VoiceStealingEnvelope voice_stealing_envelope_;
 };
 
-}  // namespace mote
+}  // namespace skan
 
-#endif  // MOTE_DSP_GRAIN_H_
+#endif  // SKAN_DSP_GRAIN_H_

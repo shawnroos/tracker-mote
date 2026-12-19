@@ -1,5 +1,5 @@
 import math
-import mote_params
+import skan_params
 import os
 import struct
 from emu.abi import BLOCK_SIZE, SAMPLE_RATE
@@ -83,7 +83,7 @@ def check_knobs(m, report, voices, sample):
         weak.append("Amp Release")
     report.check(not weak, "all %d parameters of 0.1.0 measurably change the output "
                  "(the 30 modulation parameters are checked in [7b])"
-                 % mote_params.V010_PARAM_COUNT, "no effect: " + ", ".join(weak))
+                 % skan_params.V010_PARAM_COUNT, "no effect: " + ", ".join(weak))
     m.apply_defaults(voices)
 
 

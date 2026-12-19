@@ -1,4 +1,4 @@
-// Mote modulation tests: LFOs, modulation envelopes, routing and clamping.
+// SKAN modulation tests: LFOs, modulation envelopes, routing and clamping.
 // Copyright (c) 2026 Mote contributors. MIT License (see LICENSE).
 //
 // Build with -fsanitize=address,undefined (see `make test`).

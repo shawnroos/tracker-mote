@@ -1,4 +1,4 @@
-// Read-only view of the sample a Mote voice granulates.
+// Read-only view of the sample a SKAN voice granulates.
 //
 // Copyright (c) 2026 Mote contributors. MIT License (see LICENSE).
 //
@@ -8,12 +8,12 @@
 // of bounds: every read goes through frame indices that are checked against
 // `frames` of the view passed to that render call.
 
-#ifndef MOTE_DSP_SAMPLE_VIEW_H_
-#define MOTE_DSP_SAMPLE_VIEW_H_
+#ifndef SKAN_DSP_SAMPLE_VIEW_H_
+#define SKAN_DSP_SAMPLE_VIEW_H_
 
 #include <cstdint>
 
-namespace mote {
+namespace skan {
 
 struct SampleView {
   const int16_t* data = nullptr;  // interleaved 16-bit PCM
@@ -67,6 +67,6 @@ struct SampleView {
   }
 };
 
-}  // namespace mote
+}  // namespace skan
 
-#endif  // MOTE_DSP_SAMPLE_VIEW_H_
+#endif  // SKAN_DSP_SAMPLE_VIEW_H_

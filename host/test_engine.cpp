@@ -1,4 +1,4 @@
-// Mote engine tests: memory safety and basic musical correctness.
+// SKAN engine tests: memory safety and basic musical correctness.
 // Copyright (c) 2026 Mote contributors. MIT License (see LICENSE).
 //
 // Build with -fsanitize=address,undefined (see `make test`). The helpers are
@@ -10,8 +10,8 @@ namespace {
 
 // Every modulation parameter at once: floats to `x`, the integer-valued ones
 // to `index`.
-void SetAllModParams(mote::Params* p, float x, int index) {
-  for (int i = 0; i < mote::kNumLfos; ++i) {
+void SetAllModParams(skan::Params* p, float x, int index) {
+  for (int i = 0; i < skan::kNumLfos; ++i) {
     p->lfo[i].rate = x;
     p->lfo[i].depth = x;
     p->lfo[i].shape = index;
@@ -19,9 +19,9 @@ void SetAllModParams(mote::Params* p, float x, int index) {
     p->lfo[i].sync = index > 0;
     p->lfo[i].retrigger = index <= 0;
   }
-  for (int i = 0; i < mote::kNumModEnvelopes; ++i) {
+  for (int i = 0; i < skan::kNumModEnvelopes; ++i) {
     p->env[i].attack = p->env[i].decay = p->env[i].sustain = p->env[i].release = x;
-    for (int t = 0; t < mote::kNumModTargets; ++t) {
+    for (int t = 0; t < skan::kNumModTargets; ++t) {
       p->env[i].depth[t] = x;
     }
   }
@@ -29,8 +29,8 @@ void SetAllModParams(mote::Params* p, float x, int index) {
 
 void TestNoSample() {
   std::printf("no sample loaded -> built-in tone, no out-of-bounds read\n");
-  mote::Engine e(0);
-  const mote::SampleView none;  // data == nullptr
+  skan::Engine e(0);
+  const skan::SampleView none;  // data == nullptr
   CHECK(!none.valid(), "default view must be invalid");
   // Idle engine renders silence.
   BlockStats idle = Run(&e, none, 4);
@@ -45,12 +45,12 @@ void TestNoSample() {
 
   // Views that must be rejected.
   int16_t one[1] = {123};
-  CHECK(!mote::SampleView::Make(nullptr, 1000, 1, 44100, 60, 44100.0f).valid(), "null data");
-  CHECK(!mote::SampleView::Make(one, 0, 1, 44100, 60, 44100.0f).valid(), "zero length");
-  CHECK(!mote::SampleView::Make(one, 1, 1, 44100, 60, 44100.0f).valid(), "one frame");
-  CHECK(!mote::SampleView::Make(one, 1, 0, 44100, 60, 44100.0f).valid(), "zero channels");
-  CHECK(!mote::SampleView::Make(one, 1, -3, 44100, 60, 44100.0f).valid(), "negative channels");
-  CHECK(!mote::SampleView::Make(one, 1, 2, 44100, 60, 44100.0f).valid(), "half a stereo frame");
+  CHECK(!skan::SampleView::Make(nullptr, 1000, 1, 44100, 60, 44100.0f).valid(), "null data");
+  CHECK(!skan::SampleView::Make(one, 0, 1, 44100, 60, 44100.0f).valid(), "zero length");
+  CHECK(!skan::SampleView::Make(one, 1, 1, 44100, 60, 44100.0f).valid(), "one frame");
+  CHECK(!skan::SampleView::Make(one, 1, 0, 44100, 60, 44100.0f).valid(), "zero channels");
+  CHECK(!skan::SampleView::Make(one, 1, -3, 44100, 60, 44100.0f).valid(), "negative channels");
+  CHECK(!skan::SampleView::Make(one, 1, 2, 44100, 60, 44100.0f).valid(), "half a stereo frame");
 }
 
 void TestPitch() {
@@ -68,7 +68,7 @@ void TestPitch() {
       {69, 0, 0, 44100, 69, 261.63},   // root A-4 played at A-4 -> unity
   };
   for (const Case& c : cases) {
-    mote::Engine e(0);
+    skan::Engine e(0);
     e.params.position = 0.5f;
     e.params.position_random = 0.0f;
     e.params.jitter = 0.0f;
@@ -78,8 +78,8 @@ void TestPitch() {
     e.params.pitch = c.pitch;
     e.params.fine = c.fine;
     e.params.attack = 0.001f;
-    const mote::SampleView view = mote::SampleView::Make(
-        mote::kFallbackTone, mote::kFallbackToneFrames, 1, c.rate, c.root, mote::kSampleRate);
+    const skan::SampleView view = skan::SampleView::Make(
+        skan::kFallbackTone, skan::kFallbackToneFrames, 1, c.rate, c.root, skan::kSampleRate);
     e.NoteOn(c.note, 1.0f, false);
     std::vector<float> left;
     Run(&e, view, 16, &left);  // 2048 samples: 46 ms, inside the first grain
@@ -94,9 +94,9 @@ void TestPitch() {
 
 void TestEnvelopeAndIdle() {
   std::printf("amp envelope reaches idle after release (isActive contract)\n");
-  mote::Engine e(1);
+  skan::Engine e(1);
   e.params.release = 0.05f;
-  const mote::SampleView none;
+  const skan::SampleView none;
   e.NoteOn(64.0f, 0.9f, false);
   Run(&e, none, 100);
   CHECK(e.active(), "must be active while the note is held");
@@ -107,7 +107,7 @@ void TestEnvelopeAndIdle() {
     ++blocks;
   }
   std::printf("  idle %d blocks (%.0f ms) after note-off with release=50 ms\n", blocks,
-              blocks * 128 * 1000.0 / mote::kSampleRate);
+              blocks * 128 * 1000.0 / skan::kSampleRate);
   CHECK(!e.active(), "engine never became idle");
   CHECK(blocks < 60, "release took too long: %d blocks", blocks);
   CHECK(e.active_grains() == 0, "grains must be cleared when idle");
@@ -115,7 +115,7 @@ void TestEnvelopeAndIdle() {
   CHECK(st.peak == 0.0, "idle engine must output exact silence");
 
   // Sustain 0: the voice must also go idle on its own while the key is held.
-  mote::Engine z(2);
+  skan::Engine z(2);
   z.params.sustain = 0.0f;
   z.params.decay = 0.05f;
   z.NoteOn(60.0f, 1.0f, false);
@@ -127,7 +127,7 @@ void TestEnvelopeAndIdle() {
   CHECK(!z.active(), "sustain=0 voice never became idle");
 
   // Reset() silences immediately.
-  mote::Engine q(3);
+  skan::Engine q(3);
   q.NoteOn(60.0f, 1.0f, false);
   Run(&q, none, 10);
   q.Reset();
@@ -145,16 +145,16 @@ void TestOutOfRangeParams(const Buffer& mono, const Buffer& stereo) {
                             -std::numeric_limits<float>::infinity()};
   long renders = 0;
   for (const Buffer* buf : {&mono, &stereo}) {
-    const mote::SampleView view = buf->View(buf == &stereo ? 2 : 1);
+    const skan::SampleView view = buf->View(buf == &stereo ? 2 : 1);
     for (float position : extremes) {
       for (float size : extremes) {
-        mote::Engine e(0);
+        skan::Engine e(0);
         e.params.position = position;
         e.params.size = size;
         e.params.density = 130.0f;
         e.params.position_random = 1.0f;
         e.params.size_random = 1.0f;
-        e.params.direction = mote::GRAIN_DIRECTION_BOTH;
+        e.params.direction = skan::GRAIN_DIRECTION_BOTH;
         e.NoteOn(60.0f, 1.0f, false);
         BlockStats st = Run(&e, view, 40);
         CHECK(st.finite, "non-finite output at position=%g size=%g", position, size);
@@ -164,7 +164,7 @@ void TestOutOfRangeParams(const Buffer& mono, const Buffer& stereo) {
     }
     // Every other parameter at its extremes, one at a time and all together.
     for (float x : extremes) {
-      mote::Engine e(0);
+      skan::Engine e(0);
       e.params.position = x; e.params.size = x; e.params.density = x;
       e.params.pitch = x; e.params.fine = x; e.params.texture = x;
       e.params.position_random = x; e.params.size_random = x;
@@ -196,10 +196,10 @@ void TestTinyAndOddSamples() {
   for (uint32_t words : word_counts) {
     for (int channels = 1; channels <= 8; ++channels) {
       Buffer b = Buffer::Noise(words, words * 31u + channels);
-      const mote::SampleView view = b.View(channels);
+      const skan::SampleView view = b.View(channels);
       for (int direction = 0; direction < 3; ++direction) {
         for (float pitch : {-48.0f, 0.0f, 48.0f}) {
-          mote::Engine e(0);
+          skan::Engine e(0);
           e.params.direction = direction;
           e.params.pitch = pitch;
           e.params.density = 130.0f;
@@ -224,26 +224,26 @@ void TestSampleSwap() {
   Buffer big = Buffer::Noise(200000, 1);
   Buffer small = Buffer::Noise(300, 2);
   Buffer stereo = Buffer::Noise(50000, 3);
-  mote::Engine e(0);
+  skan::Engine e(0);
   e.params.position = 0.99f;
   e.params.size = 2.0f;
   e.params.density = 60.0f;
   e.NoteOn(60.0f, 1.0f, false);
   BlockStats total;
-  std::unique_ptr<float[]> l(new float[mote::kMaxBlockSize]);
-  std::unique_ptr<float[]> r(new float[mote::kMaxBlockSize]);
+  std::unique_ptr<float[]> l(new float[skan::kMaxBlockSize]);
+  std::unique_ptr<float[]> r(new float[skan::kMaxBlockSize]);
   Lcg rng(99);
   for (int block = 0; block < 3000; ++block) {
-    mote::SampleView view;
+    skan::SampleView view;
     switch (rng.word() % 5) {
       case 0: view = big.View(1); break;
       case 1: view = small.View(1); break;       // much shorter
       case 2: view = stereo.View(2); break;
-      case 3: view = mote::SampleView(); break;  // unloaded -> built-in tone
+      case 3: view = skan::SampleView(); break;  // unloaded -> built-in tone
       case 4: view = big.View(2, 96000, 36); break;  // same data, new layout
     }
-    e.Render(view, l.get(), r.get(), mote::kMaxBlockSize);
-    total.Add(l.get(), r.get(), mote::kMaxBlockSize);
+    e.Render(view, l.get(), r.get(), skan::kMaxBlockSize);
+    total.Add(l.get(), r.get(), skan::kMaxBlockSize);
   }
   CHECK(total.finite, "non-finite output");
   CHECK(total.peak < 1.0, "output above 1.0");
@@ -262,10 +262,10 @@ void TestSourceLoss() {
   for (uint32_t i = 0; i < dc.words; ++i) {
     dc.data[i] = 12000;
   }
-  const mote::SampleView sample = dc.View(1);
-  const mote::SampleView none;
+  const skan::SampleView sample = dc.View(1);
+  const skan::SampleView none;
 
-  mote::Engine e(0);
+  skan::Engine e(0);
   e.NoteOn(60.0f, 1.0f, false);
   BlockStats on_sample = Run(&e, sample, 60);
   CHECK(on_sample.rms() > 0.02, "expected sound from the sample, rms=%f", on_sample.rms());
@@ -282,7 +282,7 @@ void TestSourceLoss() {
 
   // A note that starts with the slot empty plays the tone, and moves to the
   // sample as soon as one is loaded.
-  mote::Engine f(1);
+  skan::Engine f(1);
   f.NoteOn(60.0f, 1.0f, false);
   BlockStats tone = Run(&f, none, 60);
   CHECK(tone.rms() > 0.02, "expected the built-in tone, rms=%f", tone.rms());
@@ -298,15 +298,15 @@ void TestSourceLoss() {
 
 void TestNonFiniteParams(const Buffer& mono) {
   std::printf("NaN / infinity in every parameter is replaced by the default\n");
-  const mote::SampleView view = mono.View(1);
-  mote::Engine reference(0);
+  const skan::SampleView view = mono.View(1);
+  skan::Engine reference(0);
   reference.NoteOn(60.0f, 1.0f, false);
   BlockStats expected = Run(&reference, view, 100);
   for (float bad : {std::numeric_limits<float>::quiet_NaN(),
                     std::numeric_limits<float>::infinity(),
                     -std::numeric_limits<float>::infinity()}) {
-    mote::Engine e(0);
-    mote::Params& p = e.params;
+    skan::Engine e(0);
+    skan::Params& p = e.params;
     p.position = p.size = p.density = p.pitch = p.fine = p.texture = bad;
     p.position_random = p.size_random = p.pitch_random = p.jitter = bad;
     p.spread = p.scan = p.cutoff = p.resonance = p.key_track = bad;
@@ -314,7 +314,7 @@ void TestNonFiniteParams(const Buffer& mono) {
     // Every float of the modulation section too; shape, sync, retrigger and
     // destination stay at their defaults (they are not floats).
     SetAllModParams(&p, bad, 0);
-    p.lfo[0].shape = p.lfo[1].shape = mote::LFO_SHAPE_SINE;
+    p.lfo[0].shape = p.lfo[1].shape = skan::LFO_SHAPE_SINE;
     p.lfo[0].retrigger = p.lfo[1].retrigger = true;
     p.lfo[0].sync = p.lfo[1].sync = false;
     e.SetPitchBend(bad);
@@ -328,7 +328,7 @@ void TestNonFiniteParams(const Buffer& mono) {
     CHECK(e.params.volume == 1.0f && e.params.size == 0.15f,
           "parameters must be restored to their defaults");
     CHECK(e.params.lfo[1].rate == 1.0f && e.params.lfo[0].depth == 0.0f &&
-          e.params.env[1].decay == 0.5f && e.params.env[0].depth[mote::MOD_TARGET_PITCH] == 0.0f,
+          e.params.env[1].decay == 0.5f && e.params.env[0].depth[skan::MOD_TARGET_PITCH] == 0.0f,
           "modulation parameters must be restored to their defaults");
   }
   std::printf("  3 non-finite values x 42 float parameters: output identical to the default patch\n");
@@ -337,19 +337,19 @@ void TestNonFiniteParams(const Buffer& mono) {
 void TestFuzz(const Buffer& mono, const Buffer& stereo) {
   std::printf("randomized parameter / note / block-size fuzz\n");
   Lcg rng(0xC0FFEEu);
-  std::unique_ptr<float[]> l(new float[mote::kMaxBlockSize]);
-  std::unique_ptr<float[]> r(new float[mote::kMaxBlockSize]);
+  std::unique_ptr<float[]> l(new float[skan::kMaxBlockSize]);
+  std::unique_ptr<float[]> r(new float[skan::kMaxBlockSize]);
   BlockStats total;
   long blocks = 0;
   int max_grains = 0;
   for (int trial = 0; trial < 300; ++trial) {
-    mote::Engine e(trial);
-    const mote::SampleView view =
+    skan::Engine e(trial);
+    const skan::SampleView view =
         (trial % 3 == 0) ? mono.View(1, 8000 + (rng.word() % 90000), rng.word() % 128)
         : (trial % 3 == 1) ? stereo.View(2, 44100, 60)
-                           : mote::SampleView();
+                           : skan::SampleView();
     for (int step = 0; step < 200; ++step) {
-      mote::Params& p = e.params;
+      skan::Params& p = e.params;
       if (rng.unit() < 0.2f) {
         p.position = rng.range(-0.5f, 1.5f);
         p.size = rng.range(-0.1f, 5.0f);
@@ -373,7 +373,7 @@ void TestFuzz(const Buffer& mono, const Buffer& stereo) {
         p.trigger_mode = static_cast<int>(rng.word() % 3) - 1;
         p.direction = static_cast<int>(rng.word() % 5) - 1;
         p.volume = rng.range(-0.5f, 2.5f);
-        for (int i = 0; i < mote::kNumLfos; ++i) {
+        for (int i = 0; i < skan::kNumLfos; ++i) {
           p.lfo[i].rate = rng.range(-1.0f, 60.0f);
           p.lfo[i].shape = static_cast<int>(rng.word() % 9) - 1;
           p.lfo[i].sync = rng.unit() < 0.5f;
@@ -381,12 +381,12 @@ void TestFuzz(const Buffer& mono, const Buffer& stereo) {
           p.lfo[i].destination = static_cast<int>(rng.word() % 9) - 1;
           p.lfo[i].depth = rng.range(-1.5f, 1.5f);
         }
-        for (int i = 0; i < mote::kNumModEnvelopes; ++i) {
+        for (int i = 0; i < skan::kNumModEnvelopes; ++i) {
           p.env[i].attack = rng.range(-0.1f, 0.3f);
           p.env[i].decay = rng.range(-0.1f, 0.3f);
           p.env[i].sustain = rng.range(-0.2f, 1.2f);
           p.env[i].release = rng.range(-0.1f, 0.3f);
-          for (int t = 0; t < mote::kNumModTargets; ++t) {
+          for (int t = 0; t < skan::kNumModTargets; ++t) {
             p.env[i].depth[t] = rng.unit() < 0.5f ? 0.0f : rng.range(-1.5f, 1.5f);
           }
         }
@@ -401,8 +401,8 @@ void TestFuzz(const Buffer& mono, const Buffer& stereo) {
       } else if (u < 0.3f) {
         e.SetPitchBend(rng.range(-3.0f, 3.0f));
       }
-      const int n = (rng.unit() < 0.1f) ? 1 + static_cast<int>(rng.word() % mote::kMaxBlockSize)
-                                         : mote::kMaxBlockSize;
+      const int n = (rng.unit() < 0.1f) ? 1 + static_cast<int>(rng.word() % skan::kMaxBlockSize)
+                                         : skan::kMaxBlockSize;
       if (rng.unit() < 0.05f) {
         e.TickIdle(n, rng.range(-50.0f, 900.0f));
       }
@@ -414,20 +414,20 @@ void TestFuzz(const Buffer& mono, const Buffer& stereo) {
   }
   CHECK(total.finite, "non-finite output");
   CHECK(total.peak < 1.0, "output above 1.0, peak=%f", total.peak);
-  CHECK(max_grains <= mote::kNumGrains, "grain count exceeded the pool");
+  CHECK(max_grains <= skan::kNumGrains, "grain count exceeded the pool");
   std::printf("  %ld blocks, rms=%.4f peak=%.4f, max simultaneous grains=%d (pool %d)\n",
-              blocks, total.rms(), total.peak, max_grains, mote::kNumGrains);
+              blocks, total.rms(), total.peak, max_grains, skan::kNumGrains);
 }
 
 void TestBlockSizeClamp() {
   std::printf("oversized / zero / negative block sizes\n");
-  mote::Engine e(0);
+  skan::Engine e(0);
   e.NoteOn(60.0f, 1.0f, false);
-  std::unique_ptr<float[]> l(new float[mote::kMaxBlockSize]);
-  std::unique_ptr<float[]> r(new float[mote::kMaxBlockSize]);
-  e.Render(mote::SampleView(), l.get(), r.get(), 100000);  // must clamp to 128
-  e.Render(mote::SampleView(), l.get(), r.get(), 0);
-  e.Render(mote::SampleView(), l.get(), r.get(), -5);
+  std::unique_ptr<float[]> l(new float[skan::kMaxBlockSize]);
+  std::unique_ptr<float[]> r(new float[skan::kMaxBlockSize]);
+  e.Render(skan::SampleView(), l.get(), r.get(), 100000);  // must clamp to 128
+  e.Render(skan::SampleView(), l.get(), r.get(), 0);
+  e.Render(skan::SampleView(), l.get(), r.get(), -5);
 }
 
 
@@ -435,10 +435,10 @@ void TestBlockSizeClamp() {
 // These pin the direction and size of an effect, not just "something changed".
 
 // One held note on white noise with settings that keep the level steady.
-std::vector<float> RenderNoise(const Buffer& noise, void (*setup)(mote::Engine*),
+std::vector<float> RenderNoise(const Buffer& noise, void (*setup)(skan::Engine*),
                                float note = 60.0f, float velocity = 1.0f,
                                std::vector<float>* right = nullptr) {
-  mote::Engine e(0);
+  skan::Engine e(0);
   e.params.attack = 0.002f;
   e.params.volume = 0.25f;  // far below the limiter, so levels scale linearly
   if (setup) {
@@ -447,9 +447,9 @@ std::vector<float> RenderNoise(const Buffer& noise, void (*setup)(mote::Engine*)
   e.NoteOn(note, velocity, false);
   std::vector<float> left;
   Run(&e, noise.View(1), 200, &left, right);
-  left.erase(left.begin(), left.begin() + 8 * mote::kMaxBlockSize);
+  left.erase(left.begin(), left.begin() + 8 * skan::kMaxBlockSize);
   if (right) {
-    right->erase(right->begin(), right->begin() + 8 * mote::kMaxBlockSize);
+    right->erase(right->begin(), right->begin() + 8 * skan::kMaxBlockSize);
   }
   return left;
 }
@@ -465,20 +465,20 @@ void TestVelocityAndVolume(const Buffer& noise) {
   CHECK(full > 0.005, "expected sound, rms=%f", full);
   CHECK(std::fabs(half / full - 0.65) < 0.01, "velocity 0.5 should give 0.65 x, got %.4f", half / full);
   CHECK(std::fabs(zero / full - 0.30) < 0.01, "velocity 0 should give 0.30 x, got %.4f", zero / full);
-  const double quiet = Rms(RenderNoise(noise, [](mote::Engine* e) { e->params.volume = 0.125f; }));
+  const double quiet = Rms(RenderNoise(noise, [](skan::Engine* e) { e->params.volume = 0.125f; }));
   CHECK(std::fabs(quiet / full - 0.5) < 0.01, "half the Volume should give 0.5 x, got %.4f", quiet / full);
 }
 
-double TonePitch(mote::Engine* e, double expect) {
-  const mote::SampleView view = mote::SampleView::Make(
-      mote::kFallbackTone, mote::kFallbackToneFrames, 1, 44100, 60, mote::kSampleRate);
+double TonePitch(skan::Engine* e, double expect) {
+  const skan::SampleView view = skan::SampleView::Make(
+      skan::kFallbackTone, skan::kFallbackToneFrames, 1, 44100, 60, skan::kSampleRate);
   std::vector<float> left;
   Run(e, view, 16, &left);
   left.erase(left.begin(), left.begin() + 256);
   return EstimateFrequency(left, expect * 0.6, expect * 1.7);
 }
 
-void SetupPitchTest(mote::Engine* e) {
+void SetupPitchTest(skan::Engine* e) {
   e->params.position = 0.5f;
   e->params.position_random = 0.0f;
   e->params.jitter = 0.0f;
@@ -491,7 +491,7 @@ void SetupPitchTest(mote::Engine* e) {
 void TestPitchBend() {
   std::printf("pitch bend transposes by the given semitones\n");
   for (float bend : {-12.0f, -2.0f, 0.0f, 2.0f, 7.0f}) {
-    mote::Engine e(0);
+    skan::Engine e(0);
     SetupPitchTest(&e);
     e.SetPitchBend(bend);
     e.NoteOn(60.0f, 1.0f, false);
@@ -506,7 +506,7 @@ void TestPitchBend() {
 void TestLegato(const Buffer& noise) {
   std::printf("legato: a tied note changes pitch without restarting the envelope\n");
   // Decay to a low sustain, so a restarted envelope shows as a jump in level.
-  auto prepare = [](mote::Engine* e) {
+  auto prepare = [](skan::Engine* e) {
     e->params.attack = 0.002f;
     e->params.decay = 0.05f;
     e->params.sustain = 0.2f;
@@ -514,7 +514,7 @@ void TestLegato(const Buffer& noise) {
   };
   double level[2] = {0.0, 0.0};
   for (int legato = 0; legato < 2; ++legato) {
-    mote::Engine e(0);
+    skan::Engine e(0);
     prepare(&e);
     e.NoteOn(60.0f, 1.0f, false);
     Run(&e, noise.View(1), 150);  // 435 ms: settled on the sustain level
@@ -530,11 +530,11 @@ void TestLegato(const Buffer& noise) {
         level[0], level[1]);
 
   // The tied note still takes the new pitch.
-  mote::Engine e(0);
+  skan::Engine e(0);
   SetupPitchTest(&e);
   e.NoteOn(48.0f, 1.0f, false);
-  const mote::SampleView tone = mote::SampleView::Make(
-      mote::kFallbackTone, mote::kFallbackToneFrames, 1, 44100, 60, mote::kSampleRate);
+  const skan::SampleView tone = skan::SampleView::Make(
+      skan::kFallbackTone, skan::kFallbackToneFrames, 1, 44100, 60, skan::kSampleRate);
   Run(&e, tone, 40);
   e.NoteOn(60.0f, 1.0f, true);
   Run(&e, tone, 40);  // let the grains of the old note finish
@@ -543,7 +543,7 @@ void TestLegato(const Buffer& noise) {
         "after a legato step to C-4 the pitch is %.1f Hz", f);
 
   // A legato note-on while the voice is idle or releasing starts normally.
-  mote::Engine idle(0);
+  skan::Engine idle(0);
   idle.NoteOn(60.0f, 1.0f, true);
   CHECK(idle.active(), "legato note-on on an idle voice must start it");
 }
@@ -553,7 +553,7 @@ void TestSpread(const Buffer& noise) {
   double side[3] = {0.0, 0.0, 0.0};
   const float spreads[3] = {0.0f, 0.1f, 1.0f};
   for (int k = 0; k < 3; ++k) {
-    mote::Engine e(0);
+    skan::Engine e(0);
     e.params.spread = spreads[k];
     e.params.volume = 0.25f;
     e.params.density = 40.0f;
@@ -576,7 +576,7 @@ void TestSpread(const Buffer& noise) {
 
 // Mean slope of the output while one rectangular grain reads a ramp.
 double GrainSlope(const Buffer& ramp, int direction) {
-  mote::Engine e(0);
+  skan::Engine e(0);
   e.params.position = 0.5f;
   e.params.position_random = 0.0f;
   e.params.jitter = 0.0f;
@@ -595,8 +595,8 @@ double GrainSlope(const Buffer& ramp, int direction) {
 
 void TestDirection(const Buffer& ramp) {
   std::printf("Direction: Reverse plays grains backwards\n");
-  const double forward = GrainSlope(ramp, mote::GRAIN_DIRECTION_FORWARD);
-  const double reverse = GrainSlope(ramp, mote::GRAIN_DIRECTION_REVERSE);
+  const double forward = GrainSlope(ramp, skan::GRAIN_DIRECTION_FORWARD);
+  const double reverse = GrainSlope(ramp, skan::GRAIN_DIRECTION_REVERSE);
   std::printf("  slope of a grain reading a rising ramp: forward %+.3e, reverse %+.3e\n",
               forward, reverse);
   CHECK(forward > 1e-7, "a forward grain must read the ramp upwards (%g)", forward);
@@ -605,8 +605,8 @@ void TestDirection(const Buffer& ramp) {
         "forward and reverse run at the same speed (%g vs %g)", forward, reverse);
 
   // Both: some grains each way.
-  mote::Engine e(0);
-  e.params.direction = mote::GRAIN_DIRECTION_BOTH;
+  skan::Engine e(0);
+  e.params.direction = skan::GRAIN_DIRECTION_BOTH;
   e.params.position = 0.5f;
   e.params.position_random = 0.0f;
   e.params.size = 0.02f;
@@ -631,7 +631,7 @@ void TestDirection(const Buffer& ramp) {
 // Where in the ramp the grains are reading, late in a 1-second note:
 // the mean output value. The ramp rises with position.
 double ScanLevel(const Buffer& ramp, float scan, int blocks) {
-  mote::Engine e(0);
+  skan::Engine e(0);
   e.params.position = 0.5f;
   e.params.position_random = 0.0f;
   e.params.jitter = 0.0f;
@@ -680,27 +680,27 @@ void TestScan(const Buffer& ramp) {
 void TestFilterDirection(const Buffer& noise) {
   std::printf("Cutoff, Resonance and Key Track act in the right direction\n");
   const double open = Brightness(RenderNoise(noise, nullptr));
-  const double at4k = Brightness(RenderNoise(noise, [](mote::Engine* e) { e->params.cutoff = 4000.0f; }));
-  const double at1k = Brightness(RenderNoise(noise, [](mote::Engine* e) { e->params.cutoff = 1000.0f; }));
-  const double at250 = Brightness(RenderNoise(noise, [](mote::Engine* e) { e->params.cutoff = 250.0f; }));
+  const double at4k = Brightness(RenderNoise(noise, [](skan::Engine* e) { e->params.cutoff = 4000.0f; }));
+  const double at1k = Brightness(RenderNoise(noise, [](skan::Engine* e) { e->params.cutoff = 1000.0f; }));
+  const double at250 = Brightness(RenderNoise(noise, [](skan::Engine* e) { e->params.cutoff = 250.0f; }));
   std::printf("  brightness: filter off %.4f, 4 kHz %.4f, 1 kHz %.4f, 250 Hz %.4f\n",
               open, at4k, at1k, at250);
   CHECK(open > 1.5 * at4k && at4k > 1.5 * at1k && at1k > 1.5 * at250,
         "a lower Cutoff must be darker (%g, %g, %g, %g)", open, at4k, at1k, at250);
 
   // Resonance adds a peak at the cutoff: more level through the same filter.
-  const double flat = Rms(RenderNoise(noise, [](mote::Engine* e) {
+  const double flat = Rms(RenderNoise(noise, [](skan::Engine* e) {
     e->params.cutoff = 1000.0f; e->params.resonance = 0.0f; }));
-  const double peaky = Rms(RenderNoise(noise, [](mote::Engine* e) {
+  const double peaky = Rms(RenderNoise(noise, [](skan::Engine* e) {
     e->params.cutoff = 1000.0f; e->params.resonance = 0.95f; }));
   std::printf("  level through a 1 kHz filter: resonance 0 %.5f, 0.95 %.5f\n", flat, peaky);
   CHECK(peaky > 1.5 * flat, "Resonance must add a peak (%g vs %g)", peaky, flat);
 
   // Key Track: the same note, with and without tracking. Two octaves above
   // C-4 the cutoff rises two octaves; two octaves below it falls.
-  const auto tracked = [](mote::Engine* e) { e->params.cutoff = 1000.0f; e->params.key_track = 1.0f; };
-  const auto half = [](mote::Engine* e) { e->params.cutoff = 1000.0f; e->params.key_track = 0.5f; };
-  const auto fixed = [](mote::Engine* e) { e->params.cutoff = 1000.0f; };
+  const auto tracked = [](skan::Engine* e) { e->params.cutoff = 1000.0f; e->params.key_track = 1.0f; };
+  const auto half = [](skan::Engine* e) { e->params.cutoff = 1000.0f; e->params.key_track = 0.5f; };
+  const auto fixed = [](skan::Engine* e) { e->params.cutoff = 1000.0f; };
   const double high_fixed = Brightness(RenderNoise(noise, fixed, 84.0f));
   const double high_half = Brightness(RenderNoise(noise, half, 84.0f));
   const double high_tracked = Brightness(RenderNoise(noise, tracked, 84.0f));

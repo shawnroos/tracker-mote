@@ -1,3 +1,5 @@
+> Archived for SKAN compatibility tests. For the current instrument, see the [SKAN guide](../../INSTALL.md).
+
 # Brief: granular sample synth for Polyend Tracker CE (Beads DSP → `.psyn`)
 
 ## Goal

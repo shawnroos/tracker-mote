@@ -2,14 +2,14 @@
 # Tests the recovery behaviour of ./dependencies.sh without the network.
 # Copyright (c) 2026 Mote contributors. MIT License (see LICENSE).
 #
-# Sources dependencies.sh (MOTE_DEPS_SOURCE_ONLY=1) and calls its fetch() and
+# Sources dependencies.sh (SKAN_DEPS_SOURCE_ONLY=1) and calls its fetch() and
 # install_toolchain() against a local git repository and a small local
 # archive, in a scratch directory. Each case first sets up the state an
 # interrupted or failed run leaves behind, then runs the function again and
 # checks what is on disk.
 set -u
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
-WORK=$(mktemp -d "${TMPDIR:-/tmp}/mote-deps-test.XXXXXX")
+WORK=$(mktemp -d "${TMPDIR:-/tmp}/skan-deps-test.XXXXXX")
 trap 'rm -rf "$WORK"' EXIT
 failures=0
 
@@ -42,8 +42,8 @@ SHA_SECOND=$(git -C "$REMOTE/owner/repo.git" rev-parse HEAD)
 # Runs fetch() in a subshell: run_fetch <third_party dir> <git base> <sha>
 run_fetch() {
     (
-        MOTE_DEPS_SOURCE_ONLY=1 MOTE_THIRD_PARTY=$1 MOTE_GIT_BASE=$2
-        export MOTE_DEPS_SOURCE_ONLY MOTE_THIRD_PARTY MOTE_GIT_BASE
+        SKAN_DEPS_SOURCE_ONLY=1 SKAN_THIRD_PARTY=$1 SKAN_GIT_BASE=$2
+        export SKAN_DEPS_SOURCE_ONLY SKAN_THIRD_PARTY SKAN_GIT_BASE
         . "$ROOT/dependencies.sh"
         mkdir -p "$THIRD_PARTY"
         fetch owner/repo "$3" wanted
@@ -112,8 +112,8 @@ BROKEN_SHA=$(shasum -a 256 "$WORK/dl-broken/tc.tar.bz2" | cut -d' ' -f1)
 # run_tc <third_party dir> <download dir> <sha256>
 run_tc() {
     (
-        MOTE_DEPS_SOURCE_ONLY=1 MOTE_THIRD_PARTY=$1
-        export MOTE_DEPS_SOURCE_ONLY MOTE_THIRD_PARTY
+        SKAN_DEPS_SOURCE_ONLY=1 SKAN_THIRD_PARTY=$1
+        export SKAN_DEPS_SOURCE_ONLY SKAN_THIRD_PARTY
         . "$ROOT/dependencies.sh"
         install_toolchain tc "file://$2" tc.tar.bz2 "$3"
     ) >"$WORK/out.log" 2>&1

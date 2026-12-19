@@ -1,8 +1,8 @@
 // Mote 0.3 — two independent sends per modulation source. MIT, see LICENSE.
 #pragma once
-#include "mote_params.h"
+#include "skan_params.h"
 
-namespace mote {
+namespace skan {
 
 enum class Destination {
   Off, Position, Size, Texture, Pitch, Density, Fine, PosRandom, SizeRandom,
@@ -58,7 +58,7 @@ class Router {
     }
     gain = (releasing && !tail ? 0 : envelopeGain) *
            Clamp(1 + sums[static_cast<int>(Destination::Amp)], 0, 2);
-    using Id = MoteParamId;
+    using Id = SkanParamId;
     static constexpr Id knobsByTarget[] = {
       Id::kPosition, Id::kSize, Id::kTexture, Id::kPitch, Id::kDensity, Id::kFine,
       Id::kPositionRandom, Id::kSizeRandom, Id::kPitchRandom, Id::kJitter,
@@ -93,4 +93,4 @@ class Router {
     ((sums[I] = 0), ...);
   }
 };
-}  // namespace mote
+}  // namespace skan

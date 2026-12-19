@@ -1,4 +1,4 @@
-// stress — Mote modulation tests. MIT License (see LICENSE).
+// stress — SKAN modulation tests. MIT License (see LICENSE).
 #pragma once
 
 #include "fixtures.h"
@@ -7,14 +7,14 @@ namespace {
 
 void TestModExtremes(const Buffer& noise) {
   std::printf("NaN, infinity and huge values in every modulation parameter\n");
-  const mote::SampleView view = noise.View(1);
+  const skan::SampleView view = noise.View(1);
   const float bad[] = {std::numeric_limits<float>::quiet_NaN(),
                        std::numeric_limits<float>::infinity(),
                        -std::numeric_limits<float>::infinity(),
                        1.0e30f, -1.0e30f, std::numeric_limits<float>::max(),
                        -std::numeric_limits<float>::max(), 1.0e-30f, -0.0f, 2.0f, -2.0f};
-  const float lo[mote::kNumModTargets] = {0.0f, 0.008f, 0.0f, -24.0f, 0.25f};
-  const float hi[mote::kNumModTargets] = {1.0f, 4.0f, 1.0f, 24.0f, 120.0f};
+  const float lo[skan::kNumModTargets] = {0.0f, 0.008f, 0.0f, -24.0f, 0.25f};
+  const float hi[skan::kNumModTargets] = {1.0f, 4.0f, 1.0f, 24.0f, 120.0f};
   long checked = 0;
   // Each of the 30 parameters on its own, then all together.
   for (float x : bad) {
@@ -22,10 +22,10 @@ void TestModExtremes(const Buffer& noise) {
       for (int index : {0, 5, 9999, -9999}) {
         Engine e(0);
         // Something routed everywhere, so every path is exercised.
-        SetLfo(&e, 0, 9.0f, mote::LFO_SHAPE_SMOOTH_RANDOM, 1 + (which % 5), 0.8f, false, true);
-        SetLfo(&e, 1, 2.0f, mote::LFO_SHAPE_SAMPLE_HOLD, 1 + ((which + 2) % 5), -0.8f);
+        SetLfo(&e, 0, 9.0f, skan::LFO_SHAPE_SMOOTH_RANDOM, 1 + (which % 5), 0.8f, false, true);
+        SetLfo(&e, 1, 2.0f, skan::LFO_SHAPE_SAMPLE_HOLD, 1 + ((which + 2) % 5), -0.8f);
         for (int i = 0; i < 2; ++i) {
-          for (int t = 0; t < mote::kNumModTargets; ++t) {
+          for (int t = 0; t < skan::kNumModTargets; ++t) {
             e.params.env[i].depth[t] = (t & 1) ? 0.5f : -0.5f;
           }
         }
@@ -61,7 +61,7 @@ void TestModExtremes(const Buffer& noise) {
           if (k == 16) e.NoteOff();
           e.Render(view, l, r, kMaxBlockSize, x);  // and a bad tempo
           st.Add(l, r, kMaxBlockSize);
-          for (int t = 0; t < mote::kNumModTargets; ++t) {
+          for (int t = 0; t < skan::kNumModTargets; ++t) {
             const float v = e.modulated(t);
             CHECK(std::isfinite(v) && v >= lo[t] && v <= hi[t] * 1.0001f,
                   "%s = %g is outside its range (bad value %g, parameter %d)",
@@ -99,10 +99,10 @@ void TestModExtremes(const Buffer& noise) {
   const float nan = std::numeric_limits<float>::quiet_NaN();
   for (int i = 0; i < 2; ++i) {
     e.params.lfo[i].rate = e.params.lfo[i].depth = nan;
-    e.params.lfo[i].destination = mote::MOD_TARGET_PITCH + 1;
+    e.params.lfo[i].destination = skan::MOD_TARGET_PITCH + 1;
     e.params.env[i].attack = e.params.env[i].decay = nan;
     e.params.env[i].sustain = e.params.env[i].release = nan;
-    for (int t = 0; t < mote::kNumModTargets; ++t) {
+    for (int t = 0; t < skan::kNumModTargets; ++t) {
       e.params.env[i].depth[t] = nan;
     }
   }
@@ -122,11 +122,11 @@ void TestModExtremes(const Buffer& noise) {
 // received, at a block of 128 against 16 and 1.
 void TestControlRate() {
   std::printf("control rate: once per 128-sample block against finer steps\n");
-  const mote::SampleView tone = mote::SampleView::Make(
-      mote::kFallbackTone, mote::kFallbackToneFrames, 1, 44100, 60, kSampleRate);
+  const skan::SampleView tone = skan::SampleView::Make(
+      skan::kFallbackTone, skan::kFallbackToneFrames, 1, 44100, 60, kSampleRate);
   struct Case { const char* name; int target; float depth; };
-  const Case cases[] = {{"Pitch, sine 6 Hz, +/-12 st", mote::MOD_TARGET_PITCH, 0.5f},
-                        {"Position, sine 6 Hz, +/-25 %", mote::MOD_TARGET_POSITION, 0.25f}};
+  const Case cases[] = {{"Pitch, sine 6 Hz, +/-12 st", skan::MOD_TARGET_PITCH, 0.5f},
+                        {"Position, sine 6 Hz, +/-25 %", skan::MOD_TARGET_POSITION, 0.25f}};
   for (const Case& c : cases) {
     double brightness[3] = {0, 0, 0};
     double peak_step[3] = {0, 0, 0};
@@ -139,7 +139,7 @@ void TestControlRate() {
       e.params.density = 40.0f;
       e.params.jitter = 0.0f;
       e.params.spread = 0.0f;
-      SetLfo(&e, 0, 6.0f, mote::LFO_SHAPE_SINE, c.target + 1, c.depth);
+      SetLfo(&e, 0, 6.0f, skan::LFO_SHAPE_SINE, c.target + 1, c.depth);
       e.NoteOn(60.0f, 1.0f, false);
       std::vector<float> out;
       float l[kMaxBlockSize], r[kMaxBlockSize];

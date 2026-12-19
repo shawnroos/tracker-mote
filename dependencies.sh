@@ -1,11 +1,11 @@
 #!/bin/sh
-# Fetches everything Mote builds against, pinned:
+# Fetches everything SKAN builds against, pinned:
 #   third_party/tracker-ce   Polyend Tracker CE (SDK, loader source, factory
 #                            engines and patches used as test baselines, and
 #                            the 13 samples of its SD-card content in
-#                            sd-card/System/Synths/Samples/OXIDE that Mote's
+#                            sd-card/System/Synths/Samples/OXIDE that SKAN's
 #                            presets play; they are read from there for the
-#                            tests and never copied into the Mote bundle)
+#                            tests and never copied into the SKAN bundle)
 #   third_party/eurorack     Mutable Instruments eurorack (beads/ only)
 #   third_party/stmlib       Mutable Instruments stmlib (dsp/, utils/)
 #   third_party/toolchain    GNU Arm Embedded Toolchain 10.3-2021.10
@@ -25,8 +25,8 @@
 # tools/test_dependencies.sh exercises each of these.
 set -eu
 
-THIRD_PARTY=${MOTE_THIRD_PARTY:-third_party}
-GIT_BASE=${MOTE_GIT_BASE:-https://github.com}
+THIRD_PARTY=${SKAN_THIRD_PARTY:-third_party}
+GIT_BASE=${SKAN_GIT_BASE:-https://github.com}
 
 # fetch <owner/repo> <commit> <sparse path>...
 fetch() {
@@ -104,7 +104,7 @@ main() {
     # synth-plugin-sdk, docs: the SDK. synth: PolySynth headers, PsynLoader
     # and the patch serializer, factory .psyn. core: SD paths and the synth
     # host glue. sd-card/System/Synths: factory patches (format reference)
-    # and Samples/OXIDE/*.wav, the samples Mote's presets name.
+    # and Samples/OXIDE/*.wav, the samples SKAN's presets name.
     # util: nanopb, boost, enum_util.
     fetch polyend/tracker-ce 24e7d401c815c6336936ddaae8dbd4f7a5e30388 \
         synth-plugin-sdk docs synth core platforms/imx sd-card/System/Synths \
@@ -144,6 +144,6 @@ main() {
 
 # tools/test_dependencies.sh sources this file to call the functions above
 # against local stand-ins for the remote repositories and the archive.
-if [ "${MOTE_DEPS_SOURCE_ONLY:-0}" != 1 ]; then
+if [ "${SKAN_DEPS_SOURCE_ONLY:-0}" != 1 ]; then
     main
 fi

@@ -26,7 +26,7 @@
 //
 // Grain reading from a loaded sample.
 //
-// Mote: adapted from beads/dsp/delay_grain.h (pichenettes/eurorack f4cfa769).
+// SKAN: adapted from beads/dsp/delay_grain.h (pichenettes/eurorack f4cfa769).
 // Beads' DelayGrain reads backwards from the write head of a live circular
 // delay line. SampleGrain reads forwards (or backwards) through a fixed,
 // read-only sample instead. What is kept from Beads: the start-time trimming
@@ -41,8 +41,8 @@
 // pass, then sample pass) instead of per sample; and every tap is
 // bounds-checked against the view.
 
-#ifndef MOTE_DSP_SAMPLE_GRAIN_H_
-#define MOTE_DSP_SAMPLE_GRAIN_H_
+#ifndef SKAN_DSP_SAMPLE_GRAIN_H_
+#define SKAN_DSP_SAMPLE_GRAIN_H_
 
 #include <algorithm>
 #include <cstdint>
@@ -51,9 +51,9 @@
 #include "sample_view.h"
 #include "util.h"
 
-namespace mote {
+namespace skan {
 
-#define MOTE_NOINLINE __attribute__((noinline))
+#define SKAN_NOINLINE __attribute__((noinline))
 
 class SampleGrain : public Grain {
  public:
@@ -203,7 +203,7 @@ class SampleGrain : public Grain {
   // words of each frame are used). Not inlined on purpose: each layout keeps
   // its own compact stack frame instead of bloating the caller's.
   template<int kStride>
-  MOTE_NOINLINE void RenderInternal(
+  SKAN_NOINLINE void RenderInternal(
       const SampleView& view,
       float* __restrict__ out_l,
       float* __restrict__ out_r,
@@ -335,6 +335,6 @@ class SampleGrain : public Grain {
   int32_t increment_ = 65536;  // 16.16 frames per output sample
 };
 
-}  // namespace mote
+}  // namespace skan
 
-#endif  // MOTE_DSP_SAMPLE_GRAIN_H_
+#endif  // SKAN_DSP_SAMPLE_GRAIN_H_

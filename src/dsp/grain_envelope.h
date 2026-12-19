@@ -26,22 +26,22 @@
 //
 // Envelope for granular synthesis.
 //
-// Mote: adapted from beads/dsp/grain_envelope.h (pichenettes/eurorack
-// f4cfa769). Changes: namespace beads -> mote, stmlib::SmoothStep replaced by
+// SKAN: adapted from beads/dsp/grain_envelope.h (pichenettes/eurorack
+// f4cfa769). Changes: namespace beads -> skan, stmlib::SmoothStep replaced by
 // the copy in util.h, DISALLOW_COPY_AND_ASSIGN dropped, members given default
 // values so a default-constructed envelope is "done", and a block version of
 // Render() added. The envelope maths is unchanged; all time constants are
-// derived from the sample rate passed to Init() (Mote passes 44100 Hz, Beads
+// derived from the sample rate passed to Init() (SKAN passes 44100 Hz, Beads
 // passed 48/32/24 kHz).
 
-#ifndef MOTE_DSP_GRAIN_ENVELOPE_H_
-#define MOTE_DSP_GRAIN_ENVELOPE_H_
+#ifndef SKAN_DSP_GRAIN_ENVELOPE_H_
+#define SKAN_DSP_GRAIN_ENVELOPE_H_
 
 #include <algorithm>
 
 #include "util.h"
 
-namespace mote {
+namespace skan {
 
 class GrainEnvelope {
  public:
@@ -136,7 +136,7 @@ class GrainEnvelope {
     return value;
   }
 
-  // Mote: renders up to `size` samples into `out` and returns how many were
+  // SKAN: renders up to `size` samples into `out` and returns how many were
   // written before the envelope completed. Sample for sample this produces
   // the same values as calling Render() `size` times; the stage test is
   // hoisted out of the per-sample loop.
@@ -194,6 +194,6 @@ class GrainEnvelope {
   float min_release_ = 441.0f;
 };
 
-}  // namespace mote
+}  // namespace skan
 
-#endif  // MOTE_DSP_GRAIN_ENVELOPE_H_
+#endif  // SKAN_DSP_GRAIN_ENVELOPE_H_

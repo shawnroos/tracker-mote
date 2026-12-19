@@ -40,10 +40,10 @@ HOST_FLAGS = ["-std=c++20", "-Wall", "-Wextra", "-O1", "-g",
 # The engine 0.2.2 must ship (Makefile: ENGINE_SHA256).
 ENGINE_SHA256 = "bba9641537f58fc7ab0038c31741029726b4287482fc28cbe88fdafe86deba50"
 
-ENGINE = "src/mote_engine.h"
-MOD = "src/mote_mod.h"
-PLUGIN = "src/mote.cpp"
-SPEC = "src/mote_params.h"
+ENGINE = "src/skan_engine.h"
+MOD = "src/skan_mod.h"
+PLUGIN = "src/skan.cpp"
+SPEC = "src/skan_params.h"
 
 # (what is broken, file, old, new, runner, text expected in the failure)
 MUTANTS = [
@@ -248,23 +248,23 @@ MUTANTS = [
      "{ .name = \"Modulation 1\", .shortName = \"Env 1\", .elements = env1Elements },",
      "emu", "section tiles"),
     ("a parameter missing from the tiles", PLUGIN,
-     "            param(MoteParamId::kTrigger),\n            param(MoteParamId::kSpread),",
-     "            param(MoteParamId::kTrigger),",
+     "            param(SkanParamId::kTrigger),\n            param(SkanParamId::kSpread),",
+     "            param(SkanParamId::kTrigger),",
      "emu", "appears exactly once"),
     ("the Depth value string ignores the destination", PLUGIN,
-     "return formatDepth(value, destination == mote::MOD_TARGET_PITCH + 1);",
+     "return formatDepth(value, destination == skan::MOD_TARGET_PITCH + 1);",
      "return formatDepth(value, false);",
      "emu", "value strings"),
     ("modulated Pitch is not used on the device build", ENGINE,
      "        modulated_[MOD_TARGET_PITCH] +", "        Clamp(params.pitch, -48.0f, 48.0f) +",
      "emu", "Env 1 -> Pitch on the built-in C-4 tone"),
-    ("space: octave feedback muted", "src/dsp/mote_reverb.h",
+    ("space: octave feedback muted", "src/dsp/skan_reverb.h",
      "0.48f * shimmer_", "0.0f * shimmer_", "space", "shimmer.Octave()"),
-    ("space: hold attenuates every loop", "src/dsp/mote_reverb.h",
+    ("space: hold attenuates every loop", "src/dsp/skan_reverb.h",
      "hold_ * left_.Read(0)", ".8f * hold_ * left_.Read(0)", "space", "late.Rms()"),
-    ("space: freeze still admits notes", "src/dsp/mote_reverb.h",
+    ("space: freeze still admits notes", "src/dsp/skan_reverb.h",
      "space.freeze == 0 && space.mix > 0", "space.mix > 0", "space", "std::abs(a[i]-l[i])"),
-    ("space: second send ignored", "src/mote_routes.h",
+    ("space: second send ignored", "src/skan_routes.h",
      "for (const Route& route : routing.sends[i]) {",
      "{ const Route& route = routing.sends[i][0];", "space", "sources[group] < 0"),
     # ---- static check ---------------------------------------------------------
@@ -284,11 +284,11 @@ MUTANTS = [
      "    if problems:\n        for p in problems:\n            print(\"  FAIL  \" + p)\n        return False\n",
      "    if problems:\n        for p in problems:\n            print(\"  FAIL  \" + p)\n",
      "release", "the check fails"),
-    ("INSTALL.md update command overwrites the Patches folder", "INSTALL.md",
+    ("INSTALL.md update command overwrites the Patches folder", "docs/legacy/INSTALL.md",
      "unzip -n Mote-0.2.2.zip 'System/Synths/Samples/*' 'System/Synths/Patches/*' -d /Volumes/TRACKER",
      "unzip -o Mote-0.2.2.zip 'System/Synths/Samples/*' 'System/Synths/Patches/*' -d /Volumes/TRACKER",
      "release", "every other file that was on the card is byte-identical"),
-    ("INSTALL.md .system update copies with overwrite", "INSTALL.md",
+    ("INSTALL.md .system update copies with overwrite", "docs/legacy/INSTALL.md",
      "cp -Rn /tmp/mote/System/Synths/Samples /tmp/mote/System/Synths/Patches",
      "cp -R /tmp/mote/System/Synths/Samples /tmp/mote/System/Synths/Patches",
      "release", "every other file that was on the card is byte-identical"),
@@ -303,7 +303,7 @@ MUTANTS = [
     ("the path-resolution replica looks in the engine's own folder only", "tools/check_patches.py",
      "    found = opens(stored_path)\n", '    found = opens(engine_name + "/" + stored_path)\n',
      "presets", "finds the sample of all"),
-    ("INSTALL.md names a preset that does not exist", "INSTALL.md",
+    ("INSTALL.md names a preset that does not exist", "docs/legacy/INSTALL.md",
      "| `Glass Rain` | Tex_GlassShimmer |", "| `Glass Rein` | Tex_GlassShimmer |",
      "presets", "INSTALL.md lists all 20 presets"),
     ("a preset whose modulation is too shallow to hear", "tools/presets.py",
@@ -347,7 +347,7 @@ class Scratch:
     def __init__(self, root, python):
         self.root = root
         self.python = python
-        self.dir = tempfile.mkdtemp(prefix="mote-mutants-")
+        self.dir = tempfile.mkdtemp(prefix="skan-mutants-")
         listed = subprocess.run(["git", "-C", root, "ls-files", "-co", "--exclude-standard"],
                                 capture_output=True, text=True, check=True).stdout.splitlines()
         for rel in listed:
@@ -402,7 +402,7 @@ class Scratch:
                              "--psyn", os.path.join(build, "MOTE.psyn"),
                              "--samples", os.path.join(build, "samples"),
                              "--patches", os.path.join(build, "patches"),
-                             "--install", self.path("INSTALL.md"),
+                             "--install", self.path("docs/legacy/INSTALL.md"),
                              "--license", self.path("LICENSE"),
                              "--emulator", self.path("tools/psyn_emu.py"),
                              "--ce-samples", os.path.join(
@@ -434,7 +434,7 @@ class Scratch:
                 "--factory", os.path.join(ce, "sd-card/System/Synths/Patches"),
                 "--tmp", self.path("build/tmp"), "--legacy", self.path("patches/0.1.0"),
                 "--ce-samples", ce_samples, "--tracker-ce", ce,
-                "--install", self.path("INSTALL.md")])
+                "--install", self.path("docs/legacy/INSTALL.md")])
             out += more
             if code != 0:
                 return code, out
