@@ -1,37 +1,62 @@
 # SKAN
 
-**Granular sampler and beat slicer for Polyend Tracker+ and Tracker Mini.** Stretch a syllable into a choir, turn a drum loop into a pitched rhythm, or freeze a chord and play over it.
+**A granular sampler and beat slicer for Polyend Tracker+ and Tracker Mini.** Load a WAV from your card. Stretch a single syllable into a choir, slice a drum loop into sixteenths, or freeze a chord and play over it.
 
-[Install SKAN](INSTALL.md) · [Build from source](REFERENCE.md#build) · [Listen to six presets](https://github.com/shawnroos/tracker-mote/releases/download/v0.3.1/room-and-shimmer.mp3) (24 seconds, original bank)
+[**Listen to six presets**](https://github.com/shawnroos/tracker-mote/releases/download/v0.3.1/room-and-shimmer.mp3) · [Build and install](#build-and-install) · [Upgrade from MOTE](INSTALL.md#upgrading-from-mote) · [Editor guide](INSTALL.md#editor)
 
-[![Four seconds each: Dub Stab, Cane Flute, Rosewood, Glass Canon, Undertow and Morse Choir.](docs/audio/room-and-shimmer.png)](https://github.com/shawnroos/tracker-mote/releases/download/v0.3.1/room-and-shimmer.mp3)
+[![Play the 24-second demo. Dub Stab, Cane Flute, Rosewood, Glass Canon, Undertow and Morse Choir each play for four seconds.](docs/audio/room-and-shimmer.png)](https://github.com/shawnroos/tracker-mote/releases/download/v0.3.1/room-and-shimmer.mp3)
 
-Listen for the short reverb tail behind **Dub Stab**. At 0:12, two tempo-synced LFOs set the rhythm and pitch of **Glass Canon**. At 0:16, **Undertow** plays low strings in reverse as the reverb climbs an octave.
+The demo uses the original MOTE bank. SKAN keeps all 50 presets. At **0:12**, two tempo-synced LFOs set the rhythm and pitch of **Glass Canon**. At **0:16**, the low strings of **Undertow** play in reverse while the reverb climbs an octave.
 
-## Start with a chord
+## Build and install
 
-1. Load **Ice Choir** from the 50 factory presets. Hold a chord for two or three seconds.
-2. Set **FX → Freeze** to **Hold**, then release the keys.
+SKAN requires [Tracker Community Edition](https://github.com/polyend/tracker-ce) 1.1.0 or later. It does not run on the original Tracker.
+
+**SKAN 0.4.0 is available as source.** The [v0.3.1 download](https://github.com/shawnroos/tracker-mote/releases/tag/v0.3.1) contains the older MOTE instrument. For SKAN, check the [build requirements](REFERENCE.md#build) and run these commands from a full clone:
+
+```sh
+./dependencies.sh
+make release
+```
+
+Open `dist/SKAN-0.4.0.zip`. Follow the [SD card guide](INSTALL.md#first-installation) to copy the samples and patches first, then `SKAN.psyn`.
+
+> **Upgrading from MOTE?** SKAN and `MOTE3.psyn` share engine ID 78. Do not install both. [Back up your sounds and identify your old engine](INSTALL.md#upgrading-from-mote) before you replace it.
+
+Eight presets use the three WAVs in the ZIP. The other 42 use the OXIDE samples on the Tracker CE card. If several presets play the same test tone, [check the sample paths](INSTALL.md#samples).
+
+## Play the same WAV two ways
+
+Open **Engine → Load WAV** and choose a sample. Play **C5** for the original pitch. Choose **Engine → Mode**, then open **Shp** for the playback controls.
+
+| Mode | Try this |
+| --- | --- |
+| **Grain Retrig** | Move **Position** to a vowel or the attack of a string. Increase **Size** for longer grains. Raise **Density** until the grains blend into a sustained note. |
+| **Beat Slicer** | Pick one of 16 equal slices. Set **Repeat** to 1/8, then 1/16. Shorten **Gate** for a stutter or reverse the slice with **Direction**. |
+
+## Freeze a chord
+
+1. Load **Ice Choir** and hold a chord for two or three seconds.
+2. Set **FX → Freeze** to **Hold**. Release the keys.
 3. Play a melody over the chord. Keep **Reverb Mix** below 100% to hear the new notes.
-4. Switch Freeze back to **Live** to let the chord fade.
+4. Set **Freeze** to **Live** to let the chord fade.
 
-Try the **Halo** macro to raise the mix, decay and octave shimmer together.
+Try the **Halo** macro to raise the reverb mix, decay and octave shimmer together.
 
-## Play your own WAV
+## Add movement
 
-Open **Engine → Load WAV** and choose a sample anywhere on your card. Play **C5** for the original pitch.
+Start at the control you want to change. Each of the 15 destinations has four depth controls: **Env 1**, **Env 2**, **LFO 1** and **LFO 2**. Each source has two sends. **Full** means both sends are in use.
 
-- **Grain Retrig:** Open **Shp**. Move **Position** to find a vowel or a string attack. Increase **Size** to hear more of each grain. Turn up **Density** to blend grains into a sustained sound.
-- **Beat Slicer:** Set **Engine → Mode** and reopen **Shp**. Pick one of 16 slices and set **Repeat** to 1/8. Shorten **Gate** for a stutter. Change **Direction** to play backwards.
+Try this on **Dub Stab**:
 
-To add movement, open **Osc** and raise **LFO 1 > Fine**. Under **Mixer**, raise **LFO 1 > Stereo Spread**. Each of the two LFOs and two envelopes can reach two destinations at once. **Env 1** controls amplitude by default.
+1. Open **Mixer**. Turn `LFO 1 > Amp` down to **Off** to free one send.
+2. Open **Osc**. Set `LFO 1 > Pitch` to **+1.2 st**.
+3. Hold a note. Listen for the pitch and filter cutoff moving together.
 
-## Get SKAN
+**Mixer** holds the overall volume. **Env 1** shapes the amplitude by default. The **Env 1** tile contains both envelopes, and **LFO 1** contains both LFOs.
 
-SKAN runs on [Tracker Community Edition](https://github.com/polyend/tracker-ce) 1.1.0 or later. It does not run on the original Tracker. Build the local package with `make release`. The [installation guide](INSTALL.md) explains how to upgrade without loading two copies of the same engine.
-
-The bank uses three included WAVs and 13 OXIDE samples from the CE card. If several patches sound like the same test tone, [check the sample paths](INSTALL.md#samples).
+## Source and credits
 
 SKAN adapts the grain engine from [Mutable Instruments Beads](https://github.com/pichenettes/eurorack/tree/master/beads) and the stereo reverb from Tracker CE. It is an independent project under the [MIT license](LICENSE).
 
-[Editor and modulation](INSTALL.md#editor) · [Engineering reference](REFERENCE.md) · [Verification](REPORT.md) · [Credits](REFERENCE.md#attribution)
+[Engineering reference](REFERENCE.md) · [Verification and limits](REPORT.md) · [Credits](REFERENCE.md#attribution)
