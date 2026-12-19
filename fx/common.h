@@ -50,7 +50,7 @@ template<int N> struct History {
 
 struct Controls {
   float p[12];  // CE clears scratch and replays all twelve before processing.
-  Rng rng;
+  Rng variation;
   float amount = 0;
   void set(int i, float v) {
     p[i] = IsFinite(v) ? Clamp(v, limits[i].lo, limits[i].hi) : limits[i].initial;
@@ -58,11 +58,20 @@ struct Controls {
   void begin() {
     const unsigned seed = unsigned(p[Seed]);
     amount = seed ? p[Vary] * .01f : 0;
-    rng.Seed(0x9e3779b9u * (1u + (amount > 0 ? seed : 0u)));
+    variation = eventsAfter(0);
+  }
+  // v1 used one stream for knob offsets followed by musical events. Fork
+  // at the original event position, independent of future variation edits.
+  Rng eventsAfter(int draws) const {
+    Rng events;
+    const unsigned seed = amount > 0 ? unsigned(p[Seed]) : 0u;
+    events.Seed(0x9e3779b9u * (1u + seed));
+    for (int i = 0; i < draws; ++i) events.GetWord();
+    return events;
   }
   // Choose a patch-level offset once, never re-roll it at host block edges.
-  void vary(int id, float radius) {
-    float offset = (rng.GetFloat() * 2 - 1) * amount * radius;
+  void vary(Param id, float radius) {
+    float offset = (variation.GetFloat() * 2 - 1) * amount * radius;
     set(id, p[id] + offset);
   }
 };

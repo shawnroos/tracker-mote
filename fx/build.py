@@ -1,6 +1,7 @@
 """Build standalone Tracker CE v1 .ptfx modules from C++ and positional .ptp banks."""
 import os
 from pathlib import Path
+from shutil import copyfile
 import struct
 import subprocess
 import sys
@@ -8,6 +9,7 @@ import tempfile
 from zipfile import ZipFile, ZipInfo
 
 from bank import ADDITIONS, CONTROLS, PRESETS
+from factory import UPDATE_HASH, check_layout, check_payloads
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent
@@ -90,9 +92,27 @@ def write_zip(path, files):
             z.writestr(ZipInfo(key), data)
 
 
+def publish(archive, update):
+    # Renaming two files isn't atomic. Restore the last good full bundle if
+    # the second rename fails. Both staged files live on the same volume.
+    backup = archive.with_suffix(".previous")
+    if BUNDLE.exists():
+        copyfile(BUNDLE, backup)
+    archive.replace(BUNDLE)
+    try:
+        update.replace(BUNDLE.parent / update.name)
+    except OSError:
+        if backup.exists():
+            backup.replace(BUNDLE)
+        else:
+            BUNDLE.unlink()
+        raise
+
+
 def package():
     if not __debug__:
         raise RuntimeError("Assertions required; do not use python -O")
+    check_layout()
     payload = {}
     additions = {}
     for name, params in CONTROLS.items():
@@ -120,10 +140,9 @@ def package():
         update = Path(tmp) / "MOTE-FX-48-presets.zip"
         write_zip(update, additions)
         with ZipFile(update) as z:
-            assert len(z.namelist()) == 48
-            assert all(z.read(key) == data for key, data in additions.items())
-        archive.replace(BUNDLE)
-        update.replace(BUNDLE.parent / update.name)
+            assert sorted(z.namelist()) == sorted(additions)
+            check_payloads(z, ADDITIONS, UPDATE_HASH)
+        publish(archive, update)
     print(BUNDLE, BUNDLE.parent / update.name)
 
 

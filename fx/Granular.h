@@ -10,7 +10,9 @@ struct Effect {
   float countdown = 0;
   int elapsed = 0, tailAge = 0, length;
   float gain, edge;
+  Rng events;
   void prepare(Controls& c) {
+    events = c.eventsAfter(7);  // v1: seven knob offsets before the first grain
     c.vary(Size, 140);
     c.vary(Density, 25);
     c.vary(Scatter, 62);
@@ -24,7 +26,7 @@ struct Effect {
   }
   void trigger(Controls& c) {
     auto p = c.p;
-    auto& r = c.rng;
+    auto& r = events;
     for (auto& g : grains) {
       if (g.age < g.length) continue;
       float speed = SemitonesToRatio(p[Pitch] + (2 * r.GetFloat() - 1) * p[Detune] * .01f);
@@ -73,7 +75,15 @@ struct Effect {
     }
     float level = gain;
     if (tail && c.p[Tail] > 0) level *= 1 - SmoothStep(Clamp(tailAge / (rate * c.p[Tail]), 0, 1));
-    return {SoftLimit(y.l * level), SoftLimit(y.r * level)};
+    Frame wet{SoftLimit(y.l * level), SoftLimit(y.r * level)};
+    // With neither a dry path nor a tail, an upward or reverse grain may
+    // never reach the input. Preserve the attack under the first fade-in
+    // without changing the pitch or direction of any grain.
+    if (!tail && c.p[Mix] == 100 && c.p[Tail] == 0 && elapsed <= length) {
+      float fade = SmoothStep(Clamp((elapsed - 1) * edge, 0, 1));
+      wet = in * (1 - fade) + wet * fade;
+    }
+    return wet;
   }
 };
 }

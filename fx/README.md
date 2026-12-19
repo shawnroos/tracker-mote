@@ -43,7 +43,7 @@ The knobs show the starting values, not the offsets. Save Preset stores those va
 
 ## Granular
 
-Try **Glass Dust** on a sustained chord or **Reverse Fog** on a voice.
+Try **Glass Dust** on a sustained chord or **Reverse Fog** on a voice. At Mix 100 and Tail 0, the original attack fades out as the first grain fades in. This keeps short hits audible even in reverse. Leave Tail on to hear the full effect on short hits.
 
 - **Size / Density / Pitch / Mix** — grain length, starts per second, transposition and wet level.
 - **Scatter / Detune / Reverse / Width** — reach back into the sample, spread the tuning in cents, reverse a percentage of grains and spread them in stereo.

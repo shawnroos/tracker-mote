@@ -1,7 +1,6 @@
 """Run the actual ZIP payload at a non-link address, like mtEffectModular.cpp."""
 from array import array
-from math import sin, sqrt, tau
-from pathlib import Path
+from math import cos, hypot, sin, tau
 from struct import pack, unpack_from
 import sys
 import wave
@@ -11,6 +10,7 @@ from unicorn import (Uc, UC_ARCH_ARM, UC_MODE_THUMB, UC_MODE_MCLASS, UC_HOOK_COD
                      UC_PROT_READ, UC_PROT_WRITE, UC_PROT_EXEC, arm_const as a)
 
 from bank import ADDITIONS, CONTROLS, ORIGINALS, PRESETS
+from factory import ORIGINAL_HASH, UPDATE_HASH, audition, check_layout, check_payloads
 from build import OUT, ROOT
 
 RATE = 44100
@@ -87,7 +87,9 @@ class Plugin:
         expected = 0 if self.name == "Slicer" or values[3] == 0 else int(values[9] * RATE)
         assert self.tail == expected, (self.name, self.tail, expected)
 
-    def render(self, values, source, block=8192, limit=None):
+    def render(self, values, source, block=8192, limit=None, right=None):
+        channels = (source, source if right is None else right)
+        assert len(channels[0]) == len(channels[1])
         self.reset(values)
         result = [array("h"), array("h")]
         for body, length in [(True, len(source)), (False, self.tail)]:
@@ -100,21 +102,14 @@ class Plugin:
                 inputs = [0, 0]
                 if body:
                     inputs = [LEFT + shift, RIGHT + shift]
-                    for addr in inputs:
-                        self.u.mem_write(addr, source[start:start + count].tobytes())
+                    for addr, channel in zip(inputs, channels):
+                        self.u.mem_write(addr, channel[start:start + count].tobytes())
                 outputs = [DEST_L + shift, DEST_R + shift]
                 self.u.mem_write(PTR, pack("<4I", *inputs, *outputs))
                 assert self.call(2, PTR, PTR + 8, count, 2) == count
                 for dest, addr in zip(result, outputs):
                     dest.frombytes(self.u.mem_read(addr, count * 2))
         return result
-
-
-def patch(name, data):
-    assert len(data) == 100
-    magic, version, key, count, mask, *v = unpack_from("<4sH42sBB2x12f", data)
-    assert (magic, version, label(key), count, mask) == (b"PTFP", 1, name + ".ptfx", 12, 0)
-    return v
 
 
 def tone(n):
@@ -147,6 +142,31 @@ def check_seed(fx):
     print(f"OK {fx.name}: deterministic Preview/Apply, {changed} frames changed by seed, manual recall, bypass")
 
 
+def check_stereo(fx):
+    # A duplicated mono source can't catch an effect reading the wrong channel.
+    src = tone(RATE // 2)
+    zero = array("h", [0]) * len(src)
+    p = fx.defaults[:]
+    p[3] = 100
+    if fx.name == "Delay":
+        p[0], p[4], p[8] = 80, 0, 100  # no cross-feed, original width
+    if fx.name != "Slicer":
+        p[9] = 0
+    left, right = fx.render(p, zero, right=src)
+    assert max(map(abs, right)) > 100, f"{fx.name}: right input lost"
+    if fx.name == "Space":
+        # The tank sums both inputs before decorrelating its stereo return.
+        swapped = fx.render(p, src, right=zero)
+        assert left != right
+        # The wet mix subtracts the input in float before PCM conversion.
+        assert all(abs(x - y) <= 1 for a, b in zip((left, right), swapped) for x, y in zip(a, b))
+    else:
+        assert not any(left), f"{fx.name}: unexpected right-to-left bleed"
+        left, right = fx.render(p, src, right=zero)
+        assert max(map(abs, left)) > 100 and not any(right), fx.name
+    print("OK", fx.name, "asymmetric stereo")
+
+
 def check_dsp(fx):
     p = fx.defaults[:]
     p[3] = 100
@@ -164,13 +184,24 @@ def check_dsp(fx):
         l, _ = fx.render(p, src)
         assert l[11225] == 15324 and len(l) == 22050
     if fx.name == "Granular":
+        for pitch, reverse in [(0, 100), (12, 0)]:
+            short = [120, 10, pitch, 100, 0, 0, reverse, 0, 65, 0, 0, 0]
+            attack = fx.render(short, tone(2000))[0]
+            assert max(map(abs, attack)) > 100, "short grain erased the selection"
+            hit = array("h", [15000])
+            assert fx.render(short, hit) == [hit, hit]
         p[:3] = [150, 24, 12]
         p[4:10] = [0, 0, 0, 0, 75, 0]
-        l, _ = fx.render(p, tone(RATE))
-        # Look for the transposed partial, not just some change in level.
-        def component(hz):
-            return abs(sum(x * sin(tau * i * hz / RATE) for i, x in enumerate(l)))
-        assert component(466) > 3 * component(233)
+        for tail in (0, 1):
+            p[9] = tail
+            l, _ = fx.render(p, tone(RATE), limit=RATE)
+            # With no tail the initial fade preserves the attack. Check the
+            # rest for an octave; with a tail check the entire original note.
+            body = l if tail else l[round(p[0] * RATE / 1000):]
+            def component(hz):
+                return hypot(*(sum(x * wave_fn(tau * i * hz / RATE) for i, x in enumerate(body))
+                               for wave_fn in (sin, cos)))
+            assert component(466) > 3 * component(233), ("octave", tail)
         p[2], p[9] = 0, 2
         cloud, _ = fx.render(p, tone(2205))
         assert max(map(abs, cloud[RATE:])) > 100 and cloud[-1] == 0
@@ -201,60 +232,45 @@ def write_demo(filename, demo):
         f.writeframes(demo.tobytes())
 
 
-def fingerprint(left, right, frames):
-    # Ignore tail length and overall gain: neither makes a new treatment.
-    take = left[:frames:64] + right[:frames:64]
-    norm = sqrt(sum(x * x for x in take))
-    assert norm, "silent selection"
-    return [x / norm for x in take]
+DEMOS = {
+    "Seeded.wav": ("Broken Radio", "Loose Bolts", "Sunken Fifths", "Ghost Track"),
+    "New-Presets.wav": ("Bass Bloom", "Fireflies", "Low Answer", "Clock Gremlins",
+                        "Cross Court", "Fifth Lantern", "Vocal Plate", "Orbiting Ice"),
+}
 
 
-def audition(z):
+def check_archive(z):
+    check_layout()
+    check_payloads(z, ORIGINALS, ORIGINAL_HASH)
+    check_payloads(z, ADDITIONS, UPDATE_HASH)
     source = ROOT / "third_party/tracker-ce/sd-card/System/Synths/Samples/OXIDE/Morph_PluckToDrone.wav"
     with wave.open(str(source)) as f:
         assert f.getparams()[:3] == (1, 2, RATE)
         src = array("h", f.readframes(RATE * 2))
-    demo = array("h")
-    highlights = array("h")
-    featured = {"Bass Bloom", "Fireflies", "Low Answer", "Clock Gremlins",
-                "Cross Court", "Fifth Lantern", "Vocal Plate", "Orbiting Ice"}
+    clips = {title: array("h") for titles in DEMOS.values() for title in titles}
     for name in CONTROLS:
-        assert len(ADDITIONS[name]) == 12 and len(PRESETS[name]) == 16
-        assert len({s.casefold() for s in PRESETS[name]}) == 16
         fx = Plugin(name, z.read(f"System/Effects/MOTE/{name}.ptfx"))
         check_seed(fx)
         check_dsp(fx)
-        takes = {"dry": fingerprint(src, src, len(src))}
-        closest = (float("inf"), "", "")
-        for title, params in PRESETS[name].items():
-            p = patch(name, z.read(f"System/Effects/Presets/MOTE {name}/{title}.ptp"))
-            assert p == list(params)
-            l, r = fx.render(p, src)
-            assert len(l) == len(r) == len(src) + fx.tail
-            if fx.tail:
-                assert l[-1] == r[-1] == 0, (title, "abrupt tail")
-            peak = max(max(map(abs, l)), max(map(abs, r)))
-            assert 80 < peak < 32767 and l[:len(src)] != src and r[:len(src)] != src, (title, peak)
-            take = fingerprint(l, r, len(src))
-            for other, ref in takes.items():
-                distance = sqrt(sum((a - b) ** 2 for a, b in zip(take, ref)))
-                closest = min(closest, (distance, title, other))
-            takes[title] = take
-            print(f"OK {title}: peak {peak}")
-            if title in ORIGINALS[name] and p[10]:
-                excerpt(demo, l, r)
-            if title in featured:
-                excerpt(highlights, l, r)
-        print(name, "closest level-matched difference:", closest)
-        assert closest[0] > .08, closest
-    assert len(highlights) == 22 * RATE * 2
-    write_demo("Seeded.wav", demo)
-    write_demo("New-Presets.wav", highlights)
+        check_stereo(fx)
+        for title, left, right in audition(z, fx, src):
+            if title in clips:
+                excerpt(clips[title], left, right)
+    for filename, titles in DEMOS.items():
+        demo = array("h")
+        for title in titles:
+            assert clips[title], f"missing demo sound {title}"
+            demo.extend(clips[title])
+        write_demo(filename, demo)
 
 
 if __name__ == "__main__":
     if not __debug__ or sys.byteorder != 'little':
         raise RuntimeError('Run without -O on a little-endian host')
     with ZipFile(sys.argv[1]) as z:
-        assert len(z.namelist()) == 70 and z.testzip() is None
-        audition(z)
+        expected = {"LICENSE", "MOTE FX.md"}
+        for name, bank in PRESETS.items():
+            expected.add(f"System/Effects/MOTE/{name}.ptfx")
+            expected.update(f"System/Effects/Presets/MOTE {name}/{t}.ptp" for t in bank)
+        assert sorted(z.namelist()) == sorted(expected) and z.testzip() is None
+        check_archive(z)

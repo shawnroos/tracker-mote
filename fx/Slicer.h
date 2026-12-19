@@ -7,7 +7,9 @@ struct Effect {
   int lag, span, rolls, fade;
   bool active = false, previousActive, replaceNext = false, backward;
   float speed;
+  Rng events;
   void prepare(Controls& c) {
+    events = c.eventsAfter(5);  // v1: Rolls, Gate, Reverse, Chance, Fade
     c.vary(Rolls, 4);
     c.vary(Gate, 45);
     c.vary(Reverse, 60);
@@ -26,14 +28,14 @@ struct Effect {
     int pattern = int(c.p[Pattern]);
     int back = 1;
     if (pattern == 2) back = (step % 2) ? 1 : 3;
-    if (pattern == 3) back = 1 + int(c.rng.GetFloat() * 3);
+    if (pattern == 3) back = 1 + int(events.GetFloat() * 3);
     if (back > step) back = step;
     // Only completed slices are available. Repeat takes alternate steps;
     // stutter, rewind and shuffle can replace any step after the downbeat.
     previousActive = active;
     active = replaceNext;
-    replaceNext = (pattern != 0 || (step + 1) % 2) && 100 * c.rng.GetFloat() < c.p[Chance];
-    backward = 100 * c.rng.GetFloat() < c.p[Reverse];
+    replaceNext = (pattern != 0 || (step + 1) % 2) && 100 * events.GetFloat() < c.p[Chance];
+    backward = 100 * events.GetFloat() < c.p[Reverse];
     lag = 0;
     for (int i = 0; i < back; ++i) lag += previous[i];
     span = back ? previous[back - 1] : 0;

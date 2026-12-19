@@ -19,6 +19,14 @@ The build checks the temporary archive before replacing **dist/MOTE-FX.zip**. **
 - CE clears scratch, runs init, then replays all parameters before rendering. Tail length must also be advertised during editing. Input channel pointers are null for appended audio. The processors retain history in scratch, never in a host block.
 - test.cpp runs the native entry points under ASan and UBSan. arm_test.py reads the ZIP independently of the compiler ELF, maps the binaries into a Cortex-M7 emulator, and calls the entry points with planar buffers, hard-float parameters and the host tail callback. It compares manual and seeded passes, block splits, bypass and reset. Signal probes check transposition, repeat timing, ping-pong and hold. It renders all 64 presets through their full tails and compares level-normalized stereo excerpts against the dry input and other presets in each effect.
 
+## Compatibility gates
+
+The v1 baseline is commit f18aaf7. factory.py checks the saved control positions and menu order independently of bank.py. It pins paths and bytes for the original 16 and the 48 additions separately, then compares full stereo ARM audio for each bank against the pinned compiler's renders. A change to a preset, compiler or DSP can move a digest: inspect the difference before accepting it. Do not regenerate baselines as part of a build.
+
+Granular and Slicer fork their event streams at the v1 draw positions. Keep those positions and the order of the existing knob draws fixed. The stereo checks also send sound to one channel at a time. The short-grain checks cover reverse and upward shifts at full mix with no tail, including a one-frame attack.
+
+The build stages both ZIPs. If the second rename fails, it rolls back the first. This does not protect against a power loss between renames.
+
 ## Device check
 
 On a sample copy, load a preset, change Seed, preview twice and apply. Check the result and undo. Save and reload the preset, then try Vary 0. Check one mono and one stereo input, a partial selection, a short one-shot, a loop at the entered BPM, and a long frozen tail. Confirm the selected region, sample length, memory use and processing time on hardware. Emulation cannot verify the physical editor or its speed.
