@@ -158,49 +158,4 @@ struct Part {
     }
 };
 
-// CE's voice_set_patch hands each sibling the same opaque host pointer.
-// This is per loaded engine, not a registry of addresses of temporary proxies.
-struct Group {
-    void* patch = nullptr;
-    unsigned members = 0;
-    Part part;
-};
-inline Group groups[8]{};
-
-class Binding {
-    Group* group = nullptr;
-public:
-    const unsigned bit;
-    explicit Binding(int index) : bit(index >= 0 && index < 8 ? 1u << index : 0) {}
-    Binding(const Binding&) = delete;
-    ~Binding() { detach(); }
-
-    Part* part() const { return group ? &group->part : nullptr; }
-    bool bound(void* patch) const { return group && group->patch == patch; }
-    void detach() {
-        if (!group) return;
-        group->part.lift(bit);
-        group->members &= ~bit;
-        if (!group->members) *group = {};
-        group = nullptr;
-    }
-    void bind(void* patch) {
-        if (bound(patch)) return;
-        detach();
-        if (!patch || !bit) return;
-        Group* slot = nullptr;
-        for (auto& g : groups) {
-            if (g.patch == patch) {
-                if (g.members & bit) return;
-                slot = &g;
-                break;
-            }
-            if (!g.patch) slot = &g;
-        }
-        if (!slot) return;
-        group = slot;
-        group->patch = patch;
-        group->members |= bit;
-    }
-};
 } // namespace b3

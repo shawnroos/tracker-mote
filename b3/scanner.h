@@ -10,7 +10,8 @@ struct Scanner {
 
     static float read(int mode, float dry, const float* taps, unsigned position, float weight) {
         if (!mode) return dry;
-        constexpr int map[3][9] = {
+        // Automatic storage makes GCC 10 copy all 108 bytes on every sample.
+        static constexpr int map[3][9] = {
             {0,1,2,3,4,5,6,7,8}, {0,1,2,4,6,8,10,11,12}, {0,1,3,6,9,12,15,17,18}
         };
         const int* row = map[(mode - 1) % 3];

@@ -208,4 +208,108 @@ struct Key {
         lastTap = perc[block - 1];
     }
 };
+
+// A key has a fixed position in the audio sum. Its MIDI owner can change
+// when CE recycles a host slot; changing the owner must not restart the key.
+struct Finger {
+    Key key;
+    ModNote mod;
+    int pitch = -1;
+    unsigned owner = 0;
+    uint32_t strike = 0;
+    unsigned bit = 0;
+};
+
+struct Triad {
+    Finger* first[2]{};
+    Finger third;
+    float manual[block], percussion[block];
+    uint32_t serial = 0;
+
+    std::array<Finger*,3> keys() { return {first[0], first[1], &third}; }
+
+    Finger& select(int pitch) {
+        // Same key, then idle, then a matching tail, then the oldest
+        // released or held key. Never steal a held key for a free one.
+        auto* oldest = first[0];
+        Finger* idle = nullptr;
+        Finger* tail = nullptr;
+        for (auto* f : keys()) {
+            if (f->pitch == pitch) {
+                if (f->key.down) return *f;
+                tail = f;
+            }
+            if (!idle && !f->key.active()) idle = f;
+            if (f->key.down != oldest->key.down ? !f->key.down
+                    : serial - f->strike > serial - oldest->strike) oldest = f;
+        }
+        return *(idle ? idle : tail ? tail : oldest);
+    }
+
+    void disconnect(Part& p) {
+        p.lift(4);
+        third = {};
+        for (auto* f : first) if (f) f->owner = f->bit;
+    }
+};
+
+// CE's voice_set_patch hands each sibling the same opaque host pointer.
+// This is per loaded engine, not a registry of addresses of temporary proxies.
+struct Group {
+    void* patch = nullptr;
+    unsigned members = 0;
+    Part part;
+    Triad triad;
+};
+inline Group groups[8]{};
+
+class Binding {
+    Group* group = nullptr;
+public:
+    Finger finger;
+    const unsigned bit;
+    explicit Binding(int index) : bit(index >= 0 && index < 8 ? 1u << index : 0) {}
+    Binding(const Binding&) = delete;
+    ~Binding() { detach(); }
+
+    Part* part() const { return group ? &group->part : nullptr; }
+    bool bound(void* patch) const { return group && group->patch == patch; }
+    // Exactly two adjacent host slots represent three keys. All other
+    // allocations retain the original single-key-per-slot behaviour.
+    Triad* triad() const { return group && group->members == 3 ? &group->triad : nullptr; }
+    void detach() {
+        if (!group) return;
+        if (auto* t = triad()) t->disconnect(group->part);
+        if (bit <= 2) group->triad.first[bit - 1] = nullptr;
+        group->part.lift(bit);
+        group->members &= ~bit;
+        if (!group->members) {
+            group->patch = nullptr;
+            group->part = {};
+            group->triad.serial = 0;
+        }
+        group = nullptr;
+    }
+    void bind(void* patch) {
+        if (bound(patch)) return;
+        detach();
+        if (!patch || !bit) return;
+        Group* slot = nullptr;
+        for (auto& g : groups) {
+            if (g.patch == patch) {
+                if (g.members & bit) return;
+                slot = &g;
+                break;
+            }
+            if (!g.patch) slot = &g;
+        }
+        if (!slot) return;
+        group = slot;
+        group->patch = patch;
+        if (auto* t = triad()) t->disconnect(group->part);
+        finger.bit = bit;
+        if (bit <= 2) group->triad.first[bit - 1] = &finger;
+        group->members |= bit;
+    }
+};
 } // namespace b3
