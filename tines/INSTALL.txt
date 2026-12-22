@@ -1,0 +1,57 @@
+TINES  /  @VERSION@
+Four-voice tine piano for Polyend Tracker+ and Tracker Mini, Community Edition.
+This is a hardware test build. Tested in the CE ARM emulator, not on a device.
+
+INSTALL
+1. Back up the card and your projects. Use the card's existing System/Synths
+   folder. If the card has only .system/Synths, use that instead. Do not
+   create a second system folder. Never replace the whole System folder.
+2. TINES uses engine ID 711. Install only one copy. If another engine uses
+   711, stop. Back up earlier TINES builds and edited patches off the card.
+3. Merge the sixteen .patch files into Synths/Patches/TINES/. Copy TINES.psyn
+   into Synths/ last. No samples or firmware changes needed.
+4. Eject safely and restart. In a new project select TINES, load 01 Stage 77,
+   and play soft and hard notes. Try a four-note chord and save/reopen a
+   copy of the project. Check CPU and playback before using it in a song.
+
+PLAY
+M1 Human   0 = grid, 25 = tight, 50 = lead then chord, 75 = two hands,
+           100 = rolled. Use gates longer than 120 ms for full rolls.
+           Only notes arriving together on the same TINES patch are grouped.
+M2 Touch   Bipolar. Softer felt to the left, harder tip and more bell right.
+M3 Bark    Move the pickup closer and add drive.
+M4 Hold    Longer ring and release. This is not a sustain pedal.
+M5 Float   Add stereo chorus and tremolo.
+M6 Age     Tape drive, treble loss and gentle pitch wander.
+
+TINES
+Open Resonator (Tine) > Tines. Turn down for a rounder body or up for
+more metallic ring and a longer chime. 50% uses the RC3 voicing.
+At 0% the piano still plays. The key click is a separate Hammer control.
+To make the tines respond to harder playing, try Tines at 25% and add
+a positive Velocity send to Tines. No performance macro is required.
+
+Every patch starts on the grid. Hit harder to change the hammer, pickup
+or brightness. The Velocity tile shows the extra routes for each patch.
+Pressure is optional: CE can apply it from polyphonic aftertouch events.
+It is not a seventh knob. No patch requires an external controller.
+MODULATION
+Start on 01 Stage 77. Choose Tine > Env 1 > Tines and set +45%.
+Hold G3. Increase Env 1 Decay under ENVs. Try -45% or Off.
+Each destination has four independent sends: Env 1, Env 2, LFO 1, LFO 2.
+Hit: Bell. Tine: Tines and Decay. Amp: Level (Volume) and Pitch.
+Pickup: Proximity, Offset, Drive and Treble. Pitch range starts at 25 cents.
+Choose the source shapes in ENVs and LFOs. Set Sync to Free to use Hz.
+A step is a sixteenth note. A free-running LFO pauses when its voice sleeps.
+The old tone envelope and pitch/tone LFO are at the end of those lists.
+Damper grip and Key return are now under Tine. Reverb uses the Tracker send.
+
+Patches 01-12 start with all sends Off. 13-16 demonstrate the matrix.
+Back up older patches before saving a new version; RC3 cannot play the
+new modulation. Do not install RC3 and RC4 together.
+
+This instrument and all previews are synthesized. Voicing reference:
+Jeff Learman's jRhodes3d (CC BY 4.0), https://github.com/sfzinstruments/jlearman.jRhodes3d
+No reference audio is included.
+
+BANK / LISTENING REEL  (five seconds each)

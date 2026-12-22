@@ -1,0 +1,27 @@
+BENT METAL  /  TINES 17-24
+Eight patches for TINES @VERSION@ on Tracker+ / Mini Community Edition.
+
+Install the TINES RC4 performance engine first. Its M1 is Human.
+This ZIP contains patches only. Back up your card. Copy the eight .patch
+files into the existing System/Synths/Patches/TINES/ folder (or the same
+path under .system if that's what your card uses). If a filename already
+exists, back it up before replacing it. Do not replace the System folder.
+No samples needed. Eject, restart, and select TINES.
+
+Try 120 BPM. Turn off song FX to hear the pickup and tine movement.
+M1 Human staggers chords. M2 Touch changes the tip and bell. M3 Bark
+pushes the pickup. M4 Hold gives the modulation longer to play. M5 Float
+and M6 Age add effects; both start at zero. Velocity works on every patch.
+
+Three experiments
+- 18: In Amp, turn Env 1 > Level towards Off to let the hammer back in.
+- 20: In Pickup, reverse LFO 1 > Offset from -65% to +65%. Listen to
+  which part of the swing breaks up when you hit the key harder.
+- 23: LFO 1 and LFO 2 move pitch by an octave and a fifth. Keep the
+  24 st pitch range and try LFO 2 > Pitch at +25% for a tritone.
+
+LISTENING GUIDE
+TINES-Bent-Metal.wav: eight seconds of playing per patch, in order below.
+TINES-Bent-Metal-Keys.wav: the same five seconds on every patch.
+TINES-Bent-Metal-AB.wav: ten seconds each, matrix off then on, level matched.
+Host renders. These preview files are separate from the card install.
