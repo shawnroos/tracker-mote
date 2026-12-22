@@ -39,7 +39,8 @@ public:
     void renderVoiceAudio(const InstrumentVoiceContext& ctx, AudioBufferStereoRef out) final {
         player.tone.setTempo(ctx.tempo);
         player.render(out[0].data(), out[1].data(), pitchBendSemitones);
-        for (int i = 0; i < block; ++i) trace[i] = .5f * (out[0][i] + out[1][i]);
+        // Each tine is mono. Stereo effects only run after the voices are summed.
+        for (int i = 0; i < block; ++i) trace[i] = out[0][i];
     }
     void renderVoiceAudio(const InstrumentVoiceContext& ctx, std::optional<AudioBufferStereoRef>,
                           AudioBufferStereoRef out, std::span<AudioBufferRef>) final {
