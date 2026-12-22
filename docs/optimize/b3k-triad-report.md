@@ -1,0 +1,50 @@
+# B3K: three independent keys in two Tracker CE voices
+
+**Nine notes held in the shared ARM emulator. Not qualified on Tracker+.** Set the host allocations to B3K **2**, TINES **3**, BOW **3**. The plugin defaults did not change. Stock B3K loses one note at this allocation. The new B3K kept all three and reproduced the archived three-voice organ's stereo samples exactly on the tested material. No firmware or card changes.
+
+## What changed
+
+With exactly two host voices, B3K keeps a third key with its own contacts, strike velocity, modulation state and release. MIDI ownership can move when CE reuses a slot. Audio order stays fixed: the plugin adds the third manual and percussion buses after CE sums the first two and before the single cabinet pass. The fourth distinct held note takes the oldest held key when all three are occupied. One, three and four host voices still use one key per voice.
+
+Two-slot parts now sustain an overlapping third note instead of stealing on the third attack. Patterns that relied on two-note stealing need explicit note-offs. Independent notes do not create a third host automation lane. Check live pressure after partial releases on hardware.
+
+## Packed ARM measurements
+
+Peak plugin render plus post instructions per 128 frames. Mono/stereo host mixing, MIDI dispatch, activity queries, host effects, UI and interrupts are outside this metric. Each row is a measured maximum of aligned blocks, not a sum of separate peaks.
+
+| Workload | Held at once | Peak | Block |
+|---|---:|---:|---:|
+| Original B3K, three host slots | 3 | 441,844 | 64 |
+| Final B3K, three host slots (scored) | 3 | 382,458 | 64 |
+| Final B3K, two slots (in rack) | 3 | 383,096 | 64 |
+| Original rack, 2+3+3, asked for nine | 8 | 907,360 | 0 |
+| Final B3K, original TINES and BOW | 9 | 908,081 | 0 |
+| Final B3K, optimized TINES, original BOW | 9 | 904,886 | 64 |
+
+B3K's scored peak fell **59,386 instructions (13.44%)**. The real two-slot path costs 638 more than the scored three-slot render at block 64. In the last row, B3K contributed 383,096, TINES 105,045 and BOW 416,745. The rack used 389,504 of 1,966,080 emulator arena bytes, with a 716-byte measured stack watermark and zero real-time allocations. The original rack played one fewer note, so it is not a like-for-like speed comparison. There was no numerical speed target.
+
+### Experiments and confirmation
+
+- **e4df134, standalone vs a208e6f** (386891e engine plus test fixtures): expected 45,000–60,000 fewer instructions; observed 441,844 → 384,890 (−56,954). The scanner now uses a static tap table. GCC 10.3 previously copied 108 bytes per sample. This comparison includes the new key routing. Two reference samples, one candidate.
+- **44fe7fd, standalone vs e4df134**: expected 2,300–2,500 fewer; observed 384,890 → 382,458 (−2,432). The scanner's fixed capacitor history gain is calculated at compile time. One sample per side.
+- **Integrated, original vs 44fe7fd**: the original rebuilt byte-identically to the archived image. One measured run per side confirmed the overall result. Both individual gains and the total cleared the 0.02-instruction absolute threshold and the zero-instruction spread from two unchanged baseline runs. No independent holdout or per-case regression set: the same fixed performance selected and confirmed the changes.
+- Unrolling the scanner solve and specializing the contact loops each failed the exact stereo assertion before scoring. Neither change is present.
+
+At the final isolated peak, voices cost 179,986 and shared post-processing 202,472 instructions. Further DSP changes should be guided by device timing, especially for busy patches. The four-voice stress peak fell from the documented 826,925 to 767,439. **Two two-slot B3K parts increased from 1,093,796 to 1,216,795** under the replacement/tape stress sequence; overlaps can now sound six keys instead of four. The stress checks passed, but their per-lane ownership assertions alone cannot prove how many keys remain in the entire part.
+
+## Sound and routing checks
+
+- Default patches, 44.1 kHz, 120 BPM, 192 × 128 frames. MIDI 48/55/64 at velocity 100, all off then 50/57/65 at block 64, all off at 128. Six pitches verified in isolation. Stock B3K in the rack held 55/64 and then 57/65. The final rack held both complete chords. All three instruments' individual stereo hashes matched their full three-note references. The test did not measure clipping at the device's master output.
+- CE InstrumentImpl native allocator with a fixture patch and ASan/UBSan: unequal velocities, six release orders, All Notes Off, reset and idle. Packed tests covered re-strike, fourth-key steal, stale note-off, sleep, part isolation and eight modulation routes.
+- All 26 patch files matched the original build byte for byte. Two-slot vs archived three-slot B3K matched across 1,248 additional stereo blocks with unequal velocities, macro moves, pressure input and varied release order.
+- **The unchanged release test still fails** on the original and final builds. [release.py:135](../../b3/tests/release.py#L135) requires zero Bloom and Release on every non-tape patch, but [Undertow](../../b3/presets.py#L87) declares 410 ms Release. A separate check using the declared values passed the bank, nanopb, macro, reload and legacy checks. The tracked assertion and patch data were not changed. Do not report a green `make check`.
+
+## Evidence and next check
+
+- [Triad fixture](../../b3/tests/triad.py) and [shared rack with stock peers](../../b3/tests/coexist.py). Use `--stock` only with the original B3K negative control. The second rack test used the same fixture with the expected TINES hash pinned to d3e611d, comparing all 192 TINES and BOW blocks to their separate traces.
+- Local evidence under `build/triad/`: `confirmed.json`, `confirm-4/trial-rack/`, `run-4/validation.log`, `run-4/release.log`, `original-release.log`, `host.cpp`, `compat.py` and `integration.py`. Original traces remain at the top level; final B3K trace is `run-4/triad/candidate/blocks.json`.
+- B3K SHA-256: original `ab01d09e69fc7e68ecc1f870dfd39135b658f1f9fe5312b97c9b0a8aa49f17a9`; final `833a1cb4baa482cd070a1086260c34b14d4e6d3bb403936f770311a59087c6bc`.
+- Rack peers: TINES `1fb941b3042cd872a1d9cc22cbb140960a2618cb9c9ffb19b44d57d53d1fafa6`; BOW `919c81316261cafce605b9164671d87a2d86c38b57ac67af6244da091a18ee4f`.
+- Four-experiment cap reached: 2 kept, 2 measurement errors (audio mismatch), 0 not selected, reverted after scoring, inconclusive, censored, deferred or timed out. Loop: 1 h 15 min 33 s elapsed, 17 min 53 s active excluding recorded slot waits. No paid dispatches or judges; estimated incremental spend $0, excluding unmetered interactive usage. Local ledger: `.context/compound-engineering/ce-optimize/b3k-triad/experiment-log.yaml`.
+
+**Keep BOW disabled pending a separate loading diagnosis.** The reported failure to load a pattern is not yet localized. The emulator did not exercise project loading or the device UI. Once loading is safe to test, check real-time playback through chord changes, tails, live controls and the full mix. CE's shared 2,100 µs guard can skip 32 updates. Instruction counts are not cycles or evidence that the hardware meets that deadline.
