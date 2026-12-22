@@ -1,0 +1,213 @@
+#pragma once
+
+#include "../src/dsp/util.h"
+#include "wood.h"
+
+namespace bow {
+using skan::Clamp;
+constexpr float rate = 44100;
+
+enum Family { Bass, Cello, Viola, Violin };
+constexpr const char* instruments[] = {"Auto", "Bass", "Cello", "Viola", "Violin"};
+constexpr const char* strings[] = {"Auto", "IV (low)", "III", "II", "I (high)"};
+constexpr const char* strokes[] = {"Natural", "Dolce", "Martele", "Detache", "Pizzicato", "Pizz Mute"};
+enum Stroke { Natural, Dolce, Martele, Detache, Pizzicato, PizzMute };
+
+// Broad spectral envelope from the VSCO 2 CE notes (see README).
+// Narrow structure and mechanical loading come from the separate wood bank.
+struct Instrument {
+    int roots[4];
+    float hz[10], weight[10];
+    float airCut, treble, response, vibratoRate;
+    const Wood& wood;
+
+    int stringFor(float note, int choice) const {
+        if (choice) return choice - 1;
+        int i = 3;
+        while (i && roots[i] > note) --i;
+        return i;
+    }
+};
+constexpr Instrument models[] = {
+    {{28, 33, 38, 43}, {65, 96, 124, 163, 200, 329, 410, 670, 1140, 1490},
+     {.56f, .35f, 1.33f, 1.39f, 1.28f, .67f, .68f, .36f, .55f, .48f}, .012f, .16f, 1.65f, .74f, bassWood},
+    {{36, 43, 50, 57}, {106, 137, 193, 276, 326, 586, 735, 970, 1380, 2110},
+     {.65f, .67f, 1.05f, .96f, 1.54f, .97f, 1.18f, .82f, .91f, .83f}, .029f, .26f, 1.17f, .91f, celloWood},
+    {{48, 55, 62, 69}, {230, 265, 391, 504, 590, 773, 1170, 1450, 2060, 3060},
+     {.41f, .95f, 1.45f, .56f, 1.48f, .73f, .88f, 1.16f, 1.24f, .98f}, .064f, .39f, 1.08f, .96f, violaWood},
+    {{55, 62, 69, 76}, {275, 452, 525, 690, 882, 1080, 1610, 2210, 3170, 4360},
+     {1.f, .32f, 1.08f, .56f, 1.43f, .72f, .66f, 2.57f, 1.95f, 3.65f}, .09f, .63f, .88f, 1.f, violinWood}
+};
+inline Family familyFor(float note, int choice) {
+    // Instrument is 1-based; 1 is also the old Voice Sleep default.
+    if (choice > 1) return static_cast<Family>(choice - 2);
+    return note < 36 ? Bass : note < 55 ? Cello : note < 62 ? Viola : Violin;
+}
+
+inline float prewarp(float hz) {
+    const float x = 3.14159265f * hz / rate;
+    return x * (1 + x*x * (.3333333f + .1333333f*x*x));
+}
+
+// Trapezoidal state-variable bandpass, unity gain on resonance.
+struct Mode {
+    float a = 0, b = 0, c = 0, inverseQ = 0, s1 = 0, s2 = 0;
+    void tune(float hz, float width) {
+        const float g = prewarp(hz);
+        inverseQ = width;
+        a = 1 / (1 + g * (g + width));
+        b = g * a;
+        c = g * b;
+    }
+    float process(float input) {
+        const float d = input - s2;
+        const float band = a * s1 + b * d;
+        const float low = s2 + b * s1 + c * d;
+        s1 = 2 * band - s1;
+        s2 = 2 * low - s2;
+        return inverseQ * band;
+    }
+};
+
+// Radiation modes all see the same force. Share the two-sample difference
+// and fold gain into the numerator; only three products per pole pair.
+struct Radiation {
+    float a = 0, b = 0, gain = 0, y1 = 0, y2 = 0;
+    void tune(float hz, float width, float level) {
+        const float g = prewarp(hz);
+        const float norm = 1 / (1 + g * (g + width));
+        a = 2 * (1 - g*g) * norm;
+        b = 2 * width * g * norm - 1;
+        gain = level * width * g * norm;
+    }
+    float process(float difference) {
+        const float y = a * y1 + b * y2 + gain * difference;
+        y2 = y1;
+        return y1 = y;
+    }
+};
+
+// Two round trips inside the box. The long path runs between the end
+// blocks; the shorter one crosses the lower bout. Only returned pressure
+// reaches the port, not a copy of the direct bow signal.
+struct Cavity {
+    struct Path {
+        // Largest trip: 2 * 1.08 m / (343 m/s * .63) at 44.1 kHz = 441 samples.
+        float samples[512]{};
+        float lag = 0, target = 0, wall = 0;
+        void tune(float length) {
+            target = 2 * length * rate / 343;
+            if (lag == 0) lag = target;
+        }
+        float read(unsigned head, float absorption) {
+            lag += .002f * (target - lag);
+            const unsigned n = static_cast<unsigned>(lag);
+            const float a = samples[(head - n) & 511];
+            const float b = samples[(head - n - 1) & 511];
+            wall += absorption * (a + (lag - n) * (b - a) - wall);
+            return wall;
+        }
+    } along, across;
+    unsigned head = 0;
+    float absorption = 0, leak = 0, mean = 0;
+    void tune(const Wood& wood, float scale) {
+        along.tune(wood.length / scale);
+        across.tune(wood.width / scale);
+        absorption = .057f * scale / wood.length;
+        leak = .006f * scale / wood.length;
+    }
+    float process(float drive) {
+        // Vent static pressure. Each encounter with the curved wall mixes
+        // directions by a rotation (.96² + .28² = 1), then loses energy.
+        mean += leak * (drive - mean);
+        const float source = drive - mean;
+        const float a = along.read(head, absorption);
+        const float b = across.read(head, absorption);
+        along.samples[head] = source + .79f * (.96f * a - .28f * b);
+        across.samples[head] = .78f * source + .74f * (.28f * a + .96f * b);
+        head = (head + 1) & 511;
+        return a + .72f * b;
+    }
+};
+
+struct BodyFilter {
+    Cavity cavity;
+    Mode coupled[6]{}, open[4]{};
+    Radiation modes[26]{};
+    float velocity = 0, air = 0, top = 0, previous = 0, older = 0;
+    float plateLevel = 0, portLevel = 0;
+    float bass = 0, rolloff = 0, highpass = 0, lowpass = 0, previousSize = -1;
+    int played = 0;
+
+    void select(const Instrument& model, int string, float note) {
+        played = string;
+        // One narrow mode per string, at the closest of its first six
+        // harmonics. Do not drive the played string sympathetically.
+        for (int i = 0; i < 4; ++i) {
+            const float root = 440 * skan::SemitonesToRatio(model.roots[i] - 69);
+            const int n = static_cast<int>(Clamp(.5f + skan::SemitonesToRatio(note - model.roots[i]), 1, 6));
+            open[i].tune(root * n, .005f + 3 / (root * n));
+        }
+    }
+    void tune(const Instrument& model, float size, float brilliance) {
+        lowpass = .067f + model.treble * (.24f + brilliance);
+        if (size == previousSize) return;
+        previousSize = size;
+        constexpr float widths[] = {.095f, .12f, .085f, .15f, .11f, .14f, .15f, .145f, .21f, .19f};
+        const float scale = 1.37f - .74f * size;
+        cavity.tune(model.wood, scale);
+        const float depth = skan::Abs(model.wood.vent);
+        plateLevel = model.wood.trim * (1.22f + .54f * depth);
+        portLevel = model.wood.trim * model.wood.vent;
+        for (int i = 0; i < 6; ++i) {
+            const auto& m = model.wood.low[i];
+            coupled[i].tune(scale * m.hz, m.width * model.wood.loss);
+        }
+        for (int i = 0; i < 10; ++i) {
+            const float level = model.wood.bed * model.weight[i] * (i < 5 ? 1 + .43f * depth : .94f);
+            modes[i].tune(scale * model.hz[i], widths[i], model.wood.trim * level);
+        }
+        for (int i = 0; i < 16; ++i) {
+            const auto& m = model.wood.upper[i];
+            modes[10+i].tune(scale * m.hz, m.width * model.wood.loss, model.wood.trim * 1.20f * m.level);
+        }
+        highpass = scale * model.airCut;
+    }
+    // Opposing cross-forces couple the cavity to the first plate mode.
+    // Only low modes move the termination. Their mechanical weights are
+    // positive even where the microphone sees cancelling radiation.
+    float load(const Instrument& model, float force) {
+        const float pressure = cavity.process(force + .32f * top);
+        const float port = coupled[0].process(.7f * force - .38f * top + .16f * pressure);
+        top = coupled[1].process(force + .38f * air - .11f * pressure);
+        air = port;
+        const auto* low = model.wood.low;
+        float radiated = low[0].level * air + low[1].level * top;
+        float motion = .7f * air + top;
+        for (int i = 2; i < 6; ++i) {
+            const float plate = coupled[i].process(force);
+            motion += plate;
+            radiated += low[i].level * plate;
+        }
+        velocity = .014f * motion;
+        return plateLevel * radiated + portLevel * pressure;
+    }
+    void radiate(float input, float plates, float mix, float sympathy, float& mid, float& side) {
+        float ring = 0;
+        for (int i = 0; i < 4; ++i) ring += open[i].process(i == played ? 0 : input);
+        input += .42f * sympathy * ring;
+        bass += highpass * (input - bass);
+        rolloff += lowpass * (input - bass - rolloff);
+        const float difference = rolloff - older;
+        older = previous;
+        previous = rolloff;
+        float even = 0, odd = 0;
+        for (int i = 0; i < 26; i += 2) {
+            even += modes[i].process(difference);
+            odd += modes[i + 1].process(difference);
+        }
+        mid = (1 - mix) * input + mix * (plates + even + odd);
+        side = .16f * mix * (even - odd);
+    }
+};
+} // namespace bow

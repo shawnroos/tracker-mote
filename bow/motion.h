@@ -1,0 +1,111 @@
+#pragma once
+
+#include "instrument.h"
+
+namespace bow {
+// Tape transport, separate from the FX page's static saturation. Read one
+// continuous stream (no dry comb), with both channels on the same capstan.
+struct Transport {
+    struct Frame { float l, r; } history[128]{};
+    unsigned head = 0, age = 0;
+    float lag = 0, wow = 0, flutter = 0, loss = 0, darkL = 0, darkR = 0;
+
+    void reset() {
+        head = age = 0;
+        lag = wow = flutter = loss = darkL = darkR = 0;
+    }
+    static float cubic(float a, float b, float c, float d, float x) {
+        return b + .5f * x * (c - a + x * (2*a - 5*b + 4*c - d + x * (3*(b - c) + d - a)));
+    }
+    Frame read(unsigned n) const { return n < age ? history[(head - n) & 127] : Frame{}; }
+    void process(float& l, float& r, float amount, float fade) {
+        // Slew depth changes: an instantaneous delay change would splice the
+        // waveform. At full depth the delay stays below 2.2 ms.
+        const float target = amount * (48 + 42 * wave(wow) + 2.6f * wave(flutter));
+        lag += Clamp(target - lag, -.015f, .015f);
+        advance(wow, .79f);
+        advance(flutter, 6.4f + 1.2f * wave(wow));
+        history[head] = {l, r};
+        if (age < 128) ++age;
+        const unsigned n = static_cast<unsigned>(lag);
+        const auto a = read(n ? n - 1 : 0), b = read(n), c = read(n + 1), d = read(n + 2);
+        head = (head + 1) & 127;
+        l = cubic(a.l, b.l, c.l, d.l, lag - n);
+        r = cubic(a.r, b.r, c.r, d.r, lag - n);
+        darkL += .29f * (l - darkL);
+        darkR += .29f * (r - darkR);
+        // Slew the head loss too, so switching Wear off cannot jump from
+        // the filtered signal to the bright one within a single sample.
+        loss += .005f * (.78f * amount - loss);
+        l = fade * (l + loss * (darkL - l));
+        r = fade * (r + loss * (darkR - r));
+    }
+    bool active(float wear) const { return wear > .00001f || lag > .001f || loss > .0001f; }
+    static float wave(float p) { return 4 * p * (1 - skan::Abs(p)); }
+    static void advance(float& phase, float hz) {
+        phase += 2 * hz / rate;
+        if (phase >= 1) phase -= 2;
+    }
+};
+
+struct Motion {
+    Transport transport;
+    float envelope = 0, bass = 0, drum = 0, horn = 0, speed = 0;
+    float beat = 0, step = 0, duck = 0;
+
+    void reset(float wear) {
+        transport.reset();
+        transport.lag = 48 * wear;
+        envelope = bass = drum = horn = speed = beat = duck = 0;
+    }
+    void prepare(float bpm, int division, float rotor, int frames) {
+        // CE supplies tempo but not song position. Start each fresh stroke
+        // on the dip, then keep phase across slurs and tempo changes.
+        constexpr float cycles[] = {1, 2, 4, 4.f/3, 3};
+        if (!skan::IsFinite(bpm) || bpm <= 0) bpm = 120;
+        step = Clamp(bpm, 20, 999) * cycles[division - 1] / (60 * rate);
+        speed += (rotor * rotor - speed) * Clamp(frames / (.24f * rate), 0, 1);
+    }
+    void bypass(int frames) {
+        // Keep the grid running so a mid-note Pump move lands on time.
+        beat += step * frames;
+        if (beat >= 1) beat -= 1;
+        duck = envelope = bass = 0;
+        if (transport.age) transport.reset();
+    }
+    void process(float& l, float& r, float comp, float wear, float rotor, float pump, float fade) {
+        if (comp > .00001f) {
+            // Linked peak detector. Let the initial scrape through, then
+            // bring up the body and tail without moving the stereo image.
+            const float a = skan::Abs(l), b = skan::Abs(r);
+            const float peak = a > b ? a : b;
+            envelope += (peak - envelope) * (peak > envelope ? .0038f : .00024f);
+            const float gain = (1 + 2.4f * comp) / (1 + 14 * comp * envelope);
+            l *= gain;
+            r *= gain;
+        } else envelope = 0;
+        if (transport.active(wear)) transport.process(l, r, wear, fade);
+        else if (transport.age) transport.reset();
+        if (rotor > .00001f) {
+            // Two counter-rotating bands, with less travel on the low end.
+            const float mid = .5f * (l + r);
+            bass += .089f * (mid - bass);
+            const float high = mid - bass;
+            const float pan = rotor * (.34f * bass * Transport::wave(drum) - .83f * high * Transport::wave(horn));
+            const float shade = .23f * rotor * high * Transport::wave(horn >= .5f ? horn - 1.5f : horn + .5f);
+            l += shade + pan;
+            r += shade - pan;
+            Transport::advance(drum, .62f + 4.2f * speed);
+            Transport::advance(horn, .86f + 5.9f * speed);
+        } else bass = 0;
+        // Smooth the downbeat edge; recover over most of the subdivision.
+        const float recovery = Clamp(1 - 1.24f * beat, 0, 1);
+        duck += .012f * (pump * recovery * recovery - duck);
+        beat += step;
+        if (beat >= 1) beat -= 1;
+        const float gain = 1 - .985f * duck;
+        l = Clamp(l * gain, -.8f, .8f);
+        r = Clamp(r * gain, -.8f, .8f);
+    }
+};
+} // namespace bow
