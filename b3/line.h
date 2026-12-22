@@ -10,7 +10,7 @@ struct VibratoLine {
     static constexpr float z = rate + winding; // 2 * Fs * 0.5 H + winding
     static constexpr float loss = winding / z;
     struct Node {
-        float cap = 0, divider = 1, ratio = 0;
+        float historyGain = 0, divider = 1, ratio = 0;
     };
     struct Circuit {
         Node node[19]{};
@@ -22,8 +22,11 @@ struct VibratoLine {
             // the input once, in units of 1/z. Only history currents vary.
             for (int i = 18; i >= 0; --i) {
                 auto& p = node[i];
-                if (i) p.cap = 2.f * rate * z * (i == 18 ? 1.e-9f : 4.e-9f);
-                admittance += p.cap;
+                if (i) {
+                    const float cap = 2.f * rate * z * (i == 18 ? 1.e-9f : 4.e-9f);
+                    admittance += cap;
+                    p.historyGain = -2.f * cap;
+                }
                 if (i == 18) admittance += z/15000;
                 if (i < 6) {
                     float sum = lower[i] + upper[i];
@@ -57,7 +60,7 @@ struct VibratoLine {
             const auto& p = circuit.node[i];
             float next = p.ratio*v + taps[i];
             coil[i] = (1-2*loss)*coil[i] + (2-2*loss)*(v-next);
-            capacitor[i] = -2*p.cap*next - capacitor[i];
+            capacitor[i] = p.historyGain*next - capacitor[i];
             taps[i] = ground + p.divider*next;
             v = next;
         }
