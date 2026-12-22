@@ -278,10 +278,13 @@ public:
             filtered += cutoff * (input - filtered);
             cutoff += cutoffStep;
             float out = .30f * level.next() * filtered / (1.f + .20f * std::abs(filtered));
-            lastOut = fade * previous + (1.f - fade) * out;
-            fade = std::max(0.f, fade - 1.f / 48);
-            left[i] = right[i] = lastOut;
+            if (fade > 0.f) {
+                out = fade * previous + (1.f - fade) * out;
+                fade = std::max(0.f, fade - 1.f / 48);
+            }
+            left[i] = right[i] = out;
         }
+        lastOut = left[block - 1];
         tineBalance = balance;
         if (gate < .00003f || tine.v*tine.v + tine.x*tine.x + bar.v*bar.v + bar.x*bar.x < 1.e-9f)
             sleep();
