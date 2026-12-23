@@ -119,6 +119,7 @@ public:
         page("Deck", {Start, Mark, Fine, Reverse, Exit, Volume});
         page("Hands", {Speed, Travel, Push, Space, Feel});
         page("Time", {Clock, Repeat, SyncM1, Passes, Fade});
+        page("Wear", {Vinyl, Needle, Preamp});
         meta.layout23 = meta.layoutFlat;
         meta.initDefaultMacros = [](auto& macros) {
             for (int i = 0; i < 6; ++i) {

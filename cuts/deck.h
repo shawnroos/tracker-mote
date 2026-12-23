@@ -4,6 +4,7 @@
 #include "../src/dsp/sample_view.h"
 #include "performance.h"
 #include "marked.h"
+#include "wear.h"
 
 namespace cuts {
 
@@ -24,14 +25,15 @@ constexpr int lastClock = sizeof(clocks) / sizeof(Division) - 1;
 // Append Auto after the fixed divisions to keep saved Repeat values stable.
 constexpr int autoRepeat = lastClock + 2;
 enum Control { Speed, Travel, Mark, Push, Space, Passes, Fade, Reverse, Clock, Volume,
-               SyncM1, Exit, Feel, Start, Fine, Repeat, Count };
+               SyncM1, Exit, Feel, Start, Fine, Repeat, Vinyl, Needle, Preamp, Count };
 struct Knob { const char* name; float lo, hi, initial; };
 constexpr Knob knobs[Count] = {
     {"Speed", -2, 2, 0}, {"Travel", -3, 3, 0}, {"Mark", 0, 1, 0},
     {"Push", .25f, .75f, .5f}, {"Space", 0, 1, .5f}, {"Passes", 1, 4, 1},
     {"Fade", 0, 1, .32f}, {"Reverse", 0, 1, 0}, {"Clock", 0, lastClock, 0}, {"Volume", 0, 1, .8f},
     {"Sync M1", 0, 1, 0}, {"Exit", 0, 2, 0}, {"Feel", 0, 1, 0},
-    {"Start", 0, 1, 0}, {"Fine", -100, 100, 0}, {"Repeat", 0, autoRepeat, autoRepeat}
+    {"Start", 0, 1, 0}, {"Fine", -100, 100, 0}, {"Repeat", 0, autoRepeat, autoRepeat},
+    {"Vinyl", 0, 1, 0}, {"Needle", 0, 1, 0}, {"Preamp", 0, 1, 0}
 };
 inline float travelSeconds(float v) { return defaultTravel * skan::FastPow2(v); }
 
@@ -81,7 +83,8 @@ public:
         pending = true;
     }
     void render(const SampleView& sample, float tempo, float* l, float* r, int count) {
-        if (pending && sample.valid()) begin(sample);
+        const bool newStrike = pending && sample.valid();
+        if (newStrike) begin(sample);
         if (!sample.valid() || !sample.SameSource(source) || sample.rate_ratio != source.rate_ratio) {
             stop();
         }
@@ -97,10 +100,15 @@ public:
         const float speed = audition ? 1.f : skan::FastPow2(value[Speed]);
         auto phaseStep = [&] { return steps ? tempo / (15 * rate * steps) : speed / frames; };
         PhaseRate clock(phaseStep(), steps);
+        const Wear targetWear = audition ? Wear{} : Wear{value[Vinyl], value[Needle], value[Preamp]};
+        if (newStrike) wear = targetWear;
+        const bool changing = wear.vinyl != targetWear.vinyl || wear.needle != targetWear.needle ||
+                              wear.preamp != targetWear.preamp;
         const float warpDelta = (speed - warp) / count;
         for (int i = 0; i < count; ++i) {
             float left = 0, right = 0;
             bool blendJoin = false;
+            if (changing) wear.approach(targetWear);
             if (tail.playing) {
                 const float end = (sample.frames - tail.frame) / (32.f * sample.rate_ratio);
                 const float amp = gain * value[Volume] * std::min(tail.attack, end) * tail.speed;
@@ -332,14 +340,15 @@ private:
         phase = residue = 0;
         resetStroke();
     }
-    static void read(const SampleView& s, float pos, float amp, float& left, float& right) {
+    void read(const SampleView& s, float pos, float amp, float& left, float& right) {
         pos = skan::Clamp(pos, 0, float(s.frames - 1));
         uint32_t a = std::min(uint32_t(pos), s.frames - 1);
         interpolate(s, a, pos - float(a), amp, left, right);
     }
-    static void interpolate(const SampleView& s, uint32_t a, float mix, float amp,
-                            float& left, float& right) {
+    void interpolate(const SampleView& s, uint32_t a, float mix, float amp,
+                     float& left, float& right) {
         uint32_t b = std::min(a + 1, s.frames - 1);
+        if (wear.active()) return wear.read(s, a, b, mix, amp, left, right);
         auto channel = [&](unsigned ch) {
             float x = s.data[a * s.stride + ch];
             float y = s.data[b * s.stride + ch];
@@ -352,6 +361,7 @@ private:
     SampleView source{}; // identity only, all PCM reads use the current block's view
     Cut cut = Baby;
     Runout tail;
+    Wear wear;
     ExitMode exitMode = ExitMode::Release;
     bool held = false, middle = false, playThrough = false;
     uint32_t turn = 0;

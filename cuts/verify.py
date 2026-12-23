@@ -115,7 +115,8 @@ def test(image):
     m, v = deck.m, deck.voice
     h = m.header
     assert (h.code_name, h.type_id_play_tracker, h.default_voices, h.max_voices) == ('CUTS', 716, 1, 1)
-    assert len(deck.meta['sample_slots']) == 1 and len(deck.meta['flat']) == 3
+    assert len(deck.meta['sample_slots']) == 1
+    assert [s['name'] for s in deck.meta['flat']] == ['Deck', 'Hands', 'Time', 'Wear']
     for i, name in enumerate(['Speed', 'Travel', 'Mark', 'Push', 'Space', 'Clock']):
         macro = deck.meta['macros'][i]
         assert macro['name'] == name and macro['modifiers'] == [(deck.ids[name], 1)]

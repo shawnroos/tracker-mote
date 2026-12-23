@@ -96,7 +96,17 @@ Run `make -C cuts perform` for two comparisons. In `build/cuts/hold.wav`, each g
 | M5 Space | Turn right for more silence between sounds. Centre keeps the original cut. Left joins the sounds on fader cuts. |
 | M6 Clock | Free, then 128 steps down to 1/64 step. Sets the centre division for M1. Leave the base Clock at Free for the full macro range. |
 
-### Choose how M1 plays
+## Wear
+
+All three controls start at **0%**. Try one at a time on the same hold, then try **Vinyl 55%, Needle 45%, Preamp 65%** together.
+
+- **Vinyl** softens the top end and adds surface noise and small scuffs. They stay in the same spots on the WAV. Scratch across one and hear it again on the return.
+- **Needle** roughens bright consonants more than smooth vowels. It does not add noise to silence.
+- **Preamp** pushes peaks into a soft, uneven overload. Lower Volume to balance the output without changing the drive.
+
+Wear affects the scratch and forward playback. It sits before the fader, so closed cuts stay quiet. Hold B in Mark mode to check the original audio without wear. All three controls respond during playback.
+
+## Choose how M1 plays
 
 - **Time → Clock → Free** (default): M1 changes speed continuously from ¼× to 4×. Synced middles keep their own duration.
 - **Time → Clock → any division**, **Sync M1 → Steps** (default): M1 snaps to the nearest Tracker division. At neutral Speed, set Clock to **2 steps** and sweep M1 left to right: **8 → 6 → 4 → 3 → 2 → 3/2 → 1 → 3/4 → 1/2** steps. At 120 BPM, centre is 250 ms. Halfway to the right is 125 ms. The duration is set on the next strike or held loop. The sweep stops at the ends of the Tracker list.
@@ -110,7 +120,7 @@ The selected division times **one complete gesture**, not one click. A two-step 
 
 On a one-click orbit, the fader closes twice. At centre, each gap takes about 26 ms. At 95% Space each takes 120 ms, but the record still completes its trip in 340 ms. On a Baby, turn past centre to silence the slow turns. On a Tear, the gaps follow the split stroke. The straight Play key ignores Space.
 
-Space and Volume respond during playback. Speed responds live in Free and Shape. Travel, Mark, Fine, Push, Feel and synced timing update at the next held loop or strike. Other controls apply to the next hit. The three standard editor sections hold the base settings: **Deck** (WAV, Start, Mark, Fine, Reverse, Exit, Volume), **Hands** (Speed, Travel, Push, Space, Feel) and **Time** (Clock, Repeat, Sync M1, Passes, Fade). Reverse flips the record direction without reversing the fader pattern. Passes repeats the move up to four times. Fade sets the level lost on each repeat. Only the final audible pass can sustain; the middle does not apply more fade.
+Space and Volume respond during playback. Speed responds live in Free and Shape. Travel, Mark, Fine, Push, Feel and synced timing update at the next held loop or strike. Other controls apply to the next hit. The four editor sections hold the base settings: **Deck** (WAV, Start, Mark, Fine, Reverse, Exit, Volume), **Hands** (Speed, Travel, Push, Space, Feel), **Time** (Clock, Repeat, Sync M1, Passes, Fade) and **Wear** (Vinyl, Needle, Preamp). Reverse flips the record direction without reversing the fader pattern. Passes repeats the move up to four times. Fade sets the level lost on each repeat. Only the final audible pass can sustain; the middle does not apply more fade.
 
 - **Double time, same pitch:** in Free, double Speed and halve Travel. Try C at 2× and 60 ms.
 - **Echo without a delay:** set 1 step, Passes 3, Fade 45%. Hit F# once. Cut it short with D.
@@ -119,6 +129,10 @@ Space and Volume respond during playback. Speed responds live in Free and Shape.
 After `make -C cuts demo`, open `build/cuts/routine.wav` for four bars at 96 BPM or `build/cuts/keys.wav` for the dry vowel at 0:00, classics at 0:01–0:12 and variations at 0:13–0:24. The routine adds drums. `build/cuts/space.wav` plays Orbit, Baby, Tear and Transform at 0%, 50% and 95% Space.
 
 Run `make -C cuts orbit` and open `build/cuts/orbit.html` for an A/B comparison of Free, Steps and Shape on the same one-click orbit.
+
+## Compare wear
+
+Run `PYTHONPATH=tools python3 cuts/wear_demo.py build/cuts/CUTS.psyn path/to/vocal.wav 1.725 build/cuts/wear-gallery` from the worktree root in the emulator environment. Replace 1.725 with the attack in seconds. Use a 44.1 kHz, 16-bit file with 320 ms before and 680 ms after the attack. The six WAVs each play the same phrase at 0:00 clean, 0:03 Vinyl, 0:06 Needle, 0:09 Preamp and 0:12 combined. Solo controls are at 90%. The demos match RMS levels; the plugin does not normalize your audio.
 
 ## Compare hold speeds
 

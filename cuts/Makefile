@@ -15,7 +15,7 @@ $(OUT)/vowel.h: vowel.py
 	mkdir -p $(OUT)
 	$(PY) $< $@
 
-$(OUT)/CUTS.elf: plugin.cpp deck.h score.h middle.h marked.h performance.h $(OUT)/vowel.h Makefile ../src/dsp/sample_view.h ../src/dsp/util.h $(SDK)/include/psyn/psyn_cpp_bridge.h
+$(OUT)/CUTS.elf: plugin.cpp deck.h score.h middle.h marked.h performance.h wear.h $(OUT)/vowel.h Makefile ../src/dsp/sample_view.h ../src/dsp/util.h $(SDK)/include/psyn/psyn_cpp_bridge.h
 	$(TC)g++ $(shell $(FLAGS) print-CXXFLAGS) -I$(OUT) $< $(shell $(FLAGS) print-LDFLAGS) -o $@
 
 $(OUT)/CUTS.psyn: $(OUT)/CUTS.elf $(SDK)/tools/psyn_builder.py
@@ -31,6 +31,7 @@ check: $(OUT)/CUTS.psyn
 	$(PY) mark_test.py $<
 	$(PY) repeat_test.py $<
 	$(PY) feel_test.py $<
+	$(PY) wear_test.py $<
 
 perform: $(OUT)/CUTS.psyn
 	$(PY) perform.py $<
