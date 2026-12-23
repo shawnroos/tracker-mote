@@ -179,9 +179,6 @@ public:
         // A short change in normal force as the hair settles onto the string.
         // Slow attacks spread the load. A slur never lifts and reseats the bow.
         const float seat = 1 / (rate * model.response * (.002f + .045f * target[Attack] * rise * strokeShape.rise));
-        constexpr int group = 4;
-        BodyFilter::Frame pending[group];
-        float fades[group];
         int used = 0;
         for (int i = 0; i < frames; ++i) {
             bridgeLag += moveBridge;
@@ -236,30 +233,9 @@ public:
             pending[used] = body.excite(tone, plates, p[Sympathy]);
             // Release damps the drive, not the wood. Fade only at the sleep boundary.
             fades[used++] = Clamp((tail - .0001f) * 2500, 0, 1);
-            if (used < group && i + 1 < frames && tail >= .0001f) continue;
-
-            if (used == group) {
-                body.radiate<group>(pending);
-            } else {
-                // A short block or the end of a tail: never advance extra samples.
-                for (int k = 0; k < used; ++k) body.radiate<1>(&pending[k]);
-            }
-            for (int k = 0; k < used; ++k) {
-                const int j = i + 1 - used + k;
-                float mid, side;
-                pending[k].mix(bodyMix, mid, side);
-                const float fade = fades[k];
-                const float gain = p[Volume] * fade;
-                carryL *= .974f;
-                carryR *= .974f;
-                lastL = left[j] = limit(carryL + gain * (mid + side));
-                lastR = right[j] = limit(carryR + gain * (mid - side));
-                if (insert) {
-                    effects.process(left[j], right[j], p[Width], p[Chorus], p[Tape], p[Tremolo], p[Rate], fade);
-                }
-                if (moving)
-                    motion.process(left[j], right[j], p[Comp], p[Wear], p[Rotor], p[Pump], fade);
-            }
+            if (used < chunk && i + 1 < frames && tail >= .0001f) continue;
+            const int offset = i + 1 - used;
+            output(left + offset, right + offset, used, bodyMix, insert, moving);
             used = 0;
             if (tail < .0001f) {
                 sounding = false;
@@ -270,6 +246,36 @@ public:
         previousMotion = arm.motion;
     }
 private:
+    // Keep output processing outside the string loop. Scratch belongs to
+    // each voice rather than the audio stack; only written frames are read.
+    static constexpr int chunk = 32;
+    BodyFilter::Frame pending[chunk];
+    float fades[chunk];
+
+    [[gnu::noinline]] void output(float* left, float* right, int count, float mix,
+                                  bool insert, bool moving) {
+        constexpr int group = 4;
+        int i = 0;
+        for (; i + group <= count; i += group) body.radiate<group>(pending + i);
+        // A short block or the end of a tail: never advance extra samples.
+        for (; i < count; ++i) body.radiate<1>(pending + i);
+
+        for (int j = 0; j < count; ++j) {
+            float mid, side;
+            pending[j].mix(mix, mid, side);
+            const float fade = fades[j];
+            const float gain = p[Volume] * fade;
+            carryL *= .974f;
+            carryR *= .974f;
+            lastL = left[j] = limit(carryL + gain * (mid + side));
+            lastR = right[j] = limit(carryR + gain * (mid - side));
+            if (insert)
+                effects.process(left[j], right[j], p[Width], p[Chorus], p[Tape], p[Tremolo], p[Rate], fade);
+            if (moving)
+                motion.process(left[j], right[j], p[Comp], p[Wear], p[Rotor], p[Pump], fade);
+        }
+    }
+
     enum class Change { Attack, Repeat, Slur, PluckBoundary };
 
     Change transition(float next, Stroke requested, bool legato) const {
