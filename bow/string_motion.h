@@ -4,8 +4,10 @@
 namespace bow {
 // A round trip between bow and termination. Age masks unwritten history
 // on a new string so that note-on need not clear two large delay buffers.
-struct Line {
-    static constexpr unsigned mask = 2047;
+template<unsigned Samples>
+struct DelayLine {
+    static_assert(Samples > 1 && (Samples & (Samples - 1)) == 0);
+    static constexpr unsigned mask = Samples - 1;
     float wave[mask + 1]; // age bounds both reads, including the interpolation tap.
     float read(unsigned head, unsigned age, float lag) const {
         const unsigned n = static_cast<unsigned>(lag);
@@ -23,6 +25,12 @@ struct Line {
         return center + Clamp(.00013f * period, 0, .4f) * (.5f * pair - center);
     }
 };
+
+using Line = DelayLine<2048>;
+// At the MIDI 18 pitch floor a full period is ~1907 samples. Only the
+// bridge leg is bounded by half a period (pluck point <= .5, bow < .41).
+// Its single interpolated read therefore fits in 1024, even on a slide.
+using BridgeLine = DelayLine<1024>;
 
 // Loss at a light touch depends on motion at the contact point. At a
 // harmonic node both taps agree. A firm touch also absorbs those partials.

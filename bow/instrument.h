@@ -80,8 +80,15 @@ struct Radiation {
         b = 2 * width * g * norm - 1;
         gain = level * width * g * norm;
     }
-    float process(float difference) {
+    // GCC otherwise leaves a call per mode per sample across the ordered
+    // kernel's floating-point optimization boundary.
+    [[gnu::always_inline]] float process(float difference) {
+        // Match the original ARM recurrence even when the loop is unrolled.
+#if defined(__arm__) && defined(__ARM_FEATURE_FMA)
+        const float y = __builtin_fmaf(gain, difference, __builtin_fmaf(a, y1, b * y2));
+#else
         const float y = a * y1 + b * y2 + gain * difference;
+#endif
         y2 = y1;
         return y1 = y;
     }
@@ -192,7 +199,16 @@ struct BodyFilter {
         velocity = .014f * motion;
         return plateLevel * radiated + portLevel * pressure;
     }
-    void radiate(float input, float plates, float mix, float sympathy, float& mid, float& side) {
+    struct Frame {
+        float input, plates, difference;
+        float sum, spread;
+        void mix(float amount, float& mid, float& side) const {
+            mid = (1 - amount) * input + amount * sum;
+            side = .16f * amount * spread;
+        }
+    };
+
+    Frame excite(float input, float plates, float sympathy) {
         float ring = 0;
         for (int i = 0; i < 4; ++i) ring += open[i].process(i == played ? 0 : input);
         input += .42f * sympathy * ring;
@@ -201,13 +217,37 @@ struct BodyFilter {
         const float difference = rolloff - older;
         older = previous;
         previous = rolloff;
-        float even = 0, odd = 0;
+        return {input, plates, difference, 0, 0};
+    }
+
+    // Only the six coupled modes feed back into the string. The 26 output
+    // modes can reuse their coefficients across consecutive samples without
+    // changing either the recurrence or the order of the stereo sums.
+    template<int N>
+#if defined(__GNUC__) && !defined(__clang__)
+    __attribute__((noinline, optimize("no-associative-math")))
+#endif
+    void radiate(Frame* frames) {
+        float even[N]{}, odd[N]{};
         for (int i = 0; i < 26; i += 2) {
-            even += modes[i].process(difference);
-            odd += modes[i + 1].process(difference);
+            auto& a = modes[i];
+            auto& b = modes[i + 1];
+            for (int j = 0; j < N; ++j) {
+                even[j] += a.process(frames[j].difference);
+                odd[j] += b.process(frames[j].difference);
+            }
         }
-        mid = (1 - mix) * input + mix * (plates + even + odd);
-        side = .16f * mix * (even - odd);
+        for (int j = 0; j < N; ++j) {
+            auto& f = frames[j];
+            f.sum = (f.plates + even[j]) + odd[j];
+            f.spread = even[j] - odd[j];
+        }
+    }
+
+    void radiate(float input, float plates, float mix, float sympathy, float& mid, float& side) {
+        Frame f = excite(input, plates, sympathy);
+        radiate<1>(&f);
+        f.mix(mix, mid, side);
     }
 };
 } // namespace bow

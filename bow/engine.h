@@ -179,11 +179,15 @@ public:
         // A short change in normal force as the hair settles onto the string.
         // Slow attacks spread the load. A slur never lifts and reseats the bow.
         const float seat = 1 / (rate * model.response * (.002f + .045f * target[Attack] * rise * strokeShape.rise));
+        constexpr int group = 4;
+        BodyFilter::Frame pending[group];
+        float fades[group];
+        int used = 0;
         for (int i = 0; i < frames; ++i) {
             bridgeLag += moveBridge;
             nutLag += moveNut;
             previousMotion += turn;
-            const float out = bridge.read(head, age, Clamp(bridgeLag - 1, 1, Line::mask - 1));
+            const float out = bridge.read(head, age, Clamp(bridgeLag - 1, 1, BridgeLine::mask - 1));
             const float incident = bridge1 + loss * (out + bridge2 - 2 * bridge1);
             // A moving termination returns some velocity with the opposite
             // sign to a fixed-end reflection. No scrape or stereo mix here.
@@ -219,7 +223,7 @@ public:
             } else {
                 tail *= decay;
             }
-            bridge.wave[head] = Clamp(incomingN + impulse + pluckWave, -1.3f, 1.3f);
+            bridge.wave[head & BridgeLine::mask] = Clamp(incomingN + impulse + pluckWave, -1.3f, 1.3f);
             nut.wave[head] = Clamp(incomingB + impulse, -1.3f, 1.3f);
             head = (head + 1) & Line::mask;
             if (age <= Line::mask) ++age;
@@ -229,20 +233,34 @@ public:
             const float plates = body.load(model, pickup - .5f * body.velocity * drive);
             dc += .005f * (pickup - dc);
             tone += (.52f + .21f * brilliance - .30f * p[Damping]) * (pickup - dc + scrape * drive - tone);
-            float mid, side;
-            body.radiate(tone, plates, bodyMix, p[Sympathy], mid, side);
+            pending[used] = body.excite(tone, plates, p[Sympathy]);
             // Release damps the drive, not the wood. Fade only at the sleep boundary.
-            const float fade = Clamp((tail - .0001f) * 2500, 0, 1);
-            const float gain = p[Volume] * fade;
-            carryL *= .974f;
-            carryR *= .974f;
-            lastL = left[i] = limit(carryL + gain * (mid + side));
-            lastR = right[i] = limit(carryR + gain * (mid - side));
-            if (insert) {
-                effects.process(left[i], right[i], p[Width], p[Chorus], p[Tape], p[Tremolo], p[Rate], fade);
+            fades[used++] = Clamp((tail - .0001f) * 2500, 0, 1);
+            if (used < group && i + 1 < frames && tail >= .0001f) continue;
+
+            if (used == group) {
+                body.radiate<group>(pending);
+            } else {
+                // A short block or the end of a tail: never advance extra samples.
+                for (int k = 0; k < used; ++k) body.radiate<1>(&pending[k]);
             }
-            if (moving)
-                motion.process(left[i], right[i], p[Comp], p[Wear], p[Rotor], p[Pump], fade);
+            for (int k = 0; k < used; ++k) {
+                const int j = i + 1 - used + k;
+                float mid, side;
+                pending[k].mix(bodyMix, mid, side);
+                const float fade = fades[k];
+                const float gain = p[Volume] * fade;
+                carryL *= .974f;
+                carryR *= .974f;
+                lastL = left[j] = limit(carryL + gain * (mid + side));
+                lastR = right[j] = limit(carryR + gain * (mid - side));
+                if (insert) {
+                    effects.process(left[j], right[j], p[Width], p[Chorus], p[Tape], p[Tremolo], p[Rate], fade);
+                }
+                if (moving)
+                    motion.process(left[j], right[j], p[Comp], p[Wear], p[Rotor], p[Pump], fade);
+            }
+            used = 0;
             if (tail < .0001f) {
                 sounding = false;
                 lastL = lastR = carryL = carryR = 0;
@@ -304,7 +322,8 @@ private:
     float target[Count]{}, p[Matrix]{};
     Modulators mods;
     Polar polar;
-    Line bridge, nut;
+    BridgeLine bridge;
+    Line nut;
     BodyFilter body;
     Effects effects;
     Motion motion;
