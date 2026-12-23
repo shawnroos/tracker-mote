@@ -1,51 +1,11 @@
 #pragma once
 
-#include <algorithm>
-#include "../src/dsp/sample_view.h"
+#include "gesture.h"
 #include "performance.h"
-#include "marked.h"
+#include "transport.h"
 #include "wear.h"
 
 namespace cuts {
-
-constexpr float rate = 44100;
-// Same slow-to-fast order as CE's envelope and pattern LFO Speed menus.
-// The short divisions are fractions of a Tracker step, NOT of a whole note.
-struct Division { const char* name; float steps; };
-constexpr Division clocks[] = {
-    {"Free", 0}, {"128 steps", 128}, {"96 steps", 96}, {"64 steps", 64}, {"48 steps", 48},
-    {"32 steps", 32}, {"24 steps", 24}, {"16 steps", 16}, {"12 steps", 12},
-    {"8 steps", 8}, {"6 steps", 6}, {"4 steps", 4}, {"3 steps", 3}, {"2 steps", 2},
-    {"3/2 step", 1.5f}, {"1 step", 1}, {"3/4 step", .75f}, {"1/2 step", .5f},
-    {"3/8 step", .375f}, {"1/3 step", 1.f/3}, {"1/4 step", .25f}, {"3/16 step", .1875f},
-    {"1/6 step", 1.f/6}, {"1/8 step", .125f}, {"1/12 step", 1.f/12}, {"1/16 step", 1.f/16},
-    {"1/24 step", 1.f/24}, {"1/32 step", 1.f/32}, {"1/48 step", 1.f/48}, {"1/64 step", 1.f/64}
-};
-constexpr int lastClock = sizeof(clocks) / sizeof(Division) - 1;
-// Append Auto after the fixed divisions to keep saved Repeat values stable.
-constexpr int autoRepeat = lastClock + 2;
-enum Control { Speed, Travel, Mark, Push, Space, Passes, Fade, Reverse, Clock, Volume,
-               SyncM1, Exit, Feel, Start, Fine, Repeat, Vinyl, Needle, Preamp, Count };
-struct Knob { const char* name; float lo, hi, initial; };
-constexpr Knob knobs[Count] = {
-    {"Speed", -2, 2, 0}, {"Travel", -3, 3, 0}, {"Mark", 0, 1, 0},
-    {"Push", .25f, .75f, .5f}, {"Space", 0, 1, .5f}, {"Passes", 1, 4, 1},
-    {"Fade", 0, 1, .32f}, {"Reverse", 0, 1, 0}, {"Clock", 0, lastClock, 0}, {"Volume", 0, 1, .8f},
-    {"Sync M1", 0, 1, 0}, {"Exit", 0, 2, 0}, {"Feel", 0, 1, 0},
-    {"Start", 0, 1, 0}, {"Fine", -100, 100, 0}, {"Repeat", 0, autoRepeat, autoRepeat},
-    {"Vinyl", 0, 1, 0}, {"Needle", 0, 1, 0}, {"Preamp", 0, 1, 0}
-};
-inline float travelSeconds(float v) { return defaultTravel * skan::FastPow2(v); }
-
-// Snap by speed ratio, not by menu index. The geometric midpoint makes
-// equal percentage changes equally easy on both sides of a division.
-inline int speedDivision(int base, float speed) {
-    const float target = clocks[base].steps / skan::FastPow2(speed);
-    for (int i = 1; i < lastClock; ++i) {
-        if (target * target >= clocks[i].steps * clocks[i + 1].steps) return i;
-    }
-    return lastClock;
-}
 
 using skan::SampleView;
 
@@ -58,29 +18,19 @@ inline float markFrame(const SampleView& s, float coarse, float fineMs) {
 
 class Deck {
 public:
-    Deck() {
-        for (int i = 0; i < Count; ++i) value[i] = knobs[i].initial;
-    }
-    void set(int i, float v) {
-        const auto& p = knobs[i];
-        value[i] = skan::IsFinite(v) ? skan::Clamp(v, p.lo, p.hi) : p.initial;
-    }
-    bool active() const { return pending || remaining > 0 || tail.playing; }
-    void release() { held = false; }
+    void set(int i, float v) { value.set(i, v); }
+    bool active() const { return pending || transport.active() || tail.playing; }
+    void release() { transport.release(); }
     void stop() {
-        pending = false;
-        remaining = 0;
-        held = middle = tail.playing = false;
+        pending = tail.playing = false;
+        transport.stop();
         lastL = lastR = 0;
         source = {};
     }
     void trigger(int note, float velocity) {
-        cut = Cut((note + 12) % CutCount); // MIDI 60 starts the classic row
-        audition = note == 59;
-        held = true;
-        playThrough = note >= 84 && note < 84 + CutCount;
-        gain = skan::Clamp(velocity, 0, 1);
         pending = true;
+        key = note;
+        transport.trigger(velocity);
     }
     void render(const SampleView& sample, float tempo, float* l, float* r, int count) {
         const bool newStrike = pending && sample.valid();
@@ -94,12 +44,8 @@ public:
             lastL = lastR = 0;
             return;
         }
-        // Advance by musical time, not a duration frozen at note-on. Keep
-        // fractional ticks across blocks and passes even on 128-step moves.
-        if (!skan::IsFinite(tempo) || tempo < 20 || tempo > 999) tempo = 120;
         const float speed = audition ? 1.f : skan::FastPow2(value[Speed]);
-        auto phaseStep = [&] { return steps ? tempo / (15 * rate * steps) : speed / frames; };
-        PhaseRate clock(phaseStep(), steps);
+        transport.block(tempo, speed, frames);
         const Wear targetWear = audition ? Wear{} : Wear{value[Vinyl], value[Needle], value[Preamp]};
         if (newStrike) wear = targetWear;
         const bool changing = wear.vinyl != targetWear.vinyl || wear.needle != targetWear.needle ||
@@ -111,14 +57,15 @@ public:
             if (changing) wear.approach(targetWear);
             if (tail.playing) {
                 const float end = (sample.frames - tail.frame) / (32.f * sample.rate_ratio);
-                const float amp = gain * value[Volume] * std::min(tail.attack, end) * tail.speed;
+                const float amp = transport.level() * value[Volume] * std::min(tail.attack, end) * tail.speed;
                 interpolate(sample, tail.frame, tail.fraction, amp, left, right);
                 tail.advance(sample);
-            } else if (remaining) {
-                const float t = float(phase) * (1.f / 4294967296.f);
-                Move m = motionAt(t);
+            } else if (transport.active()) {
+                const auto& clock = transport.rateNow();
+                const float t = transport.position();
+                Move m = gesture.at(t, transport.inLoop(), value[Space]);
                 warp += warpDelta;
-                if (shape) {
+                if (transport.shaped()) {
                     // For a marked stroke zero is inside the travel. Warp
                     // either side independently so the crossing cannot move.
                     m.position *= warp / (1 + (warp - 1) * skan::Abs(m.position));
@@ -129,38 +76,15 @@ public:
                 float motion = std::min(1.f, 3 * distance * clock.frames);
                 float target = m.open ? 1.f : 0.f;
                 gate += skan::Clamp(target - gate, -clock.slew, clock.slew);
-                float amp = gain * value[Volume] * gate * motion;
-                if (!middle) amp *= std::min(1.f, (1 - t) * clock.edge);
+                float amp = transport.level() * value[Volume] * gate * motion;
+                if (!transport.inLoop()) amp *= std::min(1.f, (1 - t) * clock.edge);
                 const float offset = span * m.position;
-                const float pos = start + (reverse ? endOffset - offset : offset);
+                const float pos = localStart + (reverse ? endOffset - offset : offset);
                 // A pull past the start of a trimmed WAV is silence, not a
                 // frozen first sample. Never shift the mark to make room.
-                if (!marked || (pos >= 0 && pos <= float(sample.frames - 1)))
+                if (!marked || (pos >= 0 && pos <= localEnd))
                     read(sample, pos, amp, left, right);
-                bool resumePull = false;
-                const uint32_t before = phase;
-                phase += clock.advance(residue);
-                if (middle && phase < before) {
-                    if (held) blendJoin = startMiddle(sample);
-                    else {
-                        blendJoin = movingJoin;
-                        middle = false;
-                        steps = originalSteps;
-                        shape = originalShape;
-                        resumePull = true;
-                    }
-                } else if (!middle && !audition && held && remaining == 1 && before < turn && phase >= turn && gain > 0) {
-                    phase -= turn;
-                    blendJoin = startMiddle(sample) || movingJoin;
-                } else if (phase < before) {
-                    finishPass(sample, pos);
-                }
-                if (clock.steps != steps) {
-                    const float oldFrames = clock.frames;
-                    clock = PhaseRate(phaseStep(), steps);
-                    phase = uint32_t(float(phase) * oldFrames / clock.frames);
-                }
-                if (resumePull) phase += turn;
+                blendJoin = transition(transport.advance(frames), sample, pos);
             }
             // Carry only the old output across a choke, never an old WAV pointer.
             if (choke > 0) {
@@ -177,90 +101,51 @@ public:
     }
 
 private:
-    struct PhaseRate {
-        float frames, edge, slew, steps;
-        uint32_t tick, fine;
-        PhaseRate(float step, float division)
-            : frames(1.f / step), edge(std::max(8.f, frames / 32)),
-              slew(std::max(1.f / 22, 64 * step)), steps(division) {
-            const float ticks = step * 4294967296.f;
-            tick = uint32_t(ticks);
-            fine = uint32_t((ticks - float(tick)) * 65536);
+    // Only boundaries can latch new motion, resize the source window
+    // or hand off to the forward reader. Return true for a moving splice.
+    bool transition(Transport::Event event, const SampleView& s, float position) {
+        switch (event) {
+            case Transport::Event::None: return false;
+            case Transport::Event::Enter:
+            case Transport::Event::Loop: {
+                const float oldStart = start, oldSpan = span;
+                gesture.nextLoop(value);
+                window(s);
+                transport.retime(Timing::loop(value, scores[cut]), frames);
+                return (event == Transport::Event::Enter && gesture.blendJoin()) ||
+                       start != oldStart || span != oldSpan;
+            }
+            case Transport::Event::Resume: return gesture.blendJoin();
+            case Transport::Event::Pass:
+                if (audition) {
+                    window(s);
+                    transport.retime({}, frames);
+                } else {
+                    gesture.nextPass(value);
+                }
+                resetStroke();
+                return false;
+            case Transport::Event::End:
+                if (playThrough) {
+                    position = marked || exitMode == ExitMode::Drop ? start : position + origin;
+                    if (exitMode == ExitMode::Transient) position = nextAttack(s, start, rate * s.rate_ratio);
+                    tail.start(skan::Clamp(position, 0, float(s.frames - 1)), exitMode);
+                    tail.frame = std::min(tail.frame, s.frames - 1);
+                }
+                return false;
         }
-        uint32_t advance(uint32_t& residue) const {
-            residue += fine;
-            const uint32_t result = tick + (residue >> 16);
-            residue &= 65535;
-            return result;
-        }
-    };
-    // The record hand carries momentum across strokes. The
-    // fader follows, with some independent error from the fingers.
-    struct Touch { float bend = 0, gap = 0, pressure = 0; };
-    Touch strike, loop;
-    uint32_t rng = 0x5ac127u;
-    float momentum = 0;
-    float draw() {
-        rng = rng * 1664525u + 1013904223u;
-        return float(rng >> 8) * (1.f/8388608.f) - 1.f;
-    }
-    Touch hand() {
-        const float amount = value[Feel];
-        if (!amount || cut == Play || audition) return {};
-        momentum = .42f * momentum + .58f * draw();
-        const float hand = momentum * amount;
-        const float fingers = .25f * hand + .75f * amount * draw();
-        switch (cut) {
-            case Crab: case Twiddle: case Transform:
-                return {.135f*hand, .086f*fingers, fingers};
-            case Scribble: case Drill:
-                return {.087f*hand, .022f*fingers, .54f*hand};
-            case Baby: case Drag: case Tear: case FrontTear:
-                return {.32f*hand, .024f*fingers, hand};
-            default: return {.19f*hand, .055f*fingers, hand};
-        }
-    }
-    Move motionAt(float t) const {
-        const Touch& touch = middle ? loop : strike;
-        // Vary the internal acceleration, not the timeline. Pin both
-        // ends and the insertion point so the final pull rejoins exactly.
-        const float pivot = middle ? .5f : float(turn) * (1.f / 4294967296.f);
-        t += touch.bend * t * (1-t) * (t-pivot);
-        const float gap = skan::Clamp(value[Space] + touch.gap, 0, 1);
-        if (marked) return markedMove(cut, t, middle ? middlePush : split,
-                                      gap, middle, middle ? feel : 0);
-        if (middle) return middleMove(cut, t, middlePush, gap, feel);
-        return move(cut, t, split, gap);
+        return false;
     }
     void resetStroke() {
         gate = 0;
         // The first frame crosses the mark at speed. Don't suppress it
         // with the normal rest-at-the-turn amplitude envelope.
-        previous = marked || audition ? -1.f : move(cut, 0, split, value[Space]).position;
+        previous = marked || audition ? -1.f : gesture.at(0, false, value[Space]).position;
     }
-    void finishPass(const SampleView& s, float position) {
-        if (audition && held) {
-            window(s);
-            resetStroke();
-            return;
-        }
-        --remaining;
-        if (remaining) strike = hand();
-        if (!remaining && playThrough) {
-            if (marked || exitMode == ExitMode::Drop) position = start;
-            if (exitMode == ExitMode::Transient) position = nextAttack(s, start, rate * s.rate_ratio);
-            tail.start(skan::Clamp(position, 0, float(s.frames - 1)), exitMode);
-            tail.frame = std::min(tail.frame, s.frames - 1);
-        } else {
-            gain *= 1 - fade;
-        }
-        resetStroke();
-    }
-    int choice(int i) const { return int(value[i] + .5f); }
     void window(const SampleView& s) {
         const auto& score = scores[cut];
         const float hz = rate * s.rate_ratio;
-        start = markFrame(s, value[Mark], markMode ? value[Fine] : 0);
+        start = markFrame(s, value[Mark], marked || audition ? value[Fine] : 0);
         const float available = float(s.frames - 1) - start;
         if (audition) {
             span = std::min(available + 1, .20f * hz);
@@ -280,70 +165,41 @@ private:
             endOffset = marked ? 0 : span;
             frames = rate * score.seconds;
         }
-    }
-    void timing() {
-        // Hold the division for a stroke; a held loop can pick up changes.
-        // Only sample Repeat at a middle boundary. Explicit divisions
-        // bypass M1 Steps; Free restores the gesture's unsynced speed.
-        int repeat = middle ? choice(Repeat) : 0;
-        if (repeat == autoRepeat && !scores[cut].repeatSteps) repeat = 0;
-        if (repeat) {
-            steps = repeat == autoRepeat ? scores[cut].repeatSteps : clocks[repeat - 1].steps;
-            shape = steps && choice(SyncM1);
-            return;
-        }
-        const int base = audition ? 0 : choice(Clock);
-        shape = base && choice(SyncM1);
-        steps = clocks[base && !shape ? speedDivision(base, value[Speed]) : base].steps;
+        // Keep interpolation local on long records: at 2^20 frames a
+        // float absolute position already jumps by 1/8 frame. Start at
+        // a whole 64K boundary before the full reach of the backward hand.
+        const float earliest = marked ? std::max(0.f, start - span) : start;
+        origin = std::min(uint32_t(earliest), s.frames - 1) & ~65535u;
+        localStart = start - origin;
+        localEnd = float(s.frames - 1 - origin);
     }
     void blendFromLast() {
         oldL = lastL;
         oldR = lastR;
         choke = (oldL != 0 || oldR != 0) ? 1.f : 0.f;
     }
-    bool startMiddle(const SampleView& s) {
-        const float oldStart = start, oldSpan = span;
-        middle = true;
-        middlePush = value[Push];
-        loop = hand();
-        feel = loop.pressure;
-        window(s);
-        timing();
-        return start != oldStart || span != oldSpan;
-    }
     void begin(const SampleView& s) {
-        pending = false;
-        middle = tail.playing = false;
+        pending = tail.playing = false;
         source = s;
-        markMode = choice(Start);
-        audition = markMode && audition;
-        marked = markMode && !audition;
-        if (audition) cut = Play;
-        strike = hand();
-        remaining = audition ? 1 : choice(Passes);
-        split = value[Push];
-        const bool specialTurn = marked && (cut == Baby || cut == Chirp || cut == Crab);
-        const auto join = specialTurn ? Join{markedTurn(cut, split), false} : insertion(cut, split);
-        turn = uint32_t(join.phase * 4294967296.f);
-        movingJoin = join.moving;
-        reverse = !audition && choice(Reverse);
-        fade = value[Fade];
-        exitMode = ExitMode(choice(Exit));
+        playThrough = key >= 84 && key < 84 + CutCount;
+        audition = key == 59 && value.choice(Start);
+        marked = value.choice(Start) && !audition;
+        cut = audition ? Play : Cut((key + 12) % CutCount); // MIDI 60 starts the classic row
+        gesture.begin(cut, marked, value);
+        transport.begin(value, gesture.join(), audition);
+        reverse = !audition && value.choice(Reverse);
+        exitMode = ExitMode(value.choice(Exit));
         window(s);
-        timing();
         warp = skan::FastPow2(value[Speed]);
-        originalSteps = steps;
-        originalShape = shape;
         blendFromLast();
         // Include the new attack on frame zero even when stealing a note.
         if (marked && choke > 0) choke -= 1.f / 32;
-        phase = residue = 0;
         resetStroke();
     }
     void read(const SampleView& s, float pos, float amp, float& left, float& right) {
-        pos = skan::Clamp(pos, 0, float(s.frames - 1));
-        uint32_t a = std::min(uint32_t(pos), s.frames - 1);
-        interpolate(s, a, pos - float(a), amp, left, right);
+        pos = skan::Clamp(pos, 0, localEnd);
+        const uint32_t local = std::min(uint32_t(pos), s.frames - 1 - origin);
+        interpolate(s, origin + local, pos - float(local), amp, left, right);
     }
     void interpolate(const SampleView& s, uint32_t a, float mix, float amp,
                      float& left, float& right) {
@@ -357,24 +213,21 @@ private:
         left = channel(0);
         right = s.stereo ? channel(1) : left;
     }
-    float value[Count]{};
+    Controls value;
+    Transport transport;
+    Gesture gesture;
     SampleView source{}; // identity only, all PCM reads use the current block's view
     Cut cut = Baby;
     Runout tail;
     Wear wear;
     ExitMode exitMode = ExitMode::Release;
-    bool held = false, middle = false, playThrough = false;
-    uint32_t turn = 0;
-    bool movingJoin = false;
-    bool markMode = false, marked = false, audition = false;
-    float middlePush = .5f, feel = 0;
-    bool pending = false, reverse = false, shape = false;
-    int remaining = 0;
-    uint32_t phase = 0, residue = 0;
-    bool originalShape = false;
-    float originalSteps = 0, steps = 0, warp = 1;
-    float start = 0, span = 0, endOffset = 0, frames = 32, split = .5f, fade = 0;
-    float gain = 0, gate = 0, previous = 0;
+    int key = 60;
+    bool pending = false, reverse = false, playThrough = false;
+    bool marked = false, audition = false;
+    uint32_t origin = 0;
+    float localStart = 0, localEnd = 0;
+    float start = 0, span = 0, endOffset = 0, frames = 32;
+    float gate = 0, previous = 0, warp = 1;
     float choke = 0, oldL = 0, oldR = 0, lastL = 0, lastR = 0;
 };
 

@@ -135,7 +135,7 @@ The selected division times **one complete gesture**, not one click. A two-step 
 
 On a one-click orbit, the fader closes twice. At centre, each gap takes about 26 ms. At 95% Space each takes 120 ms, but the record still completes its trip in 340 ms. On a Baby, turn past centre to silence the slow turns. On a Tear, the gaps follow the split stroke. The straight Play key ignores Space.
 
-Space and Volume respond during playback. Speed responds live in Free and Shape. Travel, Mark, Fine, Push, Feel and synced timing update at the next held loop or strike. Other controls apply to the next hit. The four editor sections hold the base settings: **Deck** (WAV, Start, Mark, Fine, Reverse, Exit, Volume), **Hands** (Speed, Travel, Push, Space, Feel), **Time** (Clock, Repeat, Sync M1, Passes, Fade) and **Wear** (Vinyl, Needle, Preamp). Reverse flips the record direction without reversing the fader pattern. Passes repeats the move up to four times. Fade sets the level lost on each repeat. Only the final audible pass can sustain; the middle does not apply more fade.
+Space and Volume respond during playback. Speed responds live in Free and Shape. Travel, Mark, Fine, Push, Feel and synced timing update at the next held loop or strike. Other controls apply to the next hit. The four editor sections hold the base settings: **Deck** (WAV, Start, Mark, Fine, Reverse, Exit, Volume), **Hands** (Speed, Travel, Push, Space, Feel), **Time** (Clock, Repeat, Sync M1, Passes, Fade) and **Wear** (Vinyl, Needle, Preamp). Reverse flips the record direction without reversing the fader pattern. Passes repeats the move up to four times. Fade sets the level lost on each repeat. Only the final audible pass can sustain; the middle does not apply more fade. At 100% Fade the first pass is the only audible one, so it holds and drops into playback just like Passes 1.
 
 - **Double time, same pitch:** in Free, double Speed and halve Travel. Try C at 2× and 60 ms.
 - **Echo without a delay:** set 1 step, Passes 3, Fade 45%. Hit F# once. Cut it short with D.
@@ -168,15 +168,17 @@ Both files stay in `build/cuts/`. The renderer selects a 700 ms excerpt and mixe
 
 ## Rebuild First pressing
 
-Use a fresh output folder, never the card. For each distinct `source` in `cuts/crate.json`, save the bytes from `url` as `build/cuts/crate/raw/<id>` without an extension. The preparation script checks each SHA-256 before using ffmpeg. The source frame is relative to the downloaded excerpt after conversion to 44.1 kHz, not the full session or disc.
+Use a fresh output folder, never the card. For each entry in `sources` in `cuts/crate.json`, save the bytes from `url` as `build/cuts/crate/raw/<id>` without an extension. Each record selects a source, hand, gear profile and Travel setting. `source_frame` is the mark in the download; `cue` is its position in the trimmed WAV. To adjust a mark without changing the WAV, shift both by the same number of frames. The preparation script checks each SHA-256 before using ffmpeg. The source frame is relative to the downloaded excerpt after conversion to 44.1 kHz, not the full session or disc.
 
-From the repository root with the emulator environment active:
+From the repository root, with the SDK, emulator and ffmpeg installed:
 
 ```sh
-python cuts/crate.py build/cuts/crate/raw build/cuts/crate/press
-PYTHONPATH=tools python cuts/bank.py build/cuts/CUTS.psyn build/cuts/crate/press
+make -C cuts bank
+make -C cuts bank-check
 ```
 
-The second command reads the packed engine metadata, writes the native patches and reloads them through the firmware model. It renders a 14-second comparison per patch: the edited record from its mark, taps at 3 s, held Baby at 5 s, Chirp into playback at 6.5 s, then a beat with M2 going from −25% to +25% at 10 s. The record at the start is dry PCM. Only the last four seconds add synthesized drums.
+`bank` writes `build/cuts/crate/press/CUTS-32.zip`. Pass the same absolute `PRESS=/path/to/output` to both commands for another destination. `bank-check` opens that ZIP, checks the saved cue against the source recipe within half a frame, and exercises all 48 pads per record. It checks the reverse strokes for energy before the playback tail starts. These checks do not replace a listening pass.
+
+The builder reads the packed engine metadata, writes the native patches and reloads them through the firmware model. It renders a 14-second comparison per patch: the edited record from its mark, taps at 3 s, held Baby at 5 s, Chirp into playback at 6.5 s, then a beat with M2 going from −25% to +25% at 10 s. The record at the start is dry PCM. Only the last four seconds add synthesized drums.
 
 See [the cut study and build notes](STUDY.md) for sources, scores and verification.

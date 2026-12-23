@@ -4,21 +4,6 @@
 
 namespace cuts {
 
-// Insert a whole cycle at an existing turn. Straight passes instead slip
-// into a loop halfway through the source and rejoin at the same point.
-struct Join { float phase; bool moving; };
-inline Join insertion(Cut cut, float push) {
-    switch (cut) {
-        case Scribble: return {(1 + push) / 4, false};
-        case Drill: return {(2 + push) / 6, false};
-        case ChirpFlare: return {(1 + 2 * push) / 3, false};
-        case Forward: case Backward: case Stab: case Crab: case Hydroplane:
-        case Play: case Backspin: case Chop: case Syncopate: case Twiddle: case Brake:
-            return {.5f, true};
-        default: return {push, false};
-    }
-}
-
 // Keep the same rounding as the original turn scores. A few low bits of
 // phase error can be audible because velocity is a difference of positions.
 inline float eased(float t, float offset, float feel) {
@@ -62,51 +47,32 @@ inline Move slip(Cut cut, float t, float split, float space) {
 }
 
 inline Move middleMove(Cut cut, float phase, float push, float space, float feel) {
-    int cycles = 1;
-    if (cut == Chirp || cut == Stab || cut == Twiddle) cycles = 2;
-    if (cut == Scribble) cycles = 4;
-    if (cut == Drill) cycles = 6;
-    float t = cycles == 1 ? phase : fraction(phase * cycles);
+    const auto& score = scores[cut];
+    float t = score.loopCycles == 1 ? phase : fraction(phase * score.loopCycles);
     const float split = __builtin_fmaf(.038f, feel, push);
-    float depth;
-    switch (cut) {
-        case Baby: depth = .64f; break;
-        case Drag: depth = .92f; break;
-        case Tear: depth = .82f; break;
-        case FrontTear: depth = .77f; break;
-        case Scribble: depth = .73f; break;
-        case Chirp: depth = 1; break;
-        case Transform: depth = .9f; break;
-        case Orbit1: depth = .79f; break;
-        case Orbit2: depth = .84f; break;
-        case LateOrbit: depth = .68f; break;
-        case TearFlare: depth = .88f; break;
-        case Drill: depth = .8f; break;
-        case ChirpFlare:
-            // One chirp followed by one orbit, joined at the far turn.
-            if (t < 1.f/3) { cut = Chirp; t *= 3; }
-            else { cut = Orbit1; t = (3*t - 1)*.5f; }
-            depth = .86f;
-            break;
-        case Play: {
-            // Loop the middle half forward; hide the wrap, never reverse it.
-            const float v = fraction(eased(t, .5f, feel));
-            return {.25f + .5f*v, v > .025f && v < .975f};
-        }
-        default: return slip(cut, eased(t, 0, feel), split, space);
+    if (cut == Play) {
+        // Loop the middle half forward; hide the wrap, never reverse it.
+        const float v = fraction(eased(t, .5f, feel));
+        return {.25f + .5f*v, v > .025f && v < .975f};
+    }
+    if (score.family == Family::Pass) return slip(cut, eased(t, 0, feel), split, space);
+    if (score.family == Family::Flare) {
+        // One chirp followed by one orbit, joined at the far turn.
+        if (t < 1.f/3) { cut = Chirp; t *= 3; }
+        else { cut = Orbit1; t = (3*t - 1)*.5f; }
     }
 
     // Start and finish at the far turn. Depth is relative to this cut's
     // travel. Scribble and Drill already have their multiple strokes above.
     const float v = fraction(eased(t, split, feel));
-    const Cut strokeCut = cut == Scribble || cut == Drill ? Baby : cut;
+    const Cut strokeCut = score.cycles > 1 ? Baby : cut;
     Move m = move(strokeCut, v, split, space);
     if (cut == Chirp) return m;
     if (cut == Drill) {
         const float x = v < split ? v / split : (1 - v) / (1 - split);
         m.open = x < Spacing{space}.range(.98f, .675f, .12f);
     }
-    depth = __builtin_fmaf(.06f, feel, depth);
+    const float depth = __builtin_fmaf(.06f, feel, score.cueDepth);
     m.position = __builtin_fmaf(m.position - 1, depth, 1.f);
     return m;
 }

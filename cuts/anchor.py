@@ -16,6 +16,8 @@ FIGURES = (('Baby', 60, .075), ('Chirp', 66, .034),
 
 
 def vocal(path, start):
+    if start < 0:
+        raise ValueError('Not enough lead-in before the attack for this comparison')
     with wave.open(str(path), 'rb') as src:
         channels, width, hz = src.getparams()[:3]
         if hz != RATE or width != 2 or channels not in (1, 2):

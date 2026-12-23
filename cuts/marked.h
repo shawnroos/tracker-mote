@@ -48,7 +48,7 @@ inline Move markedTurnMove(Cut cut, float t, float push, float space, bool middl
     // One pull to finish, or round trips from the far turn while held.
     float u;
     if (middle) {
-        const float cycle = baby ? t : fraction(2*t);
+        const float cycle = baby ? t : fraction(scores[cut].loopCycles*t);
         u = cycle < 1-split ? cycle / (1-split) : (1-cycle) / split;
     } else {
         u = (t-turn) / (1-turn);
@@ -87,7 +87,7 @@ inline Move passAt(Cut cut, float t, float space, bool middle) {
 
 inline Move markedPass(Cut cut, float t, float push, float space, bool middle, float feel) {
     if (!middle) return passAt(cut, t, space, false);
-    const int cycles = cut == Stab || cut == Twiddle ? 2 : 1;
+    const int cycles = scores[cut].loopCycles;
     const float u = fraction(cycles * t);
     const float bias = (1.5f*(push-.5f) + .16f*feel) * u * (1-u);
     const float phase = fraction(.5f + u + bias);
@@ -117,7 +117,7 @@ inline Move markedRub(Cut cut, float t, float split, float space, bool first, fl
     // Skip only the initial approach. Every pull and subsequent push
     // keeps the lead-in on the other side of the mark.
     const float x = (first && push) || cut == ChirpFlare ? at + (1-at)*u : u;
-    const Cut score = cut == ChirpFlare ? Orbit1 : cut == Scribble || cut == Drill ? Baby : cut;
+    const Cut score = cut == ChirpFlare ? Orbit1 : scores[cut].cycles > 1 ? Baby : cut;
     Move m = move(score, push ? .5f*x : 1-.5f*x, .5f, space);
     const float origin = cut == FrontTear || cut == TearFlare ? splitStroke(at) : stroke(at);
     // Preserve both the mark and the far turn when varying held depth.
@@ -133,13 +133,13 @@ inline Move markedRub(Cut cut, float t, float split, float space, bool first, fl
     return m;
 }
 
-inline Move markedMove(Cut cut, float t, float push, float space, bool middle, float feel) {
-    if (cut == Baby || cut == Chirp || cut == Crab)
+inline Move markedMove(Cut cut, Family family, float t, float push, float space, bool middle, float feel) {
+    if (family == Family::MarkTurn)
         return markedTurnMove(cut, t, push, space, middle, feel);
-    if (insertion(cut, push).moving) return markedPass(cut, t, push, space, middle, feel);
+    if (family == Family::Pass) return markedPass(cut, t, push, space, middle, feel);
 
     const float split = push + .038f*feel;
-    if (cut == ChirpFlare) {
+    if (family == Family::Flare) {
         // Start on the chirp, join the orbit at its far turn. The held
         // figure runs pull → chirp → push, without restarting the attack.
         if (middle) t = fraction(eased(t, (1 + 2*split)/3, feel));
@@ -151,7 +151,7 @@ inline Move markedMove(Cut cut, float t, float push, float space, bool middle, f
         }
         return markedRub(cut, (3*t-1)*.5f, split, space, true, 1);
     }
-    const int cycles = cut == Scribble ? 4 : cut == Drill ? 6 : 1;
+    const int cycles = scores[cut].cycles;
     const float phase = t * cycles;
     if (!middle) return markedRub(cut, fraction(phase), split, space, phase < 1, 1);
     // Tighten the hand on held figures without moving the crossing.

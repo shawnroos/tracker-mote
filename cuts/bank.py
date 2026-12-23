@@ -6,6 +6,7 @@ from pathlib import Path
 import re
 import sys
 import wave
+from zipfile import ZipFile, ZIP_DEFLATED
 
 import patch_codec
 from audition import BLOCK_SIZE, Deck, RATE, drums, save
@@ -14,21 +15,7 @@ from emu.firmware import firmware_deserialize, firmware_params
 from emu.signal import read_wav_pcm
 from make_patches import build_patch
 from perform import sustain
-from repeat_demo import TURNS
-
-
-def serialize(deck, sample, settings):
-    meta = deck.meta
-    spec = {
-        'header': {'type_id_play_tracker': deck.m.header.type_id_play_tracker},
-        'params': [dict(p, id=i) for i, p in sorted(meta['params'].items())],
-        'macros': [dict(m, index=i) for i, m in sorted(meta['macros'].items())],
-    }
-    patch = build_patch(spec, sample, settings)
-    # The common writer targets SKAN, whose Voice page adds Voice Sleep.
-    # CUTS has no Voice page. Match the actual host list for this image.
-    patch['params'] = patch['params'][:len(firmware_params(meta))]
-    return patch_codec.encode_patch(patch)
+from psyn_common import patch_metadata
 
 
 def load(deck, filename, samples):
@@ -68,7 +55,7 @@ def audition(deck, pcm, cue, beat):
             # One second of Auto eighth-note cycles after the first turn.
             assert key == 60
             push = deck.m.patch_values[deck.ids['Push']]
-            turn = TURNS[key] * 2 * push
+            turn = .55 * push  # Marked Baby joins 55% into its push.
             take = sustain(deck, key, round((.25*turn+.975)*RATE/BLOCK_SIZE))[0]
         else:
             take = deck.hit(key, limit=4)[0]
@@ -95,8 +82,26 @@ def audition(deck, pcm, cue, beat):
     return reel
 
 
+def package(image, folder, records):
+    """Publish only the verified card files. Never sweep staging or demos into the ZIP."""
+    here = Path(__file__).resolve().parent
+    temp = folder/'CUTS-32.zip.tmp'
+    with ZipFile(temp, 'w', ZIP_DEFLATED) as z:
+        z.write(image, 'System/Synths/CUTS.psyn')
+        z.write(here/'README.md', 'README.md')
+        z.write(here.parent/'LICENSE', 'LICENSE')
+        z.write(here/'install.txt', 'START HERE.txt')
+        for name in ('bank.json', 'Credits.txt'):
+            z.write(folder/name, name)
+        for r in records:
+            for subdir, ext in (('Samples', 'wav'), ('Patches', 'patch')):
+                path = Path('System/Synths')/subdir/'CUTS'/(r['name']+'.'+ext)
+                z.write(folder/path, path)
+    temp.replace(folder/'CUTS-32.zip')
+
+
 def build(image, folder):
-    records = json.loads((folder/'bank.json').read_text())
+    records = json.loads((folder/'bank.json').read_text(encoding='utf-8'))
     assert records and len({r['name'].casefold() for r in records}) == len(records)
     samples = folder/'System/Synths/Samples/CUTS'
     patches = folder/'System/Synths/Patches/CUTS'
@@ -119,7 +124,8 @@ def build(image, folder):
             'Speed', 'Travel', 'Mark', 'Push', 'Space', 'Clock']
         settings = dict(r['settings'], Start=1, Clock=13, Repeat=31, Exit=1, Mark=r['cue']/last)
         filename = patches/(name+'.patch')
-        filename.write_bytes(serialize(deck, 'CUTS/'+sample.name, settings))
+        patch = build_patch(patch_metadata(deck.m), 'CUTS/'+sample.name, settings)
+        filename.write_bytes(patch_codec.encode_patch(patch))
         pcm = load(deck, filename, samples)
         for key, target in settings.items():
             assert abs(deck.m.patch_values[deck.ids[key]] - target) < 1e-5
@@ -129,6 +135,7 @@ def build(image, folder):
         save(demos/(name+'.wav'), audition(deck, pcm, r['cue'], backing))
         assert not deck.m.violations and not deck.m.forbidden_calls
     assert {p.stem for p in patches.glob('*.patch')} == {r['name'] for r in records}
+    package(image, folder, records)
     print(len(records), 'native patches reloaded; unique WAVs, default macros, ARM routines OK')
 
 

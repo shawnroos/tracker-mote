@@ -1,0 +1,13 @@
+CUTS / First pressing
+Tracker+ Community Edition • provisional fixed engine ID 716
+This audition build has not been tested on a physical Tracker+.
+
+Back up your card. Check for a conflicting engine ID before copying.
+Merge System/Synths into the existing folders on the card. Use .system
+instead if that is the folder already on your card. Do not replace whole
+folders or personal patches. Copy CUTS.psyn last, eject and restart.
+
+Load 01 New Moon in a fresh project. Tap MIDI 60, hold 70, then try 90
+for a Chirp into playback. Hold 59 to audition the selected mark.
+See README.md for all 24 pairs and Credits.txt for audio sources.
+The MIT licence covers the software, not third-party recordings.
