@@ -6,6 +6,28 @@ HEADER_SIZE = struct.calcsize(HEADER_FORMAT)
 assert HEADER_SIZE == 128
 
 
+def has_voice_page(meta):
+    """PsynLoader injects Voice Sleep only for a Voice page or subsection."""
+    return any(section["name"] == "Voice" or section.get("short") == "Voice"
+               or any(sub["name"] == "Voice" for sub in section.get("subsections", []))
+               for layout in ("flat", "l23", "l33", "pages")
+               for section in meta.get(layout, []))
+
+
+def patch_metadata(machine):
+    """Common input to patch writers, whether live or saved as emulator JSON."""
+    meta, h = machine.metadata, machine.header
+    return {
+        "params": [{"id": pid, **p} for pid, p in sorted(meta["params"].items())],
+        "pages": meta["flat"],
+        "has_voice_sleep": has_voice_page(meta),
+        "macros": [{"index": i, **mac} for i, mac in sorted(meta["macros"].items())],
+        "sample_slots": meta["sample_slots"],
+        "header": {"code_name": h.code_name, "type_id_play_tracker": h.type_id_play_tracker,
+                   "flags": h.flags, "max_voices": h.max_voices},
+    }
+
+
 class PluginFault(Exception):
     pass
 

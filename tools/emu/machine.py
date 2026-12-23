@@ -66,7 +66,8 @@ class Machine:
                  verbose=False, pre_alloc=0):
         self.path = path
         self.verbose = verbose
-        self.blob = open(path, "rb").read()
+        with open(path, "rb") as image:
+            self.blob = image.read()
         self.header = Header(self.blob)
         self.violations = []
         self.forbidden_calls = []

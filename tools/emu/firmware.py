@@ -1,6 +1,6 @@
 import struct
 from emu.abi import ARENA_SIZE, FLAG_RANDOMIZE, FLAG_TICK_IDLE, PLUGIN_API_FUNCTIONS, PSYN_API_VERSION, PSYN_MAGIC, UC_HOOK_MEM_WRITE
-from psyn_common import HEADER_SIZE, PluginFault
+from psyn_common import HEADER_SIZE, PluginFault, has_voice_page
 
 
 # Tracker CE 24e7d401, PsynLoader.cpp:1955–2007 (header),
@@ -130,10 +130,7 @@ def firmware_params(meta):
     the Voice Sleep switch PsynLoader::injectVoiceSleepParameter() appends
     when a layout has a section called "Voice"."""
     params = [meta["params"][i] for i in sorted(meta["params"])]
-    has_voice = any(sec["name"] == "Voice" or sec["short"] == "Voice"
-                    or any(sub["name"] == "Voice" for sub in sec.get("subsections", []))
-                    for layout in ("flat", "l23", "l33") for sec in meta.get(layout, []))
-    return params + ([VOICE_SLEEP] if has_voice else [])
+    return params + ([VOICE_SLEEP] if has_voice_page(meta) else [])
 
 
 def firmware_deserialize(params, stored, same_type):

@@ -1,5 +1,6 @@
 import math
 import skan_params
+from psyn_common import patch_metadata
 from emu.abi import FLAG_IDLE_SLEEP, FLAG_SAMPLE_SLOTS
 from emu.firmware import firmware_deserialize, firmware_params, GRID_TILES, MACRO_TILES, MAX_LIST_STRING, MAX_SECTION_PARAMS, tile_labels
 
@@ -189,12 +190,7 @@ def check_editor(m, report, results):
         check_metadata(m, report, {"param_count": skan_params.PARAM_COUNT, "golden": True,
                                    "tiles": skan_params.EXPECTED_TILES})
         check_voice_sleep(meta, report)
-    results["params"] = [{"id": pid, **p} for pid, p in sorted(meta["params"].items())]
-    results["pages"] = meta["flat"]
-    results["macros"] = [{"index": i, **mac} for i, mac in sorted(meta["macros"].items())]
-    results["sample_slots"] = meta["sample_slots"]
-    results["header"] = {"code_name": h.code_name, "type_id_play_tracker": h.type_id_play_tracker,
-                         "flags": h.flags, "max_voices": h.max_voices}
+    results.update(patch_metadata(m))
 
     print("\n[3] format_param for every parameter at min / default / max")
     bad = []

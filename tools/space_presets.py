@@ -4,6 +4,7 @@ import patch_codec as codec
 import space_sounds
 from skan_params import SPACE_PATCH_COUNT
 from make_patches import build_patch
+from psyn_common import patch_metadata
 from emu.firmware import firmware_deserialize, firmware_params
 from emu.machine import Machine
 
@@ -100,8 +101,9 @@ def revoice(name, patch, old, new):
 
 def build(build_dir):
     root = Path(build_dir)
-    old, new = (Machine(str(root / (code + '.psyn'))).create_metadata()
-                for code in ('MOTE', 'MOTE3'))
+    old = Machine(str(root / 'MOTE.psyn')).create_metadata()
+    machine = Machine(str(root / 'MOTE3.psyn'))
+    new = machine.create_metadata()
     target = root / 'space-patches'
     target.mkdir(exist_ok=True)
     names = set()
@@ -112,8 +114,7 @@ def build(build_dir):
         names.add(path.stem)
     if len(names) != 28 or not (SPACES.keys() | CONTOURS.keys() | SECOND.keys()) <= names:
         raise ValueError('Unexpected source bank')
-    meta = {'header': {'type_id_play_tracker': 78},
-            'params': [dict(p, id=i) for i, p in new['params'].items()]}
+    meta = patch_metadata(machine)
     for preset in space_sounds.PRESETS:
         name = preset['name']
         if name in names or len(name) > 31:

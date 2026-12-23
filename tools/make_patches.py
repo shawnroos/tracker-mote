@@ -29,7 +29,7 @@ Three kinds of file end up in the output directory:
 Layout of each generated file, same as a patch saved on the device:
   instrumentTypeId   the engine's Tracker type id (from the .psyn header)
   params             one entry per engine parameter, then the host's
-                     "Voice Sleep" switch (On)
+                     "Voice Sleep" switch if the engine has a Voice page
   samples            slot 0 = "<folder>/<sample>.wav", relative to
                      /System/Synths/Samples/, slots 1-3 empty. The folder is
                      the engine's own (MOTE) or, for the presets, OXIDE.
@@ -46,6 +46,7 @@ import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import patch_codec as codec  # noqa: E402
+from psyn_common import has_voice_page  # noqa: E402
 import presets as preset_data  # noqa: E402
 
 # The 0.1.0 patches: name -> (sample file, {parameter display name: value}).
@@ -169,11 +170,11 @@ def build_patch(meta, sample, values, macros=None, voice_sleep=True):
         entry = codec.new_message("Param")
         entry["value"] = float(value)
         patch["params"].append(entry)
-    # The host-injected Voice Sleep switch, saved by the device as the last
-    # parameter (1 = On). The loader accepts files with or without it.
-    sleep = codec.new_message("Param")
-    sleep["value"] = 1.0 if voice_sleep else 0.0
-    patch["params"].append(sleep)
+    # Older emulator reports expose the flat pages but not the host flag.
+    if meta.get("has_voice_sleep", has_voice_page(meta)):
+        sleep = codec.new_message("Param")
+        sleep["value"] = 1.0 if voice_sleep else 0.0
+        patch["params"].append(sleep)
 
     patch["samples"][0]["filePath"] = sample
 
