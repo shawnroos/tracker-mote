@@ -12,8 +12,15 @@
 namespace strung {
 
 struct Instrument {
+    // These modes do not retune with the body. Fold their drive into the
+    // model table rather than multiplying loss by level for every sample.
+    struct Band {
+        float hz, loss, drive;
+        constexpr Band(float hz, float loss, float level)
+            : hz(hz), loss(loss), drive(loss * level) {}
+    };
     float stiffness, damping, pick, snap;
-    std::array<Resonance, 5> bridge;
+    std::array<Band, 5> bridge;
 };
 // Short, local bridge colour stays in the direct path.
 constexpr Instrument models[] = {
@@ -328,8 +335,7 @@ public:
             float soundboard = bridge + 1.75f * pick + knock;
             float local = 0;
             for (size_t i = 0; i < bridgeModes.size(); ++i) {
-                auto mode = model->bridge[i];
-                local += bridgeModes[i].step(mode.loss * mode.level * soundboard);
+                local += bridgeModes[i].step(model->bridge[i].drive * soundboard);
             }
             float sympathetic = .00021f * soundboard;
             float drone = shamisen ? .36f * bassString.step(sympathetic)
