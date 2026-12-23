@@ -24,13 +24,22 @@ struct Wear {
 
     // Index the surface by source frame, never elapsed playback time.
     // Each group of 2048 frames can have one short, irregular scuff.
-    static float surface(uint32_t frame) {
-        const uint32_t cell = (frame >> 11) * 2654435761u + 0x43b789abu;
-        const int offset = int(frame & 2047u) - int((cell >> 16) % 2000u);
+    // Cache only the location, never the PCM or grit. Unsigned distance
+    // also catches a backwards crossing. An absent scuff starts beyond
+    // this cell, so its offset can never fall inside the 48-frame window.
+    uint32_t cellStart = ~2047u, scuffStart = 0;
+
+    float surface(uint32_t frame) {
+        if (frame - cellStart >= 2048u) {
+            cellStart = frame & ~2047u;
+            const uint32_t cell = (frame >> 11) * 2654435761u + 0x43b789abu;
+            scuffStart = cellStart + ((cell & 3u) ? (cell >> 16) % 2000u : 2048u);
+        }
+        const uint32_t offset = frame - scuffStart;
         uint32_t bits = frame * 0x9e3779b9u;
         bits = (bits ^ (bits >> 16)) * 0x85ebca6bu;
         const float grit = float(bits >> 16) * (1.f / 32768.f) - 1.f;
-        if ((cell & 3u) && offset >= 0 && offset < 48) {
+        if (offset < 48) {
             const float decay = 1.f - offset * (1.f / 48);
             return grit * (.016f + .23f * decay * decay);
         }
@@ -60,8 +69,12 @@ struct Wear {
     }
 
     void read(const skan::SampleView& s, uint32_t a, uint32_t b, float mix,
-              float amp, float& left, float& right) const {
-        const float dirt = vinyl ? surface(a) * (1-mix) + surface(b) * mix : 0;
+              float amp, float& left, float& right) {
+        float dirt = 0;
+        if (vinyl) {
+            const float first = surface(a);
+            dirt = first * (1-mix) + surface(b) * mix;
+        }
         auto channel = [&](unsigned ch) {
             auto sample = [&](uint32_t frame) { return s.data[frame*s.stride + ch] * (1.f/32768); };
             const float p = sample(a), q = sample(b);
