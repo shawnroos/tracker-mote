@@ -1,0 +1,119 @@
+# CUTS · Tracker+ CE
+
+Play a scratch solo with one WAV. Tap **C** for a push and pull, answer with **F#** for a chirp, then hit **A** for a six-part flare. Go up an octave for variations. The keys never transpose the sample.
+
+A tap plays the whole move. The next note takes over the deck. Velocity controls level. Try a loud vowel, a brass hit or the first word of a vocal. Use **Deck → Load WAV**, then move **M3 Mark** past any silence. An empty deck plays a built-in synthetic “ah”.
+
+## Put the attack on the beat
+
+Set **Deck → Start → Mark**. This prototype changes Baby (60/84), Chirp (66/90) and Crab (70/94). The default **Cue** setting keeps the original bank.
+
+1. Hold **B · 59**, just below Baby. It repeats up to 200 ms of the WAV at its original speed. Clock, Space and Reverse do not affect this preview.
+2. Move **M3 Mark** until you hear the start of the syllable or hit. Use **Deck → Fine** (±100 ms) to adjust the position. The preview picks up changes on each repeat. The Deck Mark readout shows the saved position in seconds, including Fine. Leave M3 at neutral when editing the saved value.
+3. Play Baby, Chirp and Crab without moving the mark. The needle starts at the marked sound on note-on. Baby pulls back across it, Chirp hides the turn, and Crab opens its first finger there and resets in silence. Travel and Push change the approach on subsequent strokes, not the first attack.
+
+The upper partners return to the mark for **Release** (accelerate) and **Drop** (normal speed). **Transient** still looks for the next attack. The other 21 techniques treat the adjusted position as the start of their usual window. Fine and the B preview apply only in Mark mode.
+
+For a groove comparison, run `PYTHONPATH=tools python cuts/beat.py build/cuts/CUTS.psyn vocal.wav 1.725` after building. Replace 1.725 with the attack time in seconds in a 44.1 kHz 16-bit vocal. Leave at least 320 ms before it and 680 ms after it. In `mark-beat.wav` and `mark-dry.wav` each pair plays one bar with a separate lead-in per cut, then one bar with a shared mark. Baby at 0:00, Chirp at 0:04, Crab at 0:08, then two bars together in Mark mode at 0:12.
+
+## How to play a hold
+
+Use **Clock → 2 steps** at 120 BPM. Start with Push at 50% and Passes at 1.
+
+| Move | Stop | Scratch then play | What repeats while held |
+|---|---:|---:|---|
+| Baby | C · 60 | C · 84 | A shorter rub over the outer part of the word |
+| Chirp | F♯ · 66 | F♯ · 90 | Two quick chirps per cycle |
+| Two-click Orbit | A · 69 | A · 93 | A tighter orbit with two clicks each way |
+
+Try these three first. Tap and release **before the turn** for the original cut. Hold past the turn to insert a loop between the push and pull. Lift to finish the current loop and play the final pull once. A new note always takes over immediately. On the Tracker, use OFF or a gate to release a sequenced hold.
+
+In Cue mode the turn for these three moves is at 125 ms, and each loop adds 250 ms. For a scratch that runs into the sample at 750 ms, strike the play-through key, then release around 500 ms. **Hands → Feel** eases the motion and alternates the hand pressure on successive loops without moving the beat. Try 65%. All 24 moves have their own middle. The exact point where the loop begins depends on the move.
+
+**Deck → Exit** chooses what happens on the upper 24 keys:
+
+- **Release:** let the record accelerate from the final position to normal speed in about 16 ms.
+- **Drop:** start the WAV from Cue at normal speed.
+- **Transient:** start at the next clear attack within 250 ms after Cue, or use Cue if none is found. This works best on separated hits.
+
+Playback runs forward to the end of the file. Reverse affects the scratch, not the playback direction.
+
+Run `make -C cuts perform` for two comparisons. In `build/cuts/hold.wav`, each group plays tap, hold, then hold into playback. Baby starts at 0:00, Chirp at 0:03, Two-click Orbit at 0:06. In `build/cuts/exits.wav`, listen for Release, Drop and Transient on the same two-part sound.
+
+## Four rows, one sample
+
+**60–83** stop after the cut. Play the same key **two octaves higher (84–107)** to let the sample run after the cut. All other notes repeat the 24 stop keys except 59 in Mark mode. Use a chromatic pad layout with a 12-semitone row offset to put the two versions in the same column. No key editor or bank switch.
+
+| Key | Classics · 60–71 | Variations · 72–83 |
+|---|---|---|
+| C | Baby: push and pull | Drag: slower, wider rub |
+| C# | Forward: push only | Play: whole word from Cue |
+| D | Backward: pull only | Backspin: long reverse slowdown |
+| D# | Stab: fast attack, hard cut | Chop: steady push, hard cut |
+| E | Tear: one push, two pulls | Tear: two pushes, one pull |
+| F | Scribble: four quick rubs | Drill: six gated rubs |
+| F# | Chirp: hide the turn | Chirp into a one-click flare |
+| G | Transform: six taps | Three taps in a 3+3+2 rhythm |
+| G# | One-click orbit | Late click on each stroke |
+| A | Two-click orbit | Tear with a flare on each half |
+| A# | Crab: four finger taps | Twiddle: two finger taps |
+| B | Hydroplane: ten catches | Brake: slow to a stop |
+
+### What changes while you hold
+
+- **Baby and Drag** pull back partway. Drag covers more of the word. **Tears** keep the split on the same stroke as the tap.
+- **Scribble and Drill** settle into four and six short rubs. Drill hides the outer turns. **Chirp Flare** alternates a chirp with an orbit.
+- **Orbits, Transform and Tear Flare** keep their click or tap patterns over shorter travel.
+- **Forward, Backward, Stab, Chop, Backspin and Brake** reset the record behind a closed fader. Stab doubles up. **Hydroplane** catches seven times per loop.
+- **Crab** plays one four-finger roll. **Twiddle** plays two pairs. **3+3+2** keeps the same accents as the record changes direction.
+- **Play (73)** loops the middle half of the remaining WAV forward. **Slip (97)** uses a shorter section set by Travel before playing out. Use Drop to hear the whole word again.
+
+## Six macros
+
+| Macro | What to play |
+|---|---|
+| M1 Speed | Turn right for faster cuts. Move continuously in Free or snap to Tracker divisions in Steps. |
+| M2 Travel | 15–960 ms. Cross more of the word in the same time to raise pitch. Each gesture scales this distance. Play (73) uses the full remainder. |
+| M3 Mark | Set a window start in Cue mode or the sound to land on in Mark mode. The last 15 ms stay available. |
+| M4 Push | Spend 25–75% of each round trip pushing. The longer the push, the quicker the pull. |
+| M5 Space | Turn right for more silence between sounds. Centre keeps the original cut. Left joins the sounds on fader cuts. |
+| M6 Clock | Free, then 128 steps down to 1/64 step. Sets the centre division for M1. Leave the base Clock at Free for the full macro range. |
+
+### Choose how M1 plays
+
+- **Time → Clock → Free** (default): M1 changes speed continuously from ¼× to 4×, including during a cut.
+- **Time → Clock → any division**, **Sync M1 → Steps** (default): M1 snaps to the nearest Tracker division. At neutral Speed, set Clock to **2 steps** and sweep M1 left to right: **8 → 6 → 4 → 3 → 2 → 3/2 → 1 → 3/4 → 1/2** steps. At 120 BPM, centre is 250 ms. Halfway to the right is 125 ms. The duration is set on the next strike or held loop. The sweep stops at the ends of the Tracker list.
+- **Time → Sync M1 → Shape** with a division selected: keep the duration fixed. Turn M1 right to rush past the cue and slow down at the far end. The fader clicks stay in place.
+
+Use pattern CC A for M1 and CC F for M6. The Hands editor shows Speed against the saved Clock setting; the actual strike uses the macro-adjusted values.
+
+The selected division times **one complete gesture**, not one click. A two-step chirp and a two-step flare finish together. Each repeat takes the same number of steps. A step is a sixteenth note, so at 120 BPM one step lasts 125 ms. The smallest fractions sound more like percussion than separate cuts. Sync follows tempo changes from the strike, not the song position. It does not delay your tap to the next grid line.
+
+### Play the gaps
+
+On a one-click orbit, the fader closes twice. At centre, each gap takes about 26 ms. At 95% Space each takes 120 ms, but the record still completes its trip in 340 ms. On a Baby, turn past centre to silence the slow turns. On a Tear, the gaps follow the split stroke. The straight Play key ignores Space.
+
+Space and Volume respond during playback. Speed responds live in Free and Shape. Travel, Mark, Fine, Push, Feel and synced timing update at the next held loop or strike. Other controls apply to the next hit. The three standard editor sections hold the base settings: **Deck** (WAV, Start, Mark, Fine, Reverse, Exit, Volume), **Hands** (Speed, Travel, Push, Space, Feel) and **Time** (Clock, Sync M1, Passes, Fade). Reverse flips the record direction without reversing the fader pattern. Passes repeats the move up to four times. Fade sets the level lost on each repeat. Only the final audible pass can sustain; the middle does not apply more fade.
+
+- **Double time, same pitch:** in Free, double Speed and halve Travel. Try C at 2× and 60 ms.
+- **Echo without a delay:** set 1 step, Passes 3, Fade 45%. Hit F# once. Cut it short with D.
+- **Call and response:** alternate the upper C# with the lower F# and A. In Free at 1×, C# plays the original word at its natural rate.
+
+After `make -C cuts demo`, open `build/cuts/routine.wav` for four bars at 96 BPM or `build/cuts/keys.wav` for the dry vowel at 0:00, classics at 0:01–0:12 and variations at 0:13–0:24. The routine adds drums. `build/cuts/space.wav` plays Orbit, Baby, Tear and Transform at 0%, 50% and 95% Space.
+
+Run `make -C cuts orbit` and open `build/cuts/orbit.html` for an A/B comparison of Free, Steps and Shape on the same one-click orbit.
+
+## Audition your own stems
+
+From the worktree root, use the same Python environment as the emulator. Supply three mono or stereo 16-bit PCM WAVs with at least 720 ms of sound each:
+
+```sh
+PYTHONPATH=tools python cuts/listen.py build/cuts/CUTS.psyn vocal.wav drums.wav melody.wav
+```
+
+- **stems.wav**: vocal at 0:00 (Tear, Crab), drums at 0:07 (Transform, 3+3+2), melody at 0:14 (Late Orbit, Twiddle). Each section starts with the clean sample. Each cut plays as a tap, a hold, then a hold into Drop.
+- **all-cuts.wav**: every play-through key from 84 to 107, 1.5 seconds each. The source changes every eight keys, at 0:12 and 0:24.
+
+Both files stay in `build/cuts/`. The renderer selects a 700 ms excerpt and mixes it to mono. The plugin itself plays stereo.
+
+See [the cut study and build notes](STUDY.md) for sources, scores and verification.
