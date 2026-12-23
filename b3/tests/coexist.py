@@ -1,10 +1,11 @@
 """Exercise three packed ARM engines on one emulated M7, in CE's 8-slot budget.
 
 PYTHONPATH=b3:tools python b3/tests/coexist.py B3K.psyn before.zip OUT [--stock]
---pinned expects the optimized TINES in the peer archive. --hot loads Hot
-Gospel from B3K.zip beside the image. --stock is a negative control: the
-original two-slot organ must lose the oldest key. Without it, losing any key
-fails. Not a simulation of the UI or CPU clock.
+--pinned expects TINES d3e611d in the peer archive. --bow FILE substitutes
+BOW 8675e8d for the archived BOW without changing the stereo reference.
+--hot loads Hot Gospel from B3K.zip beside the image. --stock is a negative
+control: the original two-slot organ must lose the oldest key. Without it,
+losing any key fails. Not a simulation of the UI or CPU clock.
 """
 import argparse
 from collections import Counter
@@ -39,6 +40,7 @@ PCM = {
 }
 MISSING_KEY = '8a24a5d3afc8c186865c565128d062707806f709983d963a25fde0af641fbdcb'
 PINNED_TINES = '1fb941b3042cd872a1d9cc22cbb140960a2618cb9c9ffb19b44d57d53d1fafa6'
+PINNED_BOW = 'e8615f0137e8f78a2d442034fd8317064b126333805bdaff1be11d5f661afe38'
 
 
 class Dispatch:
@@ -114,15 +116,19 @@ class Engine(Dispatch):
             self.digest.update(FRAME.pack(*channel))
 
 
-def open_rack(image, archive, stock, pinned=False):
+def open_rack(image, archive, stock, pinned=False, bow=None):
     m = Meter(image)
     m.set_tempo(120)
     engines = [Engine(m, 'B3K', stock)]
     with ZipFile(archive) as z:
         for name in ('TINES', 'BOW'):
-            m.blob = z.read(f'System/Synths/{name}.psyn')
-            expected = PINNED_TINES if pinned and name == 'TINES' else STOCK[name]
-            assert sha256(m.blob).hexdigest() == expected, name
+            if name == 'BOW' and bow is not None:
+                m.blob = bow.read_bytes()
+                expected = PINNED_BOW
+            else:
+                m.blob = z.read(f'System/Synths/{name}.psyn')
+                expected = PINNED_TINES if pinned and name == 'TINES' else STOCK[name]
+            assert sha256(m.blob).hexdigest() == expected, (name, 'unexpected peer image')
             m.header = Header(m.blob)
             m.api, m.patch_values = {}, {}
             m.host_patch = m.host_alloc(64)
@@ -135,10 +141,10 @@ def open_rack(image, archive, stock, pinned=False):
     return m, engines
 
 
-def run(image, archive, stock, *, pinned=False, hot=False):
+def run(image, archive, stock, *, pinned=False, hot=False, bow=None):
     if stock and hot:
         raise ValueError('the missing-key control requires the default patch')
-    m, engines = open_rack(image, archive, stock, pinned)
+    m, engines = open_rack(image, archive, stock, pinned, bow)
     reference = dict(PCM, B3K=MISSING_KEY) if stock else PCM
     if hot:
         with ZipFile(image.with_suffix('.zip')) as z:
@@ -218,8 +224,10 @@ if __name__ == '__main__':
     p.add_argument('--stock', action='store_true', help='expect the known missing key')
     p.add_argument('--pinned', action='store_true')
     p.add_argument('--hot', action='store_true')
+    p.add_argument('--bow', type=Path, help='packed BOW from 8675e8d')
     args = p.parse_args()
-    summary, blocks = run(args.image, args.archive, args.stock, pinned=args.pinned, hot=args.hot)
+    summary, blocks = run(args.image, args.archive, args.stock,
+                          pinned=args.pinned, hot=args.hot, bow=args.bow)
     args.out.mkdir(parents=True, exist_ok=True)
     for name, data in [('blocks', blocks), ('report', summary)]:
         path = args.out / f'{name}.json'

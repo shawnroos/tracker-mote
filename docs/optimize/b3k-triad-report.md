@@ -2,6 +2,24 @@
 
 **Nine notes held in the shared ARM emulator. Not qualified on Tracker+.** Set the host allocations to B3K **2**, TINES **3**, BOW **3**. The plugin defaults did not change. Stock B3K loses one note at this allocation. The new B3K kept all three and reproduced the archived three-voice organ's stereo samples exactly on the tested material. No firmware or card changes.
 
+## Nine-note rack with BOW 8675e8d
+
+With B3K a6d8442 and TINES d3e611d unchanged, I rebuilt BOW from commit 8675e8d, not the other session's working files. The packed image matched SHA-256 `e8615f0137e8f78a2d442034fd8317064b126333805bdaff1be11d5f661afe38`. TINES stays on its bit-identical build. The newer precision variant is not part of these results.
+
+| Peak per 128 frames | Archived BOW | BOW 8675e8d |
+|---|---:|---:|
+| Default rack, emulated ARM instructions | 868,390 | **856,915** |
+| Hot Gospel rack, emulated ARM instructions | 1,042,033 | **1,030,558** |
+| Plugin arena, bytes | 413,696 | **375,008** |
+
+Both racks held all nine notes. Each engine matched its original stereo hash and all 192 aligned instruction counts from its reference run. At the chord change (block 64), BOW used 405,270 instructions instead of 416,745. Stack use stayed at 724 bytes. Neither rack allocated or freed memory during playback.
+
+The isolated BOW runs also matched the archived two- and three-voice recordings byte for byte. Ten emulated assignment cases passed. Replaying the previous rack without the override reproduced its report and traces. The new image check rejected the archived BOW when supplied as the replacement.
+
+To reproduce, add `--bow /path/to/BOW.psyn` to the [rack check](../../b3/tests/coexist.py) with `--pinned`, then repeat with `--hot`. Local results: `build/triad/review-fixes/bowrack.log` and `build/triad/review-fixes/bow-8675e8d/`.
+
+**Keep BOW disabled on the card.** These tests do not establish why pattern loading failed on Tracker+, whether it now succeeds, or whether either rack meets the device deadline. The CE pressure-repeat limitation below still applies.
+
 ## Review fixes (a6d8442)
 
 The [keyboard](../../b3/keyboard.h) owns up to four keys, including each key's contact state, strike order, modulation and pressure. Changing between two and three host slots changes the MIDI routes, not the chord. The two-slot organ still sums the third key last, before the shared cabinet.
