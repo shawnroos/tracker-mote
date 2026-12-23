@@ -20,25 +20,38 @@ class String {
     int spacing = 0;
     float contact = 0;
 
-    float tap(int lag, float fraction) const {
-        int i = head - lag;
+    float tap(int i, float fraction) const {
         if (i < 0) return 0;
         float a = line[i & mask];
         float b = i ? line[(i - 1) & mask] : 0;
         return a + fraction * (b - a);
     }
 
-    float read() const {
-        int n = int(length);
-        if (head < n - 1) return 0; // no old stroke leaks across a retrigger
-        float f = length - n;
-        int i = head - n;
+    float read(int i, float f) const {
+        // The four samples are usually valid and contiguous. A bend can
+        // move back into unwritten history, so check the actual read index.
+        int first = (i - 2) & mask;
+        float a, b, c, d;
+        if (i >= 2 && first <= mask - 3) {
+            d = line[first];
+            c = line[first + 1];
+            b = line[first + 2];
+            a = line[first + 3];
+        } else {
+            if (i < -1) return 0;
+            a = line[(i + 1) & mask];
+            b = i < 0 ? 0 : line[i & mask];
+            c = i < 1 ? 0 : line[(i - 1) & mask];
+            d = i < 2 ? 0 : line[first];
+        }
         // Third-order Lagrange interpolation avoids the note-dependent
         // high-frequency losses of a linearly interpolated delay loop.
-        float a = line[(i + 1) & mask], b = i < 0 ? 0 : line[i & mask];
-        float c = i < 1 ? 0 : line[(i - 1) & mask], d = i < 2 ? 0 : line[(i - 2) & mask];
-        return b + f * ((c - b) + (1 - f) * ((2 * b - a - c) * .5f
-                          + (1 + f) * (a - 3 * b + 3 * c - d) / 6));
+        // Match the CE build's fused differences. At index one the
+        // fourth sample is still zero and the original folds c-b first.
+        float second = __builtin_fmaf(2.f, b, -c) - a;
+        float third = i == 1 ? __builtin_fmaf(3.f, c - b, a)
+                             : __builtin_fmaf(-3.f, b, a + __builtin_fmaf(3.f, c, -d));
+        return b + f * ((c - b) + (1 - f) * (.5f * second + (1 + f) * third / 6));
     }
 
 public:
@@ -83,13 +96,14 @@ public:
     }
 
     float step(float contactLoss) {
-        float x = read();
+        int lag = int(length);
+        int i = head - lag;
+        float f = length - lag;
+        float x = read(i, f);
         if (contact > 0) {
             // At a node the two samples agree with x. At an antinode
             // they oppose it. The convex blend only removes energy.
-            int lag = int(length);
-            float f = length - lag;
-            float pair = tap(lag - spacing, f) + tap(lag + spacing, f);
+            float pair = tap(i + spacing, f) + tap(i - spacing, f);
             x += contact * (.5f * pair - x);
         }
         length += delta;
