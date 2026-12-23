@@ -17,6 +17,7 @@ public:
         family = scores[cut].family;
         if (marked && (cut == Baby || cut == Chirp || cut == Crab))
             family = Family::MarkTurn;
+        if (marked && (family == Family::Rub || family == Family::Flare)) rub.begin(cut);
         turn = insertion();
     }
     void nextPass(const Controls& p) { strike = hand(p[Feel]); }
@@ -36,7 +37,7 @@ public:
         const float curve = __builtin_fmaf(touch.bend * t, 1-t, 0.f);
         t = __builtin_fmaf(curve, t-pivot, t);
         const float gap = skan::Clamp(space + touch.gap, 0, 1);
-        if (marked) return markedMove(cut, family, t, middle ? middlePush : split,
+        if (marked) return markedMove(rub, cut, family, t, middle ? middlePush : split,
                                       gap, middle, middle ? loop.pressure : 0);
         if (middle) return middleMove(cut, t, middlePush, gap, loop.pressure);
         return move(cut, t, split, gap);
@@ -66,6 +67,7 @@ private:
     // fader follows, with some independent error from the fingers.
     struct Touch { float bend = 0, gap = 0, pressure = 0; };
     Touch strike, loop;
+    Rub rub;
     uint32_t rng = 0x5ac127u;
     float momentum = 0;
     float draw() {

@@ -110,18 +110,29 @@ inline float crossing(Cut cut) {
     }
 }
 
-inline Move markedRub(Cut cut, float t, float split, float space, bool first, float depth) {
+// The record's crossing and stroke origin depend on the key, not on
+// phase, hand pressure, or automation. Resolve them once per strike.
+struct Rub {
+    Cut score = Baby;
+    float at = 0, origin = 0;
+
+    void begin(Cut cut) {
+        score = cut == ChirpFlare ? Orbit1 : scores[cut].cycles > 1 ? Baby : cut;
+        at = crossing(cut);
+        origin = cut == FrontTear || cut == TearFlare ? splitStroke(at) : stroke(at);
+    }
+};
+
+inline Move markedRub(const Rub& rub, Cut cut, float t, float split, float space, bool first, float depth) {
     const bool push = t < split;
     const float u = push ? t/split : (1-t)/(1-split);
-    const float at = crossing(cut);
+    const float at = rub.at;
     // Skip only the initial approach. Every pull and subsequent push
     // keeps the lead-in on the other side of the mark.
     const float x = (first && push) || cut == ChirpFlare ? at + (1-at)*u : u;
-    const Cut score = cut == ChirpFlare ? Orbit1 : scores[cut].cycles > 1 ? Baby : cut;
-    Move m = move(score, push ? .5f*x : 1-.5f*x, .5f, space);
-    const float origin = cut == FrontTear || cut == TearFlare ? splitStroke(at) : stroke(at);
+    Move m = roundTrip(rub.score, push ? .5f*x : 1-.5f*x, .5f, space);
     // Preserve both the mark and the far turn when varying held depth.
-    m.position = (m.position - origin) * (depth + (1-depth)*m.position);
+    m.position = (m.position - rub.origin) * (depth + (1-depth)*m.position);
     const Spacing gap{space};
     if (cut == Drill) m.open = x < gap.range(.98f, .675f, .12f);
     if (cut == Tear || cut == FrontTear) {
@@ -133,7 +144,7 @@ inline Move markedRub(Cut cut, float t, float split, float space, bool first, fl
     return m;
 }
 
-inline Move markedMove(Cut cut, Family family, float t, float push, float space, bool middle, float feel) {
+inline Move markedMove(const Rub& rub, Cut cut, Family family, float t, float push, float space, bool middle, float feel) {
     if (family == Family::MarkTurn)
         return markedTurnMove(cut, t, push, space, middle, feel);
     if (family == Family::Pass) return markedPass(cut, t, push, space, middle, feel);
@@ -149,14 +160,14 @@ inline Move markedMove(Cut cut, Family family, float t, float push, float space,
             const float pos = x*(2-x);
             return {pos, pos < Spacing{space}.range(.92f, .4f, .075f)};
         }
-        return markedRub(cut, (3*t-1)*.5f, split, space, true, 1);
+        return markedRub(rub, cut, (3*t-1)*.5f, split, space, true, 1);
     }
     const int cycles = scores[cut].cycles;
     const float phase = t * cycles;
-    if (!middle) return markedRub(cut, fraction(phase), split, space, phase < 1, 1);
+    if (!middle) return markedRub(rub, cut, fraction(phase), split, space, phase < 1, 1);
     // Tighten the hand on held figures without moving the crossing.
     const float depth = (cut == Drag ? .92f : .78f) + .06f*feel;
-    return markedRub(cut, fraction(eased(fraction(phase), split, feel)), split, space, false, depth);
+    return markedRub(rub, cut, fraction(eased(fraction(phase), split, feel)), split, space, false, depth);
 }
 
 } // namespace cuts

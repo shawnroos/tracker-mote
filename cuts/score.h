@@ -90,6 +90,34 @@ struct Spacing {
     }
 };
 
+// The marked hand already selected a round trip. Keep the same
+// half-stroke arithmetic without dispatching the one-way scores again.
+inline Move roundTrip(Cut cut, float t, float split, float space) {
+    const Spacing gap{space};
+    const float duty = gap.range(.96f, .5f, .105f);
+    const bool push = t < split;
+    const float u = push ? t / split : (t - split) / (1 - split);
+    const float x = push ? u : 1 - u;
+    if ((cut == Tear && !push) || (cut == FrontTear && push)) return {splitStroke(x), gap.strokeOpen(fraction(2*u))};
+    if (cut == Chirp) {
+        // Already moving over the cue; hide the slow turn, not the attack.
+        // Preserve the original float threshold, including a sample exactly
+        // on the boundary at 1.2x (the old Width control at centre).
+        constexpr float original = .16f + .48f * .5f;
+        return {x * (2 - x), x < gap.range(.92f, original, .075f)};
+    }
+    if (cut == TearFlare)
+        return {splitStroke(x), skan::Abs(fraction(2*u) - .5f) > gap.range(.008f, .075f, .37f)};
+    bool open = gap.strokeOpen(u);
+    if (cut == Drill) open = x < gap.range(.98f, .675f, .12f);
+    else if (cut == LateOrbit) open = skan::Abs(u - .72f) > gap.range(.008f, .075f, .26f);
+    else if (cut == Transform) open = skan::Abs(fraction(3 * u) - .5f) < duty * .5f;
+    else if (cut == Orbit1) open = skan::Abs(u - .5f) > gap.range(.008f, .075f, .385f);
+    else if (cut == Orbit2)
+        open = skan::Abs(skan::Abs(u - .5f) - 1.f / 6) > gap.range(.008f, .075f, .154f);
+    return {stroke(x), open};
+}
+
 // The record and fader are independent. A shut fader never stops the head.
 // Phase is [0,1), split is the fraction devoted to pushing on a round trip.
 inline Move move(Cut cut, float t, float split, float space) {
@@ -126,27 +154,7 @@ inline Move move(Cut cut, float t, float split, float space) {
         }
         default: break;
     }
-    const bool push = t < split;
-    const float u = push ? t / split : (t - split) / (1 - split);
-    const float x = push ? u : 1 - u;
-    if ((cut == Tear && !push) || (cut == FrontTear && push)) return {splitStroke(x), gap.strokeOpen(fraction(2*u))};
-    if (cut == Chirp) {
-        // Already moving over the cue; hide the slow turn, not the attack.
-        // Preserve the original float threshold, including a sample exactly
-        // on the boundary at 1.2x (the old Width control at centre).
-        constexpr float original = .16f + .48f * .5f;
-        return {x * (2 - x), x < gap.range(.92f, original, .075f)};
-    }
-    if (cut == TearFlare)
-        return {splitStroke(x), skan::Abs(fraction(2*u) - .5f) > gap.range(.008f, .075f, .37f)};
-    bool open = gap.strokeOpen(u);
-    if (cut == Drill) open = x < gap.range(.98f, .675f, .12f);
-    else if (cut == LateOrbit) open = skan::Abs(u - .72f) > gap.range(.008f, .075f, .26f);
-    else if (cut == Transform) open = skan::Abs(fraction(3 * u) - .5f) < duty * .5f;
-    else if (cut == Orbit1) open = skan::Abs(u - .5f) > gap.range(.008f, .075f, .385f);
-    else if (cut == Orbit2)
-        open = skan::Abs(skan::Abs(u - .5f) - 1.f / 6) > gap.range(.008f, .075f, .154f);
-    return {stroke(x), open};
+    return roundTrip(cut, t, split, space);
 }
 
 } // namespace cuts
