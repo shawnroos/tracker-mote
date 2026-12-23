@@ -4,6 +4,21 @@ Play a scratch solo with one WAV. Tap **C** for a push and pull, answer with **F
 
 A tap plays the whole move. The next note takes over the deck. Velocity controls level. Try a loud vowel, a brass hit or the first word of a vocal. Use **Deck → Load WAV**, then move **M3 Mark** past any silence. An empty deck plays a built-in synthetic “ah”.
 
+## First pressing · 32 presets
+
+Start with **01 New Moon**, **09 Wah Patrol**, **17 Battle Cry** or **25 Carriage Bell**. Try the same three notes on each: tap **60**, hold **70**, then release **90** into the recording. Each patch plays all 24 moves and their playback partners. Mark, Clock (2 steps), Repeat (Auto), Exit (Drop) and the six macro assignments work the same way throughout.
+
+| Numbers | Collection | Recordings |
+|---|---|---|
+| 01–08 | Airwaves | Universal newsreels from 1957 and 1958. Tracks 02–03 are modern radio performances. |
+| 09–16 | Wax | Wah guitar, staccato trumpet and National Jukebox jazz |
+| 17–24 | Voices | Shouts, singing, laughter, beatbox and Edison recordings |
+| 25–32 | Objects | A typewriter, doorstop, train, camera, hinge, phone, springs and cash drawer |
+
+**Private audition build.** The packed engine and saved patches were tested in an ARM emulator, not on a Tracker+. Back up the card, check for a conflicting engine ID (716), and read `START HERE.txt` in the ZIP. Keep each WAV at the path the patch uses. If you hear the synthetic vowel instead, check `System/Synths/Samples/CUTS/`.
+
+The ZIP includes `Credits.txt` and `bank.json`. The Citizen DJ selections are public domain in the US. Freesound cuts are from CC0 HQ MP3 previews, not original lossless files. The software licence does not cover the recordings.
+
 ## Put the attack on the beat
 
 Set **Deck → Start → Mark**. All 24 scratches and their play-through partners now open on the same source frame. Leave Start on **Cue** for the original window-based bank.
@@ -150,5 +165,18 @@ PYTHONPATH=tools python cuts/listen.py build/cuts/CUTS.psyn vocal.wav drums.wav 
 - **all-cuts.wav**: every play-through key from 84 to 107, 1.5 seconds each. The source changes every eight keys, at 0:12 and 0:24.
 
 Both files stay in `build/cuts/`. The renderer selects a 700 ms excerpt and mixes it to mono. The plugin itself plays stereo.
+
+## Rebuild First pressing
+
+Use a fresh output folder, never the card. For each distinct `source` in `cuts/crate.json`, save the bytes from `url` as `build/cuts/crate/raw/<id>` without an extension. The preparation script checks each SHA-256 before using ffmpeg. The source frame is relative to the downloaded excerpt after conversion to 44.1 kHz, not the full session or disc.
+
+From the repository root with the emulator environment active:
+
+```sh
+python cuts/crate.py build/cuts/crate/raw build/cuts/crate/press
+PYTHONPATH=tools python cuts/bank.py build/cuts/CUTS.psyn build/cuts/crate/press
+```
+
+The second command reads the packed engine metadata, writes the native patches and reloads them through the firmware model. It renders a 14-second comparison per patch: the edited record from its mark, taps at 3 s, held Baby at 5 s, Chirp into playback at 6.5 s, then a beat with M2 going from −25% to +25% at 10 s. The record at the start is dry PCM. Only the last four seconds add synthesized drums.
 
 See [the cut study and build notes](STUDY.md) for sources, scores and verification.
