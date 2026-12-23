@@ -1,8 +1,9 @@
 """Build the TINES bank from packed metadata, verify the bytes, then stage a local ZIP."""
+import argparse
 from hashlib import sha256
+from importlib import import_module
 from pathlib import Path
 import subprocess
-import sys
 import tempfile
 import wave
 import zipfile
@@ -16,6 +17,18 @@ from sounds import SOUNDS
 
 HERE = Path(__file__).resolve().parent
 VERSION = '0.1.0-rc4'
+# CLI and archive names, source module, first slot in the TINES patch folder.
+ADDONS = {
+    'Bent-Metal': ('bent_metal', 17),
+    'Found-Objects': ('found_objects', 25),
+    'Timber': ('timber', 33),
+    'Backline': ('backline', 41),
+    'Low-End': ('low_end', 49),
+    'Plucked': ('plucked', 57),
+    'Machines': ('machines', 65),
+    'Organisms': ('organisms', 73),
+    'Broken-Physics': ('broken_physics', 81),
+}
 MACROS = ['Human', 'Touch', 'Bark', 'Hold', 'Float', 'Age', 'Velocity', 'Pressure']
 
 
@@ -151,7 +164,7 @@ def check_id(ce, machine):
 
 
 def package(dest, engine, patches, sounds, addon):
-    guide_file = 'BENT-METAL.txt' if addon else 'INSTALL.txt'
+    guide_file = f'{addon.upper()}.txt' if addon else 'INSTALL.txt'
     guide = (HERE/guide_file).read_text().replace('@VERSION@', VERSION)
     if addon:
         guide += '\n'
@@ -165,7 +178,7 @@ def package(dest, engine, patches, sounds, addon):
         files['System/Synths/Patches/TINES/' + path.name] = path.read_bytes()
     assert len(files) == len(sounds) + (2 if addon else 3)
     dest.mkdir(exist_ok=True, parents=True)
-    bundle = dest / ('TINES-Bent-Metal.zip' if addon else f'TINES-{VERSION}.zip')
+    bundle = dest / f'TINES-{addon or VERSION}.zip'
     with tempfile.TemporaryDirectory(dir=dest) as directory:
         candidate = Path(directory)/bundle.name
         with zipfile.ZipFile(candidate, 'w') as z:
@@ -183,12 +196,14 @@ def package(dest, engine, patches, sounds, addon):
     print(bundle, checksum)
 
 
-def main(out, ce, decoder, dest, *, addon=False):
+def main(out, ce, decoder, dest, *, addon=None):
     sounds, scores = SOUNDS, {}
     if addon:
-        from bent_metal import SOUNDS as sounds, SCORES as scores
+        module, first = ADDONS[addon]
+        collection = import_module(module)
+        sounds, scores = collection.SOUNDS, collection.SCORES
         assert [name for name, *_ in sounds] == list(scores)
-        assert [name[:2] for name in scores] == [str(i) for i in range(17, 25)]
+        assert [name[:2] for name in scores] == [str(i) for i in range(first, first + 8)]
     if not __debug__:
         raise RuntimeError('Bank checks require assertions')
     engine = out/'human-arm/TINES.psyn'
@@ -198,7 +213,7 @@ def main(out, ce, decoder, dest, *, addon=False):
     assert len(firmware_params(meta)) == meta['param_count'] == len(machine.param_ids()) == 98
     voices = [machine.create_voice(i) for i in range(4)]
     allocations = machine.arena.alloc_calls
-    bank = out/('bent-metal' if addon else 'bank')
+    bank = out/(addon.lower() if addon else 'bank')
     bank.mkdir(exist_ok=True)
     renderer = out/'bank-render'
     audio, patches, matrix, performances = [], [], [], []
@@ -245,8 +260,7 @@ def main(out, ce, decoder, dest, *, addon=False):
     assert len(matrix) == (8 if addon else 4)
     reels = [('Bank', audio), ('Matrix', matrix)]
     if addon:
-        reels = [('Bent-Metal', performances), ('Bent-Metal-AB', matrix),
-                 ('Bent-Metal-Keys', audio)]
+        reels = [(addon, performances), (addon+'-AB', matrix), (addon+'-Keys', audio)]
     for title, clips in reels:
         with wave.open(str(out/f'TINES-{title}.wav'), 'wb') as wav:
             wav.setparams((2, 2, 44100, 0, 'NONE', 'not compressed'))
@@ -255,5 +269,10 @@ def main(out, ce, decoder, dest, *, addon=False):
 
 
 if __name__ == '__main__':
-    addon = sys.argv[1:2] == ['--bent-metal']
-    main(*map(Path, sys.argv[2 if addon else 1:]), addon=addon)
+    parser = argparse.ArgumentParser(description=__doc__)
+    group = parser.add_mutually_exclusive_group()
+    for title in ADDONS:
+        group.add_argument('--'+title.lower(), dest='addon', action='store_const', const=title)
+    for arg in ('out', 'ce', 'decoder', 'dest'):
+        parser.add_argument(arg, type=Path)
+    main(**vars(parser.parse_args()))

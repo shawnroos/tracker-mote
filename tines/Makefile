@@ -51,10 +51,15 @@ bank: host human-arm $(OUT)/bank-render bank.py sounds.py INSTALL.txt
 	$(MAKE) -C $(ROOT) TRACKER_CE=$(CE) $(ROOT)/build/host/patch_decode
 	PYTHONPATH=$(ROOT)/tools $(PY) -u bank.py $(OUT) $(CE) $(ROOT)/build/host/patch_decode $(ROOT)/dist
 
-.PHONY: bent-metal
-bent-metal: human-arm $(OUT)/bank-render bank.py bent_metal.py BENT-METAL.txt
+MINIATURE_BANKS := backline low-end plucked machines organisms broken-physics
+ADDONS := bent-metal found-objects timber $(MINIATURE_BANKS)
+.PHONY: $(ADDONS) miniatures
+miniatures: $(MINIATURE_BANKS) miniatures.py
+	PYTHONPATH=$(ROOT)/tools $(PY) miniatures.py $(OUT)
+
+$(ADDONS): human-arm $(OUT)/bank-render bank.py
 	$(MAKE) -C $(ROOT) TRACKER_CE=$(CE) $(ROOT)/build/host/patch_decode
-	PYTHONPATH=$(ROOT)/tools $(PY) -u bank.py --bent-metal $(OUT) $(CE) $(ROOT)/build/host/patch_decode $(ROOT)/dist
+	PYTHONPATH=$(ROOT)/tools $(PY) -u bank.py --$@ $(OUT) $(CE) $(ROOT)/build/host/patch_decode $(ROOT)/dist
 
 # Local development only: the frozen baseline is not a build dependency.
 V2 ?= $(ROOT)/build/tines-v2/tines

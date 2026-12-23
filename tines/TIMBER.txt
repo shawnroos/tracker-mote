@@ -1,0 +1,24 @@
+TIMBER  /  TINES 33-40
+Eight patches for TINES @VERSION@ (M1 Human), Tracker+ / Mini CE.
+
+Back up the card first. With the device off, copy the eight .patch files
+to the existing System/Synths/Patches/TINES/ folder, or its .system
+equivalent. Save any files with the same names before replacing them.
+Keep your TINES.psyn. Eject and restart. No samples needed.
+
+PLAY
+Start dry, with song effects off. Middle C is C4 (MIDI 60) here.
+33-34  Play A3 (57), E4 (64) and C5 (72) softly, then hard. Compare the
+       sound of the mallet on Rosewood with the scoop at the start of Bamboo.
+35-36  Alternate thumbs, then let the top notes ring. Try M1 Human on
+       three-note chords. Use M2 Touch to change the attack.
+37-38  Repeat C3 (48) at velocities 55 and 115. Try M3 Bark for more buzz.
+39-40  On Rain Sticks, add notes one at a time. On Talking Wood, alternate
+       a one-step note and a four-step note. Listen for the second syllable.
+
+LISTEN
+Separate host previews, not needed on the card:
+TINES-Timber.wav       Four bars per patch at 120 BPM. Times below.
+TINES-Timber-Keys.wav  Same five seconds on each at patch volume.
+TINES-Timber-AB.wav    Five seconds with matrix sends off, then five
+                       with them on. Each pair matched for RMS level.

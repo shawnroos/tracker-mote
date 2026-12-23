@@ -53,6 +53,72 @@ velocity and pressure assignments, and 120 BPM scores.
   Only the four matrix sources' sends change, from off to programmed;
   both takes are matched for RMS. Other controls stay in place.
 
+### Found Objects · 25–32
+
+Run `make -C tines DEPS=/path/to/Tracker found-objects` to build
+`dist/TINES-Found-Objects.zip` for the RC4 Human engine. Like Bent Metal,
+this adds eight patches without replacing the plugin. No samples or pedals
+are needed. See `found_objects.py` for the patches and four-bar scores.
+
+Play `build/tines/TINES-Found-Objects.wav` for the performances. The
+`-Keys.wav` and `-AB.wav` reels use the same comparisons as Bent Metal.
+
+| Start | Patch | Playing cue (middle C = C4) |
+|---|---|---|
+| 0:00 | 25 Milk Bottles | Tap a high melody. Hard hits bring out the glass rim. |
+| 0:08 | 26 Radiator | Hold a low fifth for the valve rattle. |
+| 0:16 | 27 Fence Wire | Pluck A2 and leave space for the pitch to rebound. |
+| 0:24 | 28 Copper Pipe | Let D3 and A3 ring together. |
+| 0:32 | 29 Cutlery | Scatter staccato semitones around C5. |
+| 0:40 | 30 Oil Can | Use note-offs to pop the lid back out. |
+| 0:48 | 31 Loose Spring | Alternate taps and long holds on C3. |
+| 0:56 | 32 Broken Clock | Hold D4, then retrigger a step late. |
+
+### Timber · 33–40
+
+`make -C tines DEPS=/path/to/Tracker timber` builds `dist/TINES-Timber.zip`
+for the RC4 Human engine. The eight patches use the hammer, key noise and
+moving pickup without pedals or samples. See `timber.py` for the settings
+and four-bar scores.
+
+Play `build/tines/TINES-Timber.wav` in the order below. Compare identical
+notes at patch volume on `TINES-Timber-Keys.wav`, or listen to the matrix
+sends off and on at matched levels on `TINES-Timber-AB.wav`.
+
+| Start | Patch | Playing cue (middle C = C4) |
+|---|---|---|
+| 0:00 | 33 Rosewood | Roll a low fifth and accent the top note. |
+| 0:08 | 34 Bamboo | Play A3 and E4 in short pairs. |
+| 0:16 | 35 Thumb Piano | Alternate thumbs, accenting the offbeats. |
+| 0:24 | 36 Music Box | Repeat a broken chord an octave lower. |
+| 0:32 | 37 Woodblock | Program one-step notes and quieter ghost hits. |
+| 0:40 | 38 Balafon | Hit the same low note softly and hard. |
+| 0:48 | 39 Rain Sticks | Hold a high third and let the two keys scatter. |
+| 0:56 | 40 Talking Wood | Alternate taps and half-second notes to shape the vowel. |
+
+### Six more collections · 41–88
+
+Run `make -C tines DEPS=/path/to/Tracker miniatures` to build all six
+patch-only ZIPs and their 32-second pieces. For a single bank and its
+three audition reels, replace `miniatures` with the target below.
+
+| Slots | Target | Piece | Try this |
+|---|---|---|---|
+| 41–48 | `backline` | Room Tone | Repeat a voicing softly and hard. Listen to the key return. |
+| 49–56 | `low-end` | Night Bus | Play below C3. Leave gaps before octave accents. |
+| 57–64 | `plucked` | Catgut | Alternate muted and ringing notes. |
+| 65–72 | `machines` | Shift Change | Hold for a bar, then retrigger one step late. |
+| 73–80 | `organisms` | Dusk Chorus | Stagger the notes of a long chord. |
+| 81–88 | `broken-physics` | Free Fall | Release a chord one key at a time. Listen at 0:08 for Exit Choir. |
+
+Each `dist/TINES-<Bank>.zip` includes a timed playing guide and eight patches
+for the Human engine, with no replacement plugin. In `build/tines/`, play
+`TINES-<Bank>.wav` for four bars per patch, `-Keys.wav` for a shared phrase
+at patch volume, and `-AB.wav` for level-matched pairs (matrix off, then on).
+The pieces in `miniatures.py` use all eight decoded patches from their own
+collection. Each part is rendered separately on the host, then mixed with
+gain and stereo placement. These are not live multi-engine benchmarks.
+
 ### Tine balance
 
 Use **Resonator → Tines** to change the metallic ring without changing

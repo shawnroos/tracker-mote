@@ -1,0 +1,20 @@
+LOW END  /  TINES 49-56
+Eight patches for TINES @VERSION@ (M1 Human), Tracker+ / Mini CE.
+
+Back up the card. With the device off, copy the eight .patch files to
+the existing System/Synths/Patches/TINES/ folder or its .system equivalent.
+Save any files with matching names first. Keep your TINES.psyn. Eject
+the card and restart. No samples needed.
+
+PLAY
+Play one note at a time around E1 to C3. Leave a step of space before
+accented notes. Use M3 Bark to move closer to the
+pickup.
+Middle C = C4 (MIDI 60). Start with the macros and song effects off.
+
+LISTEN
+TINES-Night-Bus.wav: all eight patches in a 32-second piece.
+TINES-Low-End.wav: four bars per patch at 120 BPM. Times below.
+The -Keys reel repeats one five-second phrase at patch volume.
+The -AB reel plays that phrase with matrix sends off then on,
+matched for RMS level. Previews are separate from the card files.

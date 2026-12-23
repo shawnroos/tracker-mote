@@ -1,0 +1,29 @@
+FOUND OBJECTS  /  TINES 25-32
+Eight dry instruments for TINES @VERSION@ (M1 Human), Tracker+ / Mini CE.
+
+This is a patch bank only. Back up the card first. With the device off,
+copy the eight .patch files into the existing System/Synths/Patches/TINES/
+folder (or its .system equivalent). Keep the current TINES.psyn. If names
+collide, save the old patches before replacing them. Eject and restart.
+
+PLAY
+Start with song effects off. Each object has a different sweet spot.
+Try velocity 60 and 115 on the same key, then vary the note length.
+Pitch names in this guide use middle C = C4 (MIDI 60).
+
+25  Tap D5 (74) gently, then hard. For a thicker rim add pressure.
+26  Alternate D2 (38) with a low fifth. The valve rattles on held notes.
+27  Let the sharp attack dip below the note before striking again.
+28  Play the same line as 25, two octaves lower. Try M4 Hold.
+29  Leave gaps between hits. Add pressure for longer, rougher collisions.
+30  Move the note-off by a step. The lid springs back when you let go.
+31  Hold C3 (48) for two beats. M3 Bark makes the spring snarl.
+32  Hold a key. At 120 BPM the alternating ticks are a quarter second
+    apart. Retrigger a step late to move the clock against the beat.
+
+LISTEN
+Separate host previews, not needed on the card:
+TINES-Found-Objects.wav       Four bars per patch, 120 BPM. Times below.
+TINES-Found-Objects-Keys.wav  Same five seconds on each at patch volume.
+TINES-Found-Objects-AB.wav    Five seconds without matrix sends, then five
+                              with them. Each pair matched for RMS level.
