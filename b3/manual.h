@@ -209,11 +209,12 @@ struct Key {
     }
 };
 
-// A key has a fixed position in the audio sum. Its MIDI owner can change
-// when CE recycles a host slot; changing the owner must not restart the key.
+// A key has a fixed position in the audio sum. Its owner is a host slot
+// still subscribed to MIDI pressure, not necessarily its render slot.
 struct Finger {
     Key key;
     ModNote mod;
+    float pressure = 0;
     int pitch = -1;
     unsigned owner = 0;
     uint32_t strike = 0;
@@ -227,6 +228,34 @@ struct Triad {
     uint32_t serial = 0;
 
     std::array<Finger*,3> keys() { return {first[0], first[1], &third}; }
+
+    Finger* down(int pitch) {
+        for (auto* f : keys())
+            if (f->key.down && f->pitch == pitch) return f;
+        return nullptr;
+    }
+
+    // CE registers the receiving slot on note-on, but erases *all* entries
+    // for source 0 on note-off. Only move keys to an already subscribed peer.
+    void transferTo(unsigned peer) {
+        bool subscribed = false;
+        for (auto* f : keys())
+            if (f->key.down && f->owner == peer) subscribed = true;
+        if (!subscribed) return;
+        for (auto* f : keys()) if (f->key.down) f->owner = peer;
+    }
+
+    unsigned releaseLane(const Finger& target) {
+        // With only one subscriber left, route intermediate offs through
+        // the other slot. CE queries handlesNote independently of handlesAnyNote.
+        bool another = false;
+        for (auto* f : keys()) {
+            if (f == &target || !f->key.down) continue;
+            if (f->owner != target.owner) return target.owner;
+            another = true;
+        }
+        return another ? 3u ^ target.owner : target.owner;
+    }
 
     Finger& select(int pitch) {
         // Same key, then idle, then a matching tail, then the oldest

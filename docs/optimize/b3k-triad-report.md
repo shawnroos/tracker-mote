@@ -2,6 +2,15 @@
 
 **Nine notes held in the shared ARM emulator. Not qualified on Tracker+.** Set the host allocations to B3K **2**, TINES **3**, BOW **3**. The plugin defaults did not change. Stock B3K loses one note at this allocation. The new B3K kept all three and reproduced the archived three-voice organ's stereo samples exactly on the tested material. No firmware or card changes.
 
+## Pressure follow-up (after the four trials)
+
+The original benchmark set Pressure In directly. CE's MIDI path missed pressure on the last held key in four of six release orders. On Tracker all events use source 0. CE removes all instances of that source from the slot receiving a note-off. B3K now routes intermediate releases away from the last subscribed slot, reserves it even when another slot renders its sound, and stores pressure on each key. A delivered pressure change reaches all held keys in the same part, not released tails. This follows CE's source-wide dispatch, not independent MIDI pressure channels. The plugin cannot see events CE suppresses on every slot.
+
+- [Native CE regression](../../b3/tests/part.cpp): all six release orders, repeated pressure, CC123, re-attack and a silent subscriber. The fixture uses CE's allocator with a test patch that models the bank's pressure mapping and change threshold. The original reproducer now has **0/6 misses**, **0/3 two-key differences**, and 36/36 interleaved chord changes pass. Separate ASan/UBSan checks covered multiple parts, stale offs, re-strike, resize, reset and patch reassignment.
+- Packed against the archived three-slot organ: 324 stereo blocks matched with pressure changes, repeats and 410 ms release tails. The 26-patch comparison (1,248 blocks), stress hashes and rack stereo hashes still match. The known Undertow test discrepancy below remains.
+- **Current candidate** SHA-256 `507faed1a74598568b8596a98980a7b7e33421b3581dc2a787101d3a9c266321`. Three-slot peak 382,455; two-slot triad 383,093; nine notes with stock peers 908,078; with optimized TINES and archived BOW **904,883** at block 64. Arena 390,432 bytes, stack 716 bytes, zero real-time allocations. Stress peaks: 767,451 (4) and 1,216,867 (2 × 2). Instruction counts, not cycles. No hardware run or installation.
+- Local evidence: `build/triad/pressure/validation.log`, `three/`, `stock-peers/`, `rack/` and `build/triad/host-followup/probe.log` (before). Figures and hashes below describe the **earlier optimization trials**, not the pressure fix.
+
 ## What changed
 
 With exactly two host voices, B3K keeps a third key with its own contacts, strike velocity, modulation state and release. MIDI ownership can move when CE reuses a slot. Audio order stays fixed: the plugin adds the third manual and percussion buses after CE sums the first two and before the single cabinet pass. The fourth distinct held note takes the oldest held key when all three are occupied. One, three and four host voices still use one key per voice.

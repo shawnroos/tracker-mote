@@ -5,6 +5,7 @@
 #include "PolySynth/sdk/SynthVoiceSDK.h"
 
 #include <cstdio>
+#include <functional>
 #include <string>
 #include <vector>
 
@@ -27,7 +28,10 @@ class FakePatch final : public Patch
     void startBatchUpdate() override {}
     void finishBatchUpdate() override {}
     optional_paramvalue_t getMacroValue(int) const override { return {}; }
-    void setMacroValue(int, optional_paramvalue_t, tiny_optional<int>) override {}
+    std::function<void(int, float)> pressure;
+    void setMacroValue(int id, optional_paramvalue_t value, tiny_optional<int> lane) override {
+        if (pressure && id == *SystemMacroId::kPressure) pressure(*lane, *value);
+    }
     void setMacroModifier(int, int, tiny_optional<int>) override {}
     void setMacroModifierAmount(int, int, float) override {}
     tiny_optional<float> getMacroModifierAmount(int, int) override { return {}; }
