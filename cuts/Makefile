@@ -30,6 +30,7 @@ check: $(OUT)/CUTS.psyn
 	$(PY) perform.py $<
 	$(PY) mark_test.py $<
 	$(PY) repeat_test.py $<
+	$(PY) feel_test.py $<
 
 perform: $(OUT)/CUTS.psyn
 	$(PY) perform.py $<

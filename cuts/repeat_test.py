@@ -28,23 +28,27 @@ def check_auto(image):
         FOLLOW: (73,),
     }
     assert sorted(n for group in choices.values() for n in group) == list(range(60, 84))
-    m.set_tempo(480)
-    m.set_sample(struct.pack('<8820h', *range(8000, 16820)), rate=RATE)
-    deck.set(Clock=12, Mark=.4, Feel=.75, Exit=1)
+    # Keep two identical hand sequences so only Repeat differs.
+    manual = Deck(image)
+    ramp = struct.pack('<8820h', *range(8000, 16820))
+    for d in (deck, manual):
+        d.m.set_tempo(480)
+        d.m.set_sample(ramp, rate=RATE)
+        d.set(Clock=12, Mark=.4, Feel=.75, Exit=1)
     for mode in (0, 1):
         deck.set(Start=mode)
+        manual.set(Start=mode)
         for division, notes in choices.items():
             for note in notes:
                 for key in (note, note+24):
                     # Lift after the latest turn. Compare the complete
                     # output, including any upper-key playback tail.
-                    deck.set(Repeat=AUTO)
                     tap = deck.hit(key)
                     held = sustain(deck, key, 28)
-                    deck.set(Repeat=FOLLOW)
-                    assert deck.hit(key) == tap, (mode, key, 'tap')
-                    deck.set(Repeat=division)
-                    assert sustain(deck, key, 28) == held, (mode, key, division)
+                    manual.set(Repeat=FOLLOW)
+                    assert manual.hit(key) == tap, (mode, key, 'tap')
+                    manual.set(Repeat=division)
+                    assert sustain(manual, key, 28) == held, (mode, key, division)
                     assert len(held[0]) > len(tap[0]), (mode, key, 'no loop')
     print('Auto: 48 pads in Cue and Mark match the chosen rates; taps unchanged')
 

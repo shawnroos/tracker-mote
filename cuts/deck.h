@@ -186,11 +186,43 @@ private:
             return result;
         }
     };
+    // The record hand carries momentum across strokes. The
+    // fader follows, with some independent error from the fingers.
+    struct Touch { float bend = 0, gap = 0, pressure = 0; };
+    Touch strike, loop;
+    uint32_t rng = 0x5ac127u;
+    float momentum = 0;
+    float draw() {
+        rng = rng * 1664525u + 1013904223u;
+        return float(rng >> 8) * (1.f/8388608.f) - 1.f;
+    }
+    Touch hand() {
+        const float amount = value[Feel];
+        if (!amount || cut == Play || audition) return {};
+        momentum = .42f * momentum + .58f * draw();
+        const float hand = momentum * amount;
+        const float fingers = .25f * hand + .75f * amount * draw();
+        switch (cut) {
+            case Crab: case Twiddle: case Transform:
+                return {.135f*hand, .086f*fingers, fingers};
+            case Scribble: case Drill:
+                return {.087f*hand, .022f*fingers, .54f*hand};
+            case Baby: case Drag: case Tear: case FrontTear:
+                return {.32f*hand, .024f*fingers, hand};
+            default: return {.19f*hand, .055f*fingers, hand};
+        }
+    }
     Move motionAt(float t) const {
+        const Touch& touch = middle ? loop : strike;
+        // Vary the internal acceleration, not the timeline. Pin both
+        // ends and the insertion point so the final pull rejoins exactly.
+        const float pivot = middle ? .5f : float(turn) * (1.f / 4294967296.f);
+        t += touch.bend * t * (1-t) * (t-pivot);
+        const float gap = skan::Clamp(value[Space] + touch.gap, 0, 1);
         if (marked) return markedMove(cut, t, middle ? middlePush : split,
-                                      value[Space], middle, middle ? feel : 0);
-        if (middle) return middleMove(cut, t, middlePush, value[Space], feel);
-        return move(cut, t, split, value[Space]);
+                                      gap, middle, middle ? feel : 0);
+        if (middle) return middleMove(cut, t, middlePush, gap, feel);
+        return move(cut, t, split, gap);
     }
     void resetStroke() {
         gate = 0;
@@ -205,6 +237,7 @@ private:
             return;
         }
         --remaining;
+        if (remaining) strike = hand();
         if (!remaining && playThrough) {
             if (marked || exitMode == ExitMode::Drop) position = start;
             if (exitMode == ExitMode::Transient) position = nextAttack(s, start, rate * s.rate_ratio);
@@ -264,21 +297,21 @@ private:
         const float oldStart = start, oldSpan = span;
         middle = true;
         middlePush = value[Push];
-        // Alternating pressure, deterministic on each fresh strike.
-        feel = (alternate ? -1.f : 1.f) * value[Feel];
-        alternate = !alternate;
+        loop = hand();
+        feel = loop.pressure;
         window(s);
         timing();
         return start != oldStart || span != oldSpan;
     }
     void begin(const SampleView& s) {
         pending = false;
-        middle = alternate = tail.playing = false;
+        middle = tail.playing = false;
         source = s;
         markMode = choice(Start);
         audition = markMode && audition;
         marked = markMode && !audition;
         if (audition) cut = Play;
+        strike = hand();
         remaining = audition ? 1 : choice(Passes);
         split = value[Push];
         const bool specialTurn = marked && (cut == Baby || cut == Chirp || cut == Crab);
@@ -320,7 +353,7 @@ private:
     Cut cut = Baby;
     Runout tail;
     ExitMode exitMode = ExitMode::Release;
-    bool held = false, middle = false, playThrough = false, alternate = false;
+    bool held = false, middle = false, playThrough = false;
     uint32_t turn = 0;
     bool movingJoin = false;
     bool markMode = false, marked = false, audition = false;

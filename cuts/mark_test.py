@@ -34,7 +34,9 @@ def test(image):
     assert [m.format_param(deck.ids['Start'], x) for x in (0, 1)] == ['Cue', 'Mark']
     assert m.format_param(deck.ids['Fine'], -3.5) == '-3.5 ms'
     probe(deck, RATE)
-    deck.set(Clock=13, Start=1, Repeat=0, Feel=.55)
+    # Compare identical hands across separate tap, hold and playback
+    # strikes. feel_test.py checks the varying hand at the same marks.
+    deck.set(Clock=13, Start=1, Repeat=0, Feel=0)
     assert m.format_param(deck.ids['Mark'], .32) == '0.320 s'
     taps, loops = set(), set()
     for note in NOTES:
@@ -48,8 +50,7 @@ def test(image):
         loops.add(tuple(held[1][PERIOD:2*PERIOD]))
         # A cycle in the middle must actually pass the mark at an open
         # gate, including on one-way strokes that reset in silence.
-        # Align to the turn, not to note-on: alternating Feel can push
-        # both adjacent crossings outside a note-aligned one-period slice.
+        # Align the window to each gesture’s insertion point.
         first = round(TURNS.get(note, .5) * PERIOD)
         for start in (first, first + PERIOD):
             closest = min(abs(position(held, i)) for i in range(start, start+PERIOD)
@@ -79,6 +80,7 @@ def test(image):
     assert len(taps) == len(loops) == 24, (len(taps), len(loops))
     print('24 distinct marked gestures and middles, 48 audible starts, recrossings, Release and Drop OK')
 
+    deck.set(Feel=.55)
     for hz in (22050, 44100, 48000):
         probe(deck, hz, 'before')
         for mode, speed, push, travel, rev in ((0, -1, .25, 1, 0), (0, 2, .75, -2, 1),

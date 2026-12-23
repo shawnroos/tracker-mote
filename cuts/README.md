@@ -43,7 +43,9 @@ Choose a division to override Auto across the whole bank. Return to **Auto** at 
 
 Try Clock **4 steps**, Speed **1×**, Repeat **1 step**. Hold Baby, switch Repeat to **1/2 step**, then lift. Hear the rub double in speed before the long pull returns. At 120 BPM the loop goes from 125 to 62.5 ms. M6 still controls Clock. To control Repeat with a positive macro amount, set its base to Follow and assign it in place of Clock.
 
-In Cue mode with Repeat on Follow, the turn for these three moves is at 125 ms, and each loop adds 250 ms. For a scratch that runs into the sample at 750 ms, strike the play-through key, then release around 500 ms. **Hands → Feel** eases the motion and alternates the hand pressure on successive loops without moving the beat. Try 65%. All 24 moves have their own middle. The exact point where the loop begins depends on the move.
+In Cue mode with Repeat on Follow, the turn for these three moves is at 125 ms, and each loop adds 250 ms. For a scratch that runs into the sample at 750 ms, strike the play-through key, then release around 500 ms. The exact point where the loop begins depends on the move.
+
+**Hands → Feel** varies each scratch without moving the marked attack or changing the repeat length. Leave it at **0%** (default) for identical takes. Try **35%** for a light touch or **85%** for a looser hand. Tap Baby four times, then hold it to hear the push and pull change. On Crab, listen to the gaps between fingers. Scribble keeps a tighter range. Play, Slip and mark audition stay literal.
 
 **Deck → Exit** chooses what happens on the upper 24 keys:
 
