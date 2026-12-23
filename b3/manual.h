@@ -1,5 +1,6 @@
 #pragma once
 #include "part.h"
+#include <climits>
 
 namespace b3 {
 struct Contact {
@@ -38,19 +39,26 @@ struct Contact {
         level = previous = ring = tail = 0;
     }
 
-    bool closed(int t, bool down) {
+    // The spring is either open or closed up to (but not including) until.
+    // Seek by age: a silent drawbar can skip several bounces between renders.
+    struct Span { float contact; int until; };
+    Span span(int t, bool down) {
         if (!down) {
-            if (silentLift) return false;
-            t -= liftAt;
-            return t < 0 || (t >= rebound && t < rebound + rebound/2);
+            if (silentLift) return {0, INT_MAX};
+            if (t < liftAt) return {1, liftAt};
+            int bounce = liftAt + rebound;
+            if (t < bounce) return {0, bounce};
+            if (t < bounce + rebound/2) return {1, bounce + rebound/2};
+            return {0, INT_MAX};
         }
-        if (t < close) return false;
+        if (t < close) return {0, close};
         while (cursor < bounces && t >= ends[cursor]) ++cursor;
-        return cursor == bounces || t < breaks[cursor];
+        if (cursor == bounces) return {1, INT_MAX};
+        if (t < breaks[cursor]) return {1, breaks[cursor]};
+        return {0, ends[cursor]};
     }
 
-    float switched(float x, int age, bool down, float click) {
-        float contact = float(closed(age, down));
+    float switched(float x, float contact, bool down, float click) {
         float speed = down ? .035f + click * click * .94f : .045f + click * .26f;
         level += (contact - level) * speed;
         // Short, damped presence-band response to each make/break. The
@@ -172,6 +180,7 @@ struct Key {
             bleed += first * bleedStep;
             gain += first * dg;
             tap += first * dt;
+            Contact::Span span{};
             for (int n = first; n < block; ++n) {
                 // The two faint spill paths share the generator clock.
                 // At these levels the 1024-point table needs no interpolation.
@@ -182,7 +191,10 @@ struct Key {
                 nearby += nearStep;
                 load += dl;
                 x *= load;
-                if (age < 384) x = k.switched(x, age + n, down || duration, c[Click]);
+                if (age < 384) {
+                    if (age + n >= span.until) span = k.span(age + n, down || duration);
+                    x = k.switched(x, span.contact, down || duration, c[Click]);
+                }
                 gain += dg;
                 tap += dt;
                 out[n] += x * gain;
