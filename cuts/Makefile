@@ -29,6 +29,7 @@ check: $(OUT)/CUTS.psyn
 	$(PY) verify.py $<
 	$(PY) perform.py $<
 	$(PY) mark_test.py $<
+	$(PY) repeat_test.py $<
 
 perform: $(OUT)/CUTS.psyn
 	$(PY) perform.py $<

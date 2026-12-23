@@ -28,7 +28,11 @@ Use **Clock → 2 steps** at 120 BPM. Start with Push at 50% and Passes at 1.
 
 Try these three first. Tap and release **before the turn** for the original cut. Hold past the turn to insert a loop between the push and pull. Lift to finish the current loop and play the final pull once. A new note always takes over immediately. On the Tracker, use OFF or a gate to release a sequenced hold.
 
-In Cue mode the turn for these three moves is at 125 ms, and each loop adds 250 ms. For a scratch that runs into the sample at 750 ms, strike the play-through key, then release around 500 ms. **Hands → Feel** eases the motion and alternates the hand pressure on successive loops without moving the beat. Try 65%. All 24 moves have their own middle. The exact point where the loop begins depends on the move.
+**Time → Repeat** sets the duration of one complete held cycle, not each click or finger. Leave it on **Follow** for the original Clock and M1 behaviour. Choose **Free** for the gesture’s natural timing scaled by Speed, or any of the 29 Tracker divisions for a fixed cycle. One step is a sixteenth note, 1/2 step a thirty-second. A fixed Repeat ignores M1 Steps; M1 Shape still bends the motion. A change takes effect at the next loop boundary. Taps, the entry, the final pull and the playback tail keep their own timing.
+
+Try Clock **4 steps**, Speed **1×**, Repeat **1 step**. Hold Baby, switch Repeat to **1/2 step**, then lift. Hear the rub double in speed before the long pull returns. At 120 BPM the loop goes from 125 to 62.5 ms. M6 still controls Clock. To play Repeat with a macro, assign it in place of Clock.
+
+In Cue mode with Repeat on Follow, the turn for these three moves is at 125 ms, and each loop adds 250 ms. For a scratch that runs into the sample at 750 ms, strike the play-through key, then release around 500 ms. **Hands → Feel** eases the motion and alternates the hand pressure on successive loops without moving the beat. Try 65%. All 24 moves have their own middle. The exact point where the loop begins depends on the move.
 
 **Deck → Exit** chooses what happens on the upper 24 keys:
 
@@ -93,7 +97,7 @@ The selected division times **one complete gesture**, not one click. A two-step 
 
 On a one-click orbit, the fader closes twice. At centre, each gap takes about 26 ms. At 95% Space each takes 120 ms, but the record still completes its trip in 340 ms. On a Baby, turn past centre to silence the slow turns. On a Tear, the gaps follow the split stroke. The straight Play key ignores Space.
 
-Space and Volume respond during playback. Speed responds live in Free and Shape. Travel, Mark, Fine, Push, Feel and synced timing update at the next held loop or strike. Other controls apply to the next hit. The three standard editor sections hold the base settings: **Deck** (WAV, Start, Mark, Fine, Reverse, Exit, Volume), **Hands** (Speed, Travel, Push, Space, Feel) and **Time** (Clock, Sync M1, Passes, Fade). Reverse flips the record direction without reversing the fader pattern. Passes repeats the move up to four times. Fade sets the level lost on each repeat. Only the final audible pass can sustain; the middle does not apply more fade.
+Space and Volume respond during playback. Speed responds live in Free and Shape. Travel, Mark, Fine, Push, Feel and synced timing update at the next held loop or strike. Other controls apply to the next hit. The three standard editor sections hold the base settings: **Deck** (WAV, Start, Mark, Fine, Reverse, Exit, Volume), **Hands** (Speed, Travel, Push, Space, Feel) and **Time** (Clock, Repeat, Sync M1, Passes, Fade). Reverse flips the record direction without reversing the fader pattern. Passes repeats the move up to four times. Fade sets the level lost on each repeat. Only the final audible pass can sustain; the middle does not apply more fade.
 
 - **Double time, same pitch:** in Free, double Speed and halve Travel. Try C at 2× and 60 ms.
 - **Echo without a delay:** set 1 step, Passes 3, Fade 45%. Hit F# once. Cut it short with D.

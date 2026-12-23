@@ -47,6 +47,7 @@ std::string display(const Patch& patch, int i, float v) {
         case Passes: return fmt::format("{}x", n);
         case Reverse: return n ? "On" : "Off";
         case Clock: return clocks[n].name;
+        case Repeat: return n ? clocks[n - 1].name : "Follow";
         default: return fmt::format("{:.1f} %", 100 * v);
     }
 }
@@ -101,7 +102,8 @@ public:
             p.minValue = spec.lo;
             p.maxValue = spec.hi;
             p.defaultValue = spec.initial;
-            p.isEnum = i == Reverse || i == Clock || i == Passes || i == SyncM1 || i == Exit || i == Start;
+            p.isEnum = i == Reverse || i == Clock || i == Repeat || i == Passes ||
+                       i == SyncM1 || i == Exit || i == Start;
             p.valueFormatter = [i](const Patch& patch, float v) { return display(patch, i, v); };
         }
         auto page = [&](const char* name, std::initializer_list<int> ids) {
@@ -114,7 +116,7 @@ public:
         };
         page("Deck", {Start, Mark, Fine, Reverse, Exit, Volume});
         page("Hands", {Speed, Travel, Push, Space, Feel});
-        page("Time", {Clock, SyncM1, Passes, Fade});
+        page("Time", {Clock, Repeat, SyncM1, Passes, Fade});
         meta.layout23 = meta.layoutFlat;
         meta.initDefaultMacros = [](auto& macros) {
             for (int i = 0; i < 6; ++i) {
