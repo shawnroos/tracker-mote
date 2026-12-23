@@ -33,7 +33,7 @@ $(OUT)/B3K.psyn: $(OUT)/B3K.elf $(SDK)/tools/psyn_builder.py
 $(OUT)/InstrumentImpl.cpp: $(CE)/synth/source/instrument/InstrumentImpl.cpp Makefile | $(OUT)
 	$(PY) -c 'import pathlib,sys; s=pathlib.Path(sys.argv[1]).read_text(); assert s.count("#ifdef __clang__")==2; pathlib.Path(sys.argv[2]).write_text(s.replace("#ifdef __clang__", "#if 0"))' $< $@
 
-$(OUT)/part: tests/part.cpp tests/fixture.h plugin.cpp $(HEADERS) $(OUT)/InstrumentImpl.cpp Makefile
+$(OUT)/part $(OUT)/routing: $(OUT)/%: tests/%.cpp tests/fixture.h plugin.cpp $(HEADERS) $(OUT)/InstrumentImpl.cpp Makefile
 	$(HOST) -DPRODUCT=WAVE -DPRODUCT_WAVE -DTINY_OPTIONAL_x64 '-D_GLIBCXX_THROW_OR_ABORT(x)=abort()' \
 	  $(addprefix -isystem ,$(addprefix $(CE)/,synth/include synth/config synth/source synth/source/instrument util/include util/3rdparty util/3rdparty/boost synth-plugin-sdk/include)) \
 	  $< $(OUT)/InstrumentImpl.cpp -o $@
@@ -50,8 +50,9 @@ $(OUT)/tape-test: tests/tape.cpp $(HEADERS) Makefile | $(OUT)
 $(OUT)/character: tests/character.cpp $(HEADERS) Makefile | $(OUT)
 	$(HOST) $< -o $@
 
-test: $(OUT)/part $(OUT)/manual $(OUT)/motion $(OUT)/tape-test $(OUT)/character
+test: $(OUT)/part $(OUT)/routing $(OUT)/manual $(OUT)/motion $(OUT)/tape-test $(OUT)/character
 	$(OUT)/part
+	$(OUT)/routing
 	$(OUT)/manual tests/wiring.csv
 	$(OUT)/motion
 	$(OUT)/tape-test

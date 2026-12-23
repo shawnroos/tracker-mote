@@ -26,6 +26,16 @@ STOCK = {
 }
 
 
+# Frozen full-stereo renders: archived B3K in three slots, plus each peer.
+# Two distinct host buses alone cannot prove that the third key is audible.
+PCM = {
+    'B3K': '0f7fe73e08cb89862b6d9fa4f1c7a20dd3aff7cbe9a2e5a90f1faf50d5e8b61d',
+    'TINES': '55e7b6e1d70e6af621959d3cee17788a833e7ab7cf2db4e971eee67ae7ce6805',
+    'BOW': '4df16c97e4c17d1a9f6731c0742b3d334bb04a8e65106709bbbd4ae91731447b',
+}
+MISSING_KEY = '8a24a5d3afc8c186865c565128d062707806f709983d963a25fde0af641fbdcb'
+
+
 class Engine:
     """Retain separate plugin APIs and patch values; share RAM, stack and host."""
     def __init__(self, m, name, stock):
@@ -168,6 +178,9 @@ def run(image, archive, stock):
         for v in reversed(e.voices):
             m.destroy_voice(v)
     assert not m.violations and not m.forbidden_calls
+    expected = dict(PCM, B3K=MISSING_KEY) if stock else PCM
+    for name, engine in report['engines'].items():
+        assert engine['audio_sha256'] == expected[name], (name, 'stereo mismatch', engine)
     return report, dict(total=combined, **{e.name: e.costs for e in engines})
 
 

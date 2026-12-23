@@ -18,10 +18,13 @@ class FakePatch final : public Patch
   public:
     Metadata meta;
     FakePatch() { meta.instrumentTypeId = 1; meta.supportsIdleSleep = true; }
-    optional_paramvalue_t getParamValue(int) const override { return {}; }
+    std::vector<optional_paramvalue_t> knobs;
+    optional_paramvalue_t getParamValue(int id) const override {
+        return size_t(id) < knobs.size() ? knobs[id] : std::nullopt;
+    }
     tiny_optional<float> getParamValueEditMapped(int) const override { return {}; }
     void setParamValueEditMapped(int, tiny_optional<float>, ParamChangeSource) override {}
-    optional_paramvalue_t getParamFinalValue(int) const override { return {}; }
+    optional_paramvalue_t getParamFinalValue(int id) const override { return getParamValue(id); }
     void setParamValue(int, optional_paramvalue_t, ParamChangeSource) override {}
     void subscribeParamUpdates(std::weak_ptr<ParamChangeListener>) override {}
     void unsubscribeParamUpdates(const ParamChangeListener&) override {}
