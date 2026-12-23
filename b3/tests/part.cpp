@@ -136,7 +136,9 @@ int main() {
     for (int i = 0; i < 6; ++i) assert(render(*a) > .01f);
     assert(s.frame == 7 * 128 && t.frame == 128);
     a->setVoiceCount(2);
-    assert(!s.held && t.held == 1);
+    assert(s.held && t.held == 1); // Third key still fits in two host slots.
+    off(*a, 62);
+    assert(!s.held);
     a->reset();
     assert(!s.frame && !s.held && s.charge == 1);
     on(*a, 41, 100);

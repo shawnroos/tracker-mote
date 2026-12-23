@@ -2,7 +2,7 @@
 #include "psyn/psyn_cpp_bridge.h"
 #endif
 #include "PolySynth/sdk/SynthVoiceSDK.h"
-#include "manual.h"
+#include "keyboard.h"
 
 namespace polysynth {
 using namespace b3;
@@ -23,45 +23,28 @@ class Organ final : public InstrumentVoice {
     }
 
     Finger* held() {
-        auto* t = binding.triad();
-        if (!t) return binding.finger.key.down ? &binding.finger : nullptr;
-        Finger* latest = nullptr;
-        for (auto* f : t->keys()) {
-            if (!f->key.down || f->owner != binding.bit) continue;
-            if (!latest || t->serial - f->strike < t->serial - latest->strike) latest = f;
-        }
-        return latest;
+        auto* g = binding.group;
+        if (!g) return nullptr;
+        int key = g->routes.latest(g->bank, binding.bit);
+        return key < 0 ? nullptr : &g->bank.keys[key];
     }
 
-    Finger* down(int pitch) {
-        if (auto* t = binding.triad()) return t->down(pitch);
-        auto& f = binding.finger;
-        return f.key.down && f.pitch == pitch ? &f : nullptr;
+    void press(Group& g, int note, float velocity) {
+        int key = g.allocate(binding.slot, note);
+        auto& f = g.bank.keys[key];
+        auto& p = g.part;
+        last = note;
+        p.press(1u << key, controls.borrowed() >= 0);
+        f.mod = p.mod.strike(velocity, p.hand.finger == 0);
+        const auto& c = effective(p, f.mod, f.pressure);
+        auto strike = p.hand.next(velocity, c);
+        f.key.press(note, strike, c);
+        p.connect(1u << key, note, strike.delay, f.key.contacts[Eighth].close);
     }
 
-    void press(Part& p, int note, float velocity) {
-        auto* t = binding.triad();
-        auto& f = t ? t->select(note) : binding.finger;
-        if (t) {
-            t->transferTo(3u ^ binding.bit);
-            t->third.bit = 4;
-            f.strike = ++t->serial;
-        }
-        last = f.pitch = note;
-        f.owner = binding.bit;
-        p.press(f.bit, controls.borrowed() >= 0);
-        f.mod = p.mod.strike(velocity,p.hand.finger == 0);
-        if (!t) f.pressure = controls[PressureIn];
-        const auto& c = effective(p,f.mod,f.pressure);
-        auto strike = p.hand.next(velocity,c);
-        f.key.press(note,strike,c);
-        p.connect(f.bit,note,strike.delay,f.key.contacts[Eighth].close);
-    }
-
-    void lift(Finger& f) {
-        auto& p = *binding.part();
-        p.lift(f.bit);
-        f.key.lift(effective(p,f.mod,f.pressure)[Release]);
+    void lift(Group& g, int key) {
+        auto& f = g.bank.keys[key];
+        g.lift(key, effective(g.part, f.mod, f.pressure)[Release]);
     }
 
     void render(Finger& f, Part& p, float* manual, float* borrowed) {
@@ -75,9 +58,10 @@ class Organ final : public InstrumentVoice {
 public:
     explicit Organ(int index) : binding(index) {}
     void bind(void* patch) {
-        if (binding.bound(patch)) return;
+        if (binding.group && binding.group->patch == patch) return;
         binding.bind(patch);
-        reset();
+        last = -1;
+        trace.fill(0);
     }
 #ifdef B3_HOST
     void setPatch(std::shared_ptr<Patch> patch) final {
@@ -86,20 +70,19 @@ public:
     }
 #endif
     bool isActive() final {
-        auto* t = binding.triad();
-        // CE recycles silent lanes before consulting handlesAnyNote. Reserve
-        // a pressure subscriber even when its keys render in another slot.
-        if (binding.finger.key.active()) return true;
-        if (!t) return false;
-        return (binding.bit == 1 && t->third.key.active()) || held();
+        auto* g = binding.group;
+        if (!g) return false;
+        // CE recycles silent slots before consulting handlesAnyNote.
+        return g->bank.keys[binding.slot].key.active() || handlesAnyNote()
+            || (binding.slot == 0 && g->extraActive());
     }
     bool hasPostProcess() const final { return true; }
     bool handlesNote(note_t note) final {
-        auto* f = down(note);
-        auto* t = binding.triad();
-        return f && (!t || t->releaseLane(*f) == binding.bit);
+        return binding.group && binding.group->handles(binding.slot, note);
     }
-    bool handlesAnyNote() final { return held() != nullptr; }
+    bool handlesAnyNote() final {
+        return binding.group && (binding.group->routes.subscribers() & binding.bit);
+    }
     tiny_optional<note_t> getLastNote() final {
         if (auto* f = held()) return f->pitch;
         if (last >= 0) return last;
@@ -110,49 +93,40 @@ public:
         return std::nullopt;
     }
     void clearPreviousNotes() final {
-        // CC123 in CE follows this call with just one note-off per slot.
-        if (auto* t = binding.triad()) {
-            auto* keep = held();
-            for (auto* f : t->keys())
-                if (f != keep && f->key.down && f->owner == binding.bit) lift(*f);
-        }
+        // CC123 follows this call with just one note-off per slot.
+        auto* g = binding.group;
+        if (!g) return;
+        int keep = g->routes.latest(g->bank, binding.bit);
+        for (int i = 0; i < Keyboard::limit; ++i)
+            if (i != keep && g->routes.owner[i] == binding.bit) lift(*g, i);
     }
     void reset() final {
-        if (auto* p = binding.part()) {
-            if (auto* t = binding.triad()) t->disconnect(*p);
-            if (binding.bit == 1) *p = {};
-            else p->lift(binding.bit);
-        }
-        binding.finger = {};
-        binding.finger.bit = binding.bit;
+        if (binding.group && binding.slot == 0) binding.group->reset();
         last = -1;
         trace.fill(0);
     }
     void onMidiEvent(const InstrumentVoiceContext&, const MidiEvent& event) final {
-        if (!binding.part()) return;
+        auto* g = binding.group;
+        if (!g) return;
+        g->replay = 0;
         if (event.type == MidiEvent::Type::kNoteOn) {
             const auto& n = event.data.note;
-            press(*binding.part(), n.note, std::clamp(float(n.velocity) /
+            press(*g, n.note, std::clamp(float(n.velocity) /
                   float(MidiEvent::Data::Note::kMaxVelocity), 0.f, 1.f));
         } else if (event.type == MidiEvent::Type::kNoteOff) {
-            if (auto* f = down(event.data.note.note)) {
-                lift(*f);
-                if (auto* t = binding.triad()) t->transferTo(3u ^ binding.bit);
-            }
+            int key = g->down(binding.slot, event.data.note.note);
+            if (key < 0) return;
+            lift(*g, key);
+            g->routes.vacate(binding.bit);
         }
     }
     void onParamChange(int id, Patch::optional_paramvalue_t value) final {
         if (id < 0 || id >= count || !value.has_value()) return;
         controls.set(id, *value);
-        if (id == PressureIn) {
-            if (auto* t = binding.triad()) {
-                // Tracker sends source 0 to every held lane, but CE filters
-                // repeated values per slot. Either callback updates every held
-                // key. Keep the other keys' last values for tails and re-use.
-                const bool base = !binding.part()->held;
-                for (auto* f : t->keys())
-                    if (base || f->key.down) f->pressure = controls[id];
-            } else binding.finger.pressure = controls[id];
+        if (id == PressureIn && binding.group) {
+            // CE passes the final value but not its source through the ABI.
+            float base = getPatch()->getParamValue(id).value_or(0.f);
+            binding.group->pressure(binding.slot, base, controls[id]);
         }
         if (id >= Source1 && id <= Source8 && (id-Source1)%3 == 0) {
             const unsigned mask = 1u << ((id-Source1)/3);
@@ -162,27 +136,28 @@ public:
     }
     void renderVoiceAudio(const InstrumentVoiceContext&, std::optional<AudioBufferStereoRef>,
                           AudioBufferStereoRef out, std::span<AudioBufferRef>) final {
-        auto* p = binding.part();
-        if (!p) {
+        auto* g = binding.group;
+        if (!g) {
             for (auto channel : out) std::fill(channel.begin(), channel.end(), 0.f);
             return;
         }
-        render(binding.finger,*p,out[0].data(),out[1].data());
+        render(g->bank.keys[binding.slot], g->part, out[0].data(), out[1].data());
         for (int i = 0; i < block; ++i) trace[i] = .1f * out[0][i];
     }
     void renderPostProcessAudio(const InstrumentVoiceContext& ctx, AudioBufferStereoRef out) final {
-        if (auto* p = binding.part()) {
-            // CE has summed keys 1 and 2 in float32. Add key 3 last to match
-            // the native three-slot sum, including the borrowed percussion.
-            if (auto* t = binding.triad(); t && t->third.key.active()) {
-                render(t->third, *p, t->manual, t->percussion);
+        if (auto* g = binding.group) {
+            // CE sums the two physical render slots first. Keep the same
+            // float32 summation order as a native three-slot organ.
+            if (g->extraActive()) {
+                render(g->bank.keys[2], g->part, g->manual, g->percussion);
                 for (int i = 0; i < block; ++i) {
-                    out[0][i] += t->manual[i];
-                    out[1][i] += t->percussion[i];
+                    out[0][i] += g->manual[i];
+                    out[1][i] += g->percussion[i];
                 }
             }
-            p->finish(effective(*p,p->mod.latest,p->mod.peakPressure),out[0].data(),out[1].data());
-            p->mod.advance(controls,ctx.tempo);
+            auto& p = g->part;
+            p.finish(effective(p,p.mod.latest,p.mod.peakPressure),out[0].data(),out[1].data());
+            p.mod.advance(controls,ctx.tempo);
         }
         else for (auto channel : out) std::fill(channel.begin(), channel.end(), 0.f);
     }
