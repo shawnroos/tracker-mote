@@ -235,6 +235,17 @@ public:
         float grip = p[FeltGrip];
         float loss = regulation.damper * (.78f + grip) / (rate * (.012f + .41f * p[Release] * p[Release])
                                      * (.83f + .57f * bass));
+        // A fixed pickup needs one set of weights for the entire block.
+        // Keep sample-rate motion when either control is ramping.
+        struct Weights { float ringV, clangV, ringX, clangX; };
+        auto pickup = [&](float level, float mix) {
+            float bell = level * (1.f + std::min(0.f, mix));
+            float chime = bell + 1.65f * std::max(0.f, mix);
+            return Weights{chime * ringGain, bell * clangGain,
+                           chime * ringDisplacement, bell * clangDisplacement};
+        };
+        const bool moving = balanceStep != 0.f || bellLevel.step != 0.f;
+        const Weights fixed = pickup(bellLevel.value, tineBalance);
         for (int i = 0; i < block; ++i) {
             float force = striker.hit(tine.v);
             float mechanical = action.step(gate * tine.v, grip, p[Return], p[Knock]);
@@ -258,10 +269,9 @@ public:
             // The pickup sees a single moving tip, not a sum of independently
             // amplified signals. Convert modal velocity to displacement by
             // dividing by the frequency ratio before evaluating the field.
-            float bell = bellLevel.next() * (1.f + std::min(0.f, tineBalance));
-            float chime = bell + 1.65f * std::max(0.f, tineBalance);
-            float u = tine.v + chime * ringGain * overtone.v + bell * clangGain * tip.v;
-            float x = tine.x + chime * ringDisplacement * overtone.x + bell * clangDisplacement * tip.x;
+            const auto weights = moving ? pickup(bellLevel.next(), tineBalance) : fixed;
+            float u = tine.v + weights.ringV * overtone.v + weights.clangV * tip.v;
+            float x = tine.x + weights.ringX * overtone.x + weights.clangX * tip.x;
             tineBalance += balanceStep;
             // Derivative of the pole's flux profile 1/(1+z²). A hard
             // strike can cross the centre and reverse the induced voltage.
