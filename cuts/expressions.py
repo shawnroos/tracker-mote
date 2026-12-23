@@ -54,7 +54,7 @@ def render(deck, note, beat):
 
     def strike(at, *, key=note, velocity=110, hold=0, **changes):
         nonlocal last
-        settings = dict(Clock=0, Speed=0, Travel=0, Push=.5, Space=.5, Feel=0,
+        settings = dict(Clock=0, Repeat=0, Speed=0, Travel=0, Push=.5, Space=.5, Feel=0,
                         Reverse=0, Passes=1, Fade=.32, Exit=1)
         settings['Sync M1'] = 0
         deck.set(**(settings | changes))

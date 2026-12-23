@@ -47,7 +47,9 @@ std::string display(const Patch& patch, int i, float v) {
         case Passes: return fmt::format("{}x", n);
         case Reverse: return n ? "On" : "Off";
         case Clock: return clocks[n].name;
-        case Repeat: return n ? clocks[n - 1].name : "Follow";
+        case Repeat:
+            if (n == autoRepeat) return "Auto";
+            return n ? clocks[n - 1].name : "Follow";
         default: return fmt::format("{:.1f} %", 100 * v);
     }
 }

@@ -53,7 +53,7 @@ def build(image, path, attack, original):
     deck = Deck(image)
     deck.m.set_sample(source, rate=RATE)
     dry = deck.hit(73)[0][:RATE]
-    deck.set(Clock=13, Feel=.55)
+    deck.set(Clock=13, Repeat=0, Feel=.55)
     reel = list(dry)
     print(f'Clean first second: {start/RATE:.3f}s onward; attack {anchor/RATE:.3f}s in')
     for name, note, lead in FIGURES:

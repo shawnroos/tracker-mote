@@ -60,7 +60,7 @@ def listen(image, paths):
         deck.m.set_sample(pcm, rate=hz)
         deck.m.apply_defaults([deck.voice])
         place(reel, deck.hit(73)[0], 1.)
-        deck.set(Clock=13, Feel=.55, Exit=1)
+        deck.set(Clock=13, Repeat=0, Feel=.55, Exit=1)
         for note in notes:
             place(reel, deck.hit(note)[0], .5)
             place(reel, sustain(deck, note, 175)[0], 1.)

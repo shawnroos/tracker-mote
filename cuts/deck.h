@@ -21,6 +21,8 @@ constexpr Division clocks[] = {
     {"1/24 step", 1.f/24}, {"1/32 step", 1.f/32}, {"1/48 step", 1.f/48}, {"1/64 step", 1.f/64}
 };
 constexpr int lastClock = sizeof(clocks) / sizeof(Division) - 1;
+// Append Auto after the fixed divisions to keep saved Repeat values stable.
+constexpr int autoRepeat = lastClock + 2;
 enum Control { Speed, Travel, Mark, Push, Space, Passes, Fade, Reverse, Clock, Volume,
                SyncM1, Exit, Feel, Start, Fine, Repeat, Count };
 struct Knob { const char* name; float lo, hi, initial; };
@@ -29,7 +31,7 @@ constexpr Knob knobs[Count] = {
     {"Push", .25f, .75f, .5f}, {"Space", 0, 1, .5f}, {"Passes", 1, 4, 1},
     {"Fade", 0, 1, .32f}, {"Reverse", 0, 1, 0}, {"Clock", 0, lastClock, 0}, {"Volume", 0, 1, .8f},
     {"Sync M1", 0, 1, 0}, {"Exit", 0, 2, 0}, {"Feel", 0, 1, 0},
-    {"Start", 0, 1, 0}, {"Fine", -100, 100, 0}, {"Repeat", 0, lastClock + 1, 0}
+    {"Start", 0, 1, 0}, {"Fine", -100, 100, 0}, {"Repeat", 0, autoRepeat, autoRepeat}
 };
 inline float travelSeconds(float v) { return defaultTravel * skan::FastPow2(v); }
 
@@ -242,9 +244,10 @@ private:
         // Hold the division for a stroke; a held loop can pick up changes.
         // Only sample Repeat at a middle boundary. Explicit divisions
         // bypass M1 Steps; Free restores the gesture's unsynced speed.
-        const int repeat = middle ? choice(Repeat) : 0;
+        int repeat = middle ? choice(Repeat) : 0;
+        if (repeat == autoRepeat && !scores[cut].repeatSteps) repeat = 0;
         if (repeat) {
-            steps = clocks[repeat - 1].steps;
+            steps = repeat == autoRepeat ? scores[cut].repeatSteps : clocks[repeat - 1].steps;
             shape = steps && choice(SyncM1);
             return;
         }

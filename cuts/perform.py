@@ -45,7 +45,7 @@ def check_bank(deck):
     # a spurious retrigger are all visible without listening to a test tone.
     src = b''.join(struct.pack('<hh', 9000+i, -19000+i) for i in range(11025))
     m.set_sample(src, 2, 22050)
-    deck.set(Clock=13, Exit=1)
+    deck.set(Clock=13, Repeat=0, Exit=1)
     middles = set()
     for note in range(60, 84):
         tap = deck.hit(note)[0]
@@ -102,7 +102,7 @@ def check(deck):
     # Positive mono ramp: position stays observable throughout every open gate.
     source = struct.pack('<22050h', *range(5000, 27050))
     m.set_sample(source, rate=22050)
-    deck.set(Clock=13)
+    deck.set(Clock=13, Repeat=0)
     for note in NOTES:
         tap = deck.hit(note)[0]
         assert sustain(deck, note, 8)[0] == tap
@@ -185,7 +185,7 @@ def demo(deck, folder):
     m, v = deck.m, deck.voice
     m.apply_defaults([v])
     m.set_sample(None)
-    deck.set(Clock=13, Feel=.65)
+    deck.set(Clock=13, Repeat=0, Feel=.65)
     reel = []
     for note in NOTES:
         for key, blocks, slot in [(note, 0, .5), (note, 175, 1.), (note+24, 175, 1.5)]:

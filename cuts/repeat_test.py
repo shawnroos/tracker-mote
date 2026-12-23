@@ -1,6 +1,7 @@
 """Measure inserted cycles and the resume point from rendered ARM audio."""
 from fractions import Fraction
 import math
+import struct
 import sys
 
 from audition import BLOCK_SIZE, Deck, RATE
@@ -8,7 +9,44 @@ from perform import PERIOD, duration, sustain
 from verify import DIVISIONS
 
 
-FOLLOW, FREE, EIGHTH, SIXTEENTH, THIRTY_SECOND = 0, 1, 14, 16, 18
+FOLLOW, FREE, QUARTER, EIGHTH, SIXTEENTH, THIRTY_SECOND, AUTO = 0, 1, 12, 14, 16, 18, 31
+
+
+def check_auto(image):
+    deck = Deck(image)
+    m = deck.m
+    repeat = deck.ids['Repeat']
+    assert m.patch_values[repeat] == AUTO, m.patch_values[repeat]
+    assert m.format_param(repeat, AUTO) == 'Auto'
+
+    # Independent pad list from the listening pass. A three-step main
+    # clock is different from every fixed Auto rate, including Baby.
+    choices = {
+        SIXTEENTH: (61, 62, 75),
+        EIGHTH: (60, 63, 65, 66, 70, 71, 79, 82, 83),
+        QUARTER: (64, 67, 68, 69, 72, 74, 76, 77, 78, 80, 81),
+        FOLLOW: (73,),
+    }
+    assert sorted(n for group in choices.values() for n in group) == list(range(60, 84))
+    m.set_tempo(480)
+    m.set_sample(struct.pack('<8820h', *range(8000, 16820)), rate=RATE)
+    deck.set(Clock=12, Mark=.4, Feel=.75, Exit=1)
+    for mode in (0, 1):
+        deck.set(Start=mode)
+        for division, notes in choices.items():
+            for note in notes:
+                for key in (note, note+24):
+                    # Lift after the latest turn. Compare the complete
+                    # output, including any upper-key playback tail.
+                    deck.set(Repeat=AUTO)
+                    tap = deck.hit(key)
+                    held = sustain(deck, key, 28)
+                    deck.set(Repeat=FOLLOW)
+                    assert deck.hit(key) == tap, (mode, key, 'tap')
+                    deck.set(Repeat=division)
+                    assert sustain(deck, key, 28) == held, (mode, key, division)
+                    assert len(held[0]) > len(tap[0]), (mode, key, 'no loop')
+    print('Auto: 48 pads in Cue and Mark match the chosen rates; taps unchanged')
 
 
 def test(image):
@@ -71,4 +109,5 @@ def test(image):
 if __name__ == '__main__':
     if not __debug__:
         raise SystemExit('Assertions required')
+    check_auto(sys.argv[1])
     test(sys.argv[1])

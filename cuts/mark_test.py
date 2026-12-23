@@ -34,7 +34,7 @@ def test(image):
     assert [m.format_param(deck.ids['Start'], x) for x in (0, 1)] == ['Cue', 'Mark']
     assert m.format_param(deck.ids['Fine'], -3.5) == '-3.5 ms'
     probe(deck, RATE)
-    deck.set(Clock=13, Start=1, Feel=.55)
+    deck.set(Clock=13, Start=1, Repeat=0, Feel=.55)
     assert m.format_param(deck.ids['Mark'], .32) == '0.320 s'
     taps, loops = set(), set()
     for note in NOTES:

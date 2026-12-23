@@ -30,9 +30,18 @@ Use **Clock → 2 steps** at 120 BPM. Start with Push at 50% and Passes at 1.
 
 Try these three first. Tap and release **before the turn** for the original cut. Hold past the turn to insert a loop between the push and pull. Lift to finish the current loop and play the final pull once. A new note always takes over immediately. On the Tracker, use OFF or a gate to release a sequenced hold.
 
-**Time → Repeat** sets the duration of one complete held cycle, not each click or finger. Leave it on **Follow** for the original Clock and M1 behaviour. Choose **Free** for the gesture’s natural timing scaled by Speed, or any of the 29 Tracker divisions for a fixed cycle. One step is a sixteenth note, 1/2 step a thirty-second. A fixed Repeat ignores M1 Steps; M1 Shape still bends the motion. A change takes effect at the next loop boundary. Taps, the entry, the final pull and the playback tail keep their own timing.
+**Time → Repeat** starts on **Auto** in a new patch. Hold a key to hear its own rhythm. Go up two octaves for the same rhythm followed by playback. Only the middle changes: taps, the opening stroke and the final pull keep their timing.
 
-Try Clock **4 steps**, Speed **1×**, Repeat **1 step**. Hold Baby, switch Repeat to **1/2 step**, then lift. Hear the rub double in speed before the long pull returns. At 120 BPM the loop goes from 125 to 62.5 ms. M6 still controls Clock. To play Repeat with a macro, assign it in place of Clock.
+| Auto repeat | Gestures |
+|---|---|
+| 1/16 · 1 step | Forward, Backward, Chop |
+| 1/8 · 2 steps | Baby, Stab, Scribble, Chirp, Crab, Hydroplane, 3+3+2, Twiddle, Brake |
+| 1/4 · 4 steps | Tear 1+2, Tear 2+1, Transform, One-click Orbit, Two-click Orbit, Drag, Backspin, Drill, Chirp Flare, Late Orbit, Tear Flare |
+| Follow | Play / Slip |
+
+Choose a division to override Auto across the whole bank. Return to **Auto** at the end of the list to restore the key rhythms. **Follow** uses Clock and M1. **Free** uses the gesture’s natural timing scaled by Speed. Changes take effect at the next loop boundary. A synced repeat times one complete cycle, not each click or finger. M1 Steps does not shift a fixed rate, but M1 Shape still bends the motion.
+
+Try Clock **4 steps**, Speed **1×**, Repeat **1 step**. Hold Baby, switch Repeat to **1/2 step**, then lift. Hear the rub double in speed before the long pull returns. At 120 BPM the loop goes from 125 to 62.5 ms. M6 still controls Clock. To control Repeat with a positive macro amount, set its base to Follow and assign it in place of Clock.
 
 In Cue mode with Repeat on Follow, the turn for these three moves is at 125 ms, and each loop adds 250 ms. For a scratch that runs into the sample at 750 ms, strike the play-through key, then release around 500 ms. **Hands → Feel** eases the motion and alternates the hand pressure on successive loops without moving the beat. Try 65%. All 24 moves have their own middle. The exact point where the loop begins depends on the move.
 
@@ -87,13 +96,13 @@ Run `make -C cuts perform` for two comparisons. In `build/cuts/hold.wav`, each g
 
 ### Choose how M1 plays
 
-- **Time → Clock → Free** (default): M1 changes speed continuously from ¼× to 4×, including during a cut.
+- **Time → Clock → Free** (default): M1 changes speed continuously from ¼× to 4×. Synced middles keep their own duration.
 - **Time → Clock → any division**, **Sync M1 → Steps** (default): M1 snaps to the nearest Tracker division. At neutral Speed, set Clock to **2 steps** and sweep M1 left to right: **8 → 6 → 4 → 3 → 2 → 3/2 → 1 → 3/4 → 1/2** steps. At 120 BPM, centre is 250 ms. Halfway to the right is 125 ms. The duration is set on the next strike or held loop. The sweep stops at the ends of the Tracker list.
 - **Time → Sync M1 → Shape** with a division selected: keep the duration fixed. Turn M1 right to rush past the cue and slow down at the far end. The fader clicks stay in place.
 
 Use pattern CC A for M1 and CC F for M6. The Hands editor shows Speed against the saved Clock setting; the actual strike uses the macro-adjusted values.
 
-The selected division times **one complete gesture**, not one click. A two-step chirp and a two-step flare finish together. Each held loop takes the same time unless you set Repeat or change the timing while playing. A step is a sixteenth note, so at 120 BPM one step lasts 125 ms. The smallest fractions sound more like percussion than separate cuts. Sync follows tempo changes from the strike, not the song position. It does not delay your tap to the next grid line.
+The selected division times **one complete gesture**, not one click. A two-step chirp and a two-step flare finish together. Repeat sets the length of the held middle independently. A step is a sixteenth note, so at 120 BPM one step lasts 125 ms. The smallest fractions sound more like percussion than separate cuts. Sync follows tempo changes from the strike, not the song position. It does not delay your tap to the next grid line.
 
 ### Play the gaps
 

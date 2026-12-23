@@ -32,6 +32,7 @@ def strike(deck, config):
     deck.set(**{k: x for k, x in config.items() if k in deck.ids})
     if not config.get('hold'):
         return deck.hit(note, config.get('velocity', 110))
+    deck.set(Repeat=0)  # Follow: the comparison adds one natural orbit.
     return sustain(deck, note, 80)
 
 
