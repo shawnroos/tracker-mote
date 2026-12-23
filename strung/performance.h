@@ -23,6 +23,13 @@ public:
         int kind = int(shape[0] + .5f); // ADSR, AD, AR
         bool loop = shape[1] >= .5f;
         bool oneShot = kind == 1 && !loop;
+        // A live shape change can strand an AD in sustain, where it
+        // ignores note-off. Join its decay at the current amplitude.
+        if (stage == Sustain && kind == 1) {
+            enter(DecayStage);
+            phase = 1.f - level;
+        }
+        if (stage == DecayStage && kind == 2) enter(loop ? ReleaseStage : Sustain);
         if (!held && !oneShot && stage != ReleaseStage && stage != Idle) enter(ReleaseStage);
         // Carry leftover time across boundaries so a short loop keeps time.
         // Every repeating path includes at least one 10 ms stage.
@@ -60,7 +67,7 @@ class Lfo {
     }
     float sample(float x, int wave) const {
         switch (wave) {
-            case 0: return .5f + .5f * sine(x);
+            case 0: return .5f + .5f * controlSine(x);
             case 1: return 1.f - std::abs(2.f * x - 1.f);
             case 2: return x;
             case 3: return 1.f - x;
@@ -136,7 +143,7 @@ public:
         auto source = Source(int(p[ModSource] + .5f));
         auto target = Destination(int(p[ModDest] + .5f));
         if (source != Source::Off) {
-            float amount = p[ModDepth] * gesture.step(source, velocity, modulationHz(p[ModRate]) * dt, sine);
+            float amount = p[ModDepth] * gesture.step(source, velocity, modulationHz(p[ModRate]) * dt, controlSine);
             if (target == Destination::Level) trim += .8f * amount;
             else result.depth[int(target)] += amount;
         }

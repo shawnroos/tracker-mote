@@ -6,158 +6,10 @@
 #include <cstdint>
 #include "waveguide.h"
 #include "chord.h"
-#include "room.h"
+#include "bed.h"
 #include "performance.h"
 
 namespace strung {
-
-// A damped complex pole pair. Rotating both coordinates allows retuning while
-// the note rings without the energy jumps of a displacement-only recurrence.
-struct Mode {
-    float x = 0, y = 0, c = 0, s = 0;
-    void tune(float hz, float loss) {
-        float phase = hz / rate;
-        float gain = 1 - loss;
-        c = gain * sine(phase + .25f);
-        s = gain * sine(phase);
-    }
-    float step(float drive = 0) {
-        float next = c * x - s * y + drive;
-        y = s * x + c * y;
-        return x = next;
-    }
-};
-
-// Bridge force drives a single radiating shell, not one box per finger.
-// Losses are per sample. The signed weights describe flexure seen from
-// one listening position; neighbouring lobes needn't move in phase.
-struct Resonance { float hz, loss, level; };
-class Soundbox {
-    // Koto air and board: 84/99 Hz (Coaldrake). The other frequencies,
-    // decay rates and radiation weights are voicing choices, not IR data.
-    static constexpr Resonance wood[] = {
-        {84, .00035f, .81f}, {99, .00029f, .86f}, {164, .00052f, -.59f},
-        {228, .00067f, .50f}, {316, .00079f, -.46f}, {389, .0011f, .42f},
-        {485, .0013f, .37f}, {568, .0015f, -.34f}, {735, .0017f, .32f}
-    };
-    static constexpr Resonance skin[] = {
-        {211, .00078f, .45f}, {298, .00060f, .55f}, {376, .0012f, -.43f},
-        {516, .0014f, .73f}, {631, .0018f, .63f}, {747, .0021f, -.49f},
-        {898, .0024f, .56f}, {1075, .0029f, .50f}, {1390, .0038f, -.39f}
-    };
-    static_assert(std::size(wood) == std::size(skin));
-    std::array<Mode, std::size(wood)> modes{};
-    std::array<float, std::size(wood)> weights{};
-public:
-    void tune(bool sham, float size, float decay) {
-        // Move the whole family of modes together. Keep the modal state
-        // through knob changes and temper the drive on long, narrow peaks.
-        float scale = 1.f / sizeRatio(size);
-        float loss = 1.f / decayRatio(decay);
-        // Smaller, higher modes get less energy from the bridge pulse.
-        // Make up part of that loss without changing the decay time.
-        float drive = __builtin_sqrtf(std::min(1.f, loss)) * octaves(.5f - size);
-        for (size_t i = 0; i < modes.size(); ++i) {
-            const auto& m = sham ? skin[i] : wood[i];
-            modes[i].tune(m.hz * scale, m.loss * loss);
-            weights[i] = m.loss * m.level * drive;
-        }
-    }
-    float step(float force) {
-        float pressure = 0;
-        for (size_t i = 0; i < modes.size(); ++i)
-            pressure += modes[i].step(weights[i] * force);
-        return pressure;
-    }
-};
-
-// Instrument-wide body and sympathetic response. CE calls this once on
-// voice zero after summing all lanes, even during the final tail.
-class StringBed {
-    // D hira-joshi: the first and sixth strings share D4. A small difference
-    // in their tuning makes them beat. Honchoshi uses D3, G3 and D4.
-    static constexpr float koto[] = {293.66f, 146.83f, 196.f, 220.f, 233.08f, 293.66f,
-                                     311.13f, 392.f, 440.f, 466.16f, 587.33f, 622.25f, 784.f};
-    // Three open shamisen strings plus one upper mode each. For the bass
-    // use the third: the second already coincides with the open treble.
-    static constexpr float shamisen[] = {146.83f, 196.f, 293.66f, 440.49f, 392.f, 587.32f};
-    Soundbox box;
-    Room room;
-    std::array<Mode, 13> strings{};
-    bool skin = false;
-    float detune = -1, size = -1, bodyDecay = -1, choirDecay = -1;
-    float directGain = -1, shellGain = -1, choirDrive = 1;
-public:
-    void reset() {
-        room.reset();
-        box = {};
-        strings = {};
-        size = detune = directGain = -1;
-    }
-    void process(float* left, float* right, const Parameters& p) {
-        bool sham = p[Model] >= .5f;
-        if (sham != skin) reset();
-        skin = sham;
-        int n = skin ? 6 : 13;
-        if (size != p[BodySize] || bodyDecay != p[BodyDecay]) {
-            size = p[BodySize];
-            bodyDecay = p[BodyDecay];
-            box.tune(skin, size, bodyDecay);
-        }
-        if (detune != p[Drift] || choirDecay != p[ChoirDecay]) {
-            detune = p[Drift];
-            choirDecay = p[ChoirDecay];
-            float loss = 1.f / decayRatio(choirDecay);
-            choirDrive = __builtin_sqrtf(std::min(1.f, loss));
-            float spread = .00045f + .013f * detune * detune;
-            for (int i = 0; i < n; ++i) {
-                float hz = skin ? shamisen[i] : koto[i];
-                strings[i].tune(hz * (1 + (i % 2 ? spread : -spread)),
-                                ((skin ? .000155f : .000057f) + hz * .00000004f) * loss);
-            }
-        }
-        // The default shell averaged 11 dB (wood) / 10 dB (skin) below
-        // the direct path. Trim before soft limiting, then crossfade at
-        // constant power. A 50/50 knob now gives both paths equal weight.
-        float ratio = p[Balance];
-        float direct = ratio == 1 ? 0 : sine(.25f * (1.f - ratio));
-        float wet = ratio == 0 ? 0 : sine(.25f * ratio);
-        if (directGain < 0) { directGain = direct; shellGain = wet; }
-        float directStep = (direct - directGain) / block;
-        float shellStep = (wet - shellGain) / block;
-        for (int t = 0; t < block; ++t) {
-            // CE sums the two buses channel by channel without panning:
-            // L = direct radiation, R = bridge force. Decode to stereo here.
-            directGain += directStep;
-            shellGain += shellStep;
-            float shell = (skin ? 22.f : 32.f) * p[Body] * box.step(right[t]);
-            float sound = directGain * left[t] + shellGain * (shell / (1.f + std::abs(shell)));
-            float drive = sound * (skin ? .00020f : .000128f) * choirDrive;
-            float a = 0, b = 0;
-            for (int i = 0; i < n; ++i) {
-                float value = strings[i].step(drive);
-                if (i % 2) a += value;
-                else b += value;
-            }
-            left[t] = sound + p[Sympathy] * (a + .49f * b);
-            right[t] = sound + p[Sympathy] * (b + .49f * a);
-        }
-        directGain = direct;
-        shellGain = wet;
-        room.process(left, right, block, p[RoomMix]);
-        // Four coincident attacks can overload the sum even though each
-        // string is bounded. Round only the peaks, preserving stereo width.
-        for (int t = 0; t < block; ++t) {
-            float peak = std::max(std::abs(left[t]), std::abs(right[t]));
-            if (peak > .8f) {
-                float excess = peak - .8f;
-                float gain = (.8f + excess / (1.f + 5.f * excess)) / peak;
-                left[t] *= gain;
-                right[t] *= gain;
-            }
-        }
-    }
-};
 
 struct Instrument {
     float stiffness, damping, pick, snap;
@@ -230,11 +82,14 @@ public:
     explicit Voice(uint32_t index = 0) : lane(index) {
         for (int i = 0; i < count; ++i) p[i] = specs[i].initial;
     }
-    void set(int i, float v) { p[i] = std::clamp(v, specs[i].lo, specs[i].hi); }
+    void set(int i, float v) {
+        if (finiteValue(v)) p[i] = std::clamp(v, specs[i].lo, specs[i].hi);
+    }
     void resonate(StringBed& bed, float* left, float* right) const {
         bed.process(left, right, p);
     }
     bool active() const { return running; }
+    bool gated() const { return held; }
     bool humanized() const { return p[Humanize] != 0; }
     void reset() { sleep(); stroke = 0; performance = {}; }
     void release() {
@@ -248,9 +103,7 @@ public:
     }
 
     void pluck(int note, float strength, ChordBatch::Order order = {}) {
-        shamisen = p[Model] >= .5f;
-        model = &models[shamisen];
-        root = 440.f * octaves((note - 69.f) / 12.f);
+        root = 440.f * pitchRatio((note - 69.f) / 12.f);
         velocity = std::clamp(strength, 0.f, 1.f);
         rng = 0x152dd4u + note * 71u + ++stroke * 0x9e3779b9u + lane * 0x85ebca6bu;
         performance.start(p, note, rng ^ (rng >> 16));
@@ -335,7 +188,7 @@ private:
         crossMode = {};
         crossMode.x = feel * .27f * sine(harmonic * position * .5f) / harmonic;
         wood = {};
-        wood.tune(shamisen ? 324.f : 181.f, shamisen ? .0045f : .0023f);
+        wood.tune<controlSine>(shamisen ? 324.f : 181.f, shamisen ? .0045f : .0023f);
         stop = damper = shade = drag = 0;
         load = 0;
         impulseLevel = (.34f + .46f * velocity) * (.9f + .1f * gauge)
@@ -346,10 +199,10 @@ private:
             bridgeModes[i].tune(mode.hz, mode.loss);
         }
         bassString = bassOvertone = {};
-        bassString.tune(146.83f, .00016f);
-        bassOvertone.tune(440.49f, .00019f);
+        bassString.tune<controlSine>(146.83f, .00016f);
+        bassOvertone.tune<controlSine>(440.49f, .00019f);
         edge = {};
-        edge.tune(3270.f + 125.f * noise(), .048f);
+        edge.tune<controlSine>(3270.f + 125.f * noise(), .048f);
         impact = catchTime + int((shamisen ? 119 : 54) + (23.f + 22.f * feel) * noise());
         hit = pickNoise * model->pick * (.39f + velocity * velocity)
             * (hammer ? .05f : pull ? .17f : up ? .51f : 1.f);
@@ -382,9 +235,14 @@ public:
             wait -= start;
             if (start == block) return;
         }
-        const Motion offset = performance.tick(p, held, velocity, std::clamp(bpm, 1.f, 512.f), block - start);
+        const Motion offset = performance.tick(p, held, velocity,
+            finiteValue(bpm) ? std::clamp(bpm, 1.f, 512.f) : 120.f, block - start);
         if (offset.trigger) ++stroke;
-        if (!age || offset.trigger) excite(offset);
+        if (!age || offset.trigger) {
+            shamisen = p[Model] >= .5f;
+            model = &models[shamisen];
+            excite(offset);
+        }
         float vibrato = unit(p[Yuri] + offset(Destination::Yuri));
         float decay = unit(p[Decay] + offset(Destination::Decay));
         float nextLevel = offset.gain;
@@ -395,7 +253,7 @@ public:
         depth += .045f * ((held && age > rate / 9 ? vibrato : 0.f) - depth);
         tremble += trembleRate;
         if (tremble >= 1.f) tremble -= 1.f;
-        float yuri = .60f * depth * sine(tremble);
+        float yuri = .60f * depth * controlSine(tremble);
         float hz = std::clamp(root * octaves((push + bend + yuri) / 12.f), 6.f, 20000.f);
         // Above six samples per period the short loop would stop tracking
         // pitch. Hand off to the transverse fundamental before that point.
@@ -422,7 +280,7 @@ public:
         mute += .00005f * damping + .00155f * d2 * d2;
         float period = rate / hz;
         string.tune(period, octaves(-1.442695f * period * (loss + mute)), block - start, finger, point);
-        float fundamentalLoss = mute + finger * (1.f - sine(.25f + point));
+        float fundamentalLoss = mute + finger * (1.f - controlSine(.25f + point));
         float base = hz * .99945f;
         float separation = std::min(.03f * hz, beatHz(unit(p[BeatRate] + offset(Destination::BeatRate))));
         transverse.tune(base, .72f * loss + fundamentalLoss);

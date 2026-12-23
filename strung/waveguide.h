@@ -55,6 +55,9 @@ public:
     }
 
     void tune(float period, float gain, int frames, float pressure, float point) {
+        // A routed Trigger can keep a held string clocking indefinitely.
+        // Keep at least a full ring of history and the same write index.
+        if (head >= 2 * (mask + 1)) head -= mask + 1;
         period = std::clamp(period, 6.f, float(mask - 3));
         // Subtract the group delay of the symmetric loss filter (one sample)
         // and of the all-pass that stretches the high partials of a stiff string.
