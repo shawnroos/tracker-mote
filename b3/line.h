@@ -42,28 +42,49 @@ struct VibratoLine {
     };
     float coil[19]{}, capacitor[19]{};
 
-    void solve(float x, bool chorus, float* taps) {
+    static const Circuit& model() {
         static constexpr Circuit circuit{};
+        return circuit;
+    }
+
+    // Every section has state, but the scanner only reads two voltages
+    // at a time. Apply the divider and common return on read.
+    struct Taps {
+        float node[19], ground;
+        float operator[](int i) const {
+            return ground + model().node[i].divider * node[i];
+        }
+    };
+
+    void solve(float x, bool chorus, Taps& taps) {
+        const auto& circuit = model();
         float history = 0;
         for (int i=18; i>0; --i) {
             float offset = circuit.node[i].ratio * (coil[i] - capacitor[i] - history);
-            taps[i] = offset;
+            taps.node[i] = offset;
             history = coil[i] - offset;
         }
         // Vibrato shorts the return to ground. Chorus opens that switch;
         // the 22k return resistor mixes the dry signal back at every tap.
         constexpr float rc = 22000.f / z;
         float v = chorus ? (x - rc*history)/(1 + rc*circuit.admittance) : x;
-        float ground = x - v;
-        taps[0] = ground + circuit.node[0].divider*v;
+        taps.ground = x - v;
+        taps.node[0] = v;
         for (int i=1; i<=18; ++i) {
             const auto& p = circuit.node[i];
-            float next = p.ratio*v + taps[i];
+            float next = p.ratio*v + taps.node[i];
             coil[i] = (1-2*loss)*coil[i] + (2-2*loss)*(v-next);
             capacitor[i] = p.historyGain*next - capacitor[i];
-            taps[i] = ground + p.divider*next;
+            taps.node[i] = next;
             v = next;
         }
+    }
+
+    // Full impulse response for circuit measurements.
+    void solve(float x, bool chorus, float* output) {
+        Taps taps;
+        solve(x, chorus, taps);
+        for (int i=0; i<=18; ++i) output[i] = taps[i];
     }
 };
 } // namespace b3

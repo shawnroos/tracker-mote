@@ -8,7 +8,7 @@ struct Scanner {
     uint32_t phase = 0;
     int prior = -1;
 
-    static float read(int mode, float dry, const float* taps, unsigned position, float weight) {
+    static float read(int mode, float dry, const VibratoLine::Taps& taps, unsigned position, float weight) {
         if (!mode) return dry;
         // Automatic storage makes GCC 10 copy all 108 bytes on every sample.
         static constexpr int map[3][9] = {
@@ -33,7 +33,8 @@ struct Scanner {
             return;
         }
         for (int n=0; n<block; ++n) {
-            float taps[19], dry = samples[n];
+            VibratoLine::Taps taps;
+            float dry = samples[n];
             line.solve(dry,(mode ? mode : prior) > 3,taps);
             unsigned pos = phase >> 28;
             float t = float(phase & 0x0fffffffu) / 268435456.f;
