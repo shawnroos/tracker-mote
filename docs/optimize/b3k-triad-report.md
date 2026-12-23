@@ -2,7 +2,42 @@
 
 **Nine notes held in the shared ARM emulator. Not qualified on Tracker+.** Set the host allocations to B3K **2**, TINES **3**, BOW **3**. The plugin defaults did not change. Stock B3K loses one note at this allocation. The new B3K kept all three and reproduced the archived three-voice organ's stereo samples exactly on the tested material. No firmware or card changes.
 
-## Pressure follow-up (after the four trials)
+## Second round: contacts and scanner (df02401)
+
+**All 26 B3K presets used fewer peak instructions on this score.** The audio stayed at 44.1 kHz. The shared tests used the same TINES (d3e611d) and archived BOW in both runs. They do not test the other sessions' later changes.
+
+| Peak per 128 frames | Before (b0c7a71) | After | Saved |
+|---|---:|---:|---:|
+| B3K, three slots, default (selection metric) | 382,455 | 350,335 | 32,120 (8.40%) |
+| B3K, two slots, default | 383,093 | 350,977 | 32,116 (8.38%) |
+| B3K, two slots, Hot Gospel | 595,418 | 532,799 | 62,619 (10.52%) |
+| Nine notes, default | 904,883 | **868,378** | 36,505 (4.03%) |
+| Nine notes, Hot Gospel | 1,115,726 | **1,042,021** | 73,705 (6.61%) |
+| Nine notes, default with both peers from the archive | 908,078 | 871,679 | 36,399 (4.01%) |
+
+These are emulated ARM instructions for voice renders and shared post-processing, not hardware cycles. The original three-slot card image needed 441,844 instructions on the same default score. Compared with that image the cumulative reduction is 91,509 (20.71%). The original two-slot image could not play this score.
+
+Both B3K two-slot peaks now fall at release (block 128). Both nine-note peaks with the pinned peers fall at the chord change (block 64). The default rack used 346,588 B3K + 105,045 TINES + 416,745 BOW instructions there. Hot Gospel used 520,231 B3K with the same peers. Both racks held all nine notes, matched each engine's reference stereo hash and all 192 cost samples, used 390,496 arena bytes and 724 stack bytes, and made no real-time allocations. The extra space vs b0c7a71 was 64 arena bytes and 8 stack bytes. Even counting B3K MIDI, ownership and activity callbacks, the two-slot default peak fell from 393,125 to 356,620 and Hot Gospel from 603,172 to 534,297.
+
+### Three serial experiments
+
+The [profile](b3k-rate-profile.md) attributed costs on the original **two-slot block 64**. They were rough upper bounds, not forecasts of savings at a different peak. The following contributions come from the **three-slot** score, each against its immediate predecessor.
+
+1. **Keep 659afae.** The contact path cost about 85,417 instructions in the profile. [Spring intervals](../../b3/manual.h) change only at make, break, bounce or lift. Keep the click, level and ringing filters running every sample. Measured 382,455 → 355,450 (−27,005; two baseline runs, one candidate).
+2. **Keep df02401.** Scanner voltage conversion cost about 10,113. [Calculate voltages on read](../../b3/line.h) without dropping any of the 18 reactive sections or either circuit during a mode transition. Measured 355,450 → 350,335 (−5,115; one run per side).
+3. **Reject the cabinet cache.** It measured 342,325 and matched the default and Hot Gospel recordings. A live-control comparison first differed at block 33 starting in Run. Keep that comparison as a requirement for future changes. No cache or rotor interpolation is in the build.
+
+Two unchanged runs had zero spread. Both improvements cleared the absolute threshold of 0.02 instructions. Rebuilding and measuring the starting revision and winner once each reproduced their binaries, scores and hashes. No independent holdout: the same 192-block performance selected and confirmed the changes. There was no numeric speed target. The shared rack results are separate measurements, one per configuration. Shared post-processing still used 197,404 instructions at the three-slot peak; any further savings are unknown.
+
+### Verification and limits
+
+- The 26 patch files matched the archive byte for byte. All 4,992 bank blocks matched the pre-round stereo hashes, with no preset peak regressions. The separate archived three-slot comparison matched 1,248 blocks. Live control transitions matched 512 blocks against the pre-round build, starting both stopped and running. The first rack check mistakenly used Jazz Trio as the default audio reference. Their costs match but their volume differs. The complete rerun checked each against its own frozen recording.
+- Stress audio hashes matched. Four-voice and two-part peaks fell from 767,451 to 672,003 and 1,216,867 to 1,079,526 respectively. Native allocator and sanitizer tests, modulation, 324 packed pressure blocks and 36 interleaved chord changes passed.
+- **Two existing failures reproduced.** CE can suppress an identical pressure value after a third key joins (below). The release test still rejects Undertow's declared 410 ms tail. The separate declared-value check passed. This is not a green `make check`. BOW pattern loading and hardware deadlines remain unverified. Nothing installed.
+- Current B3K SHA-256: `c7f07e9995881323fe7174a0f86386ab84821ac5f63cb513c0dcfc73154088a3`. Local evidence: `build/triad/round2/` contains `final.log`, `confirmation.json`, `bank.json`, `default-rack.json`, `hot-rack.json`, `edges.py`, `gate3.log`, `visibility.log` and `release.log`. Ledger: `.context/compound-engineering/ce-optimize/b3k-triad/round2/experiment-log.yaml`.
+- Stopped at three experiments: two kept, one reverted. Not selected, inconclusive, censored, deferred, errors and timeouts: zero each. Experiment loop: 27 min 53 s elapsed, 7 min 3 s active. Including setup, slot waits and confirmation: about 60 min elapsed. No judge, new dependencies or paid services; estimated incremental cost $0, excluding unmetered interactive usage.
+
+## Pressure follow-up (before the second round)
 
 The original benchmark set Pressure In directly. CE's MIDI path missed pressure on the last held key in four of six release orders. On Tracker all events use source 0. CE removes all instances of that source from the slot receiving a note-off. B3K now routes intermediate releases away from the last subscribed slot, reserves it even when another slot renders its sound, and stores pressure on each key. A delivered pressure change reaches all held keys in the same part, not released tails. This follows CE's source-wide dispatch, not independent MIDI pressure channels. The plugin cannot see events CE suppresses on every slot.
 
@@ -10,7 +45,7 @@ The original benchmark set Pressure In directly. CE's MIDI path missed pressure 
 
 - [Native CE regression](../../b3/tests/part.cpp): all six release orders, repeated pressure, CC123, re-attack and a silent subscriber. The fixture uses CE's allocator with a test patch that models the bank's pressure mapping and change threshold. The original reproducer now has **0/6 misses**, **0/3 two-key differences**, and 36/36 interleaved chord changes pass. Separate ASan/UBSan checks covered multiple parts, stale offs, re-strike, resize, reset and patch reassignment.
 - Packed against the archived three-slot organ: 324 stereo blocks matched with pressure changes, repeats and 410 ms release tails. The 26-patch comparison (1,248 blocks), stress hashes and rack stereo hashes still match. The known Undertow test discrepancy below remains.
-- **Current candidate** SHA-256 `507faed1a74598568b8596a98980a7b7e33421b3581dc2a787101d3a9c266321`. Three-slot peak 382,455; two-slot triad 383,093; nine notes with stock peers 908,078; with optimized TINES and archived BOW **904,883** at block 64. Arena 390,432 bytes, stack 716 bytes, zero real-time allocations. Stress peaks: 767,451 (4) and 1,216,867 (2 × 2). Instruction counts, not cycles. No hardware run or installation.
+- **Pressure-fix baseline** SHA-256 `507faed1a74598568b8596a98980a7b7e33421b3581dc2a787101d3a9c266321`. Three-slot peak 382,455; two-slot triad 383,093; nine notes with stock peers 908,078; with optimized TINES and archived BOW **904,883** at block 64. Arena 390,432 bytes, stack 716 bytes, zero real-time allocations. Stress peaks: 767,451 (4) and 1,216,867 (2 × 2). Instruction counts, not cycles. No hardware run or installation.
 - Local evidence: `build/triad/pressure/validation.log`, `three/`, `stock-peers/`, `rack/` and `build/triad/host-followup/probe.log` (before). Figures and hashes below describe the **earlier optimization trials**, not the pressure fix.
 
 For the 26-preset workload and lower-rate analysis see [B3K rate profile](b3k-rate-profile.md).
@@ -21,7 +56,7 @@ With exactly two host voices, B3K keeps a third key with its own contacts, strik
 
 Two-slot parts now sustain an overlapping third note instead of stealing on the third attack. Patterns that relied on two-note stealing need explicit note-offs. Independent notes do not create a third host automation lane. Check live pressure after partial releases on hardware.
 
-## Packed ARM measurements
+## First round: packed ARM measurements (44fe7fd)
 
 Peak plugin render plus post instructions per 128 frames. Mono/stereo host mixing, MIDI dispatch, activity queries, host effects, UI and interrupts are outside this metric. Each row is a measured maximum of aligned blocks, not a sum of separate peaks.
 
@@ -45,14 +80,14 @@ B3K's scored peak fell **59,386 instructions (13.44%)**. The real two-slot path 
 
 At the final isolated peak, voices cost 179,986 and shared post-processing 202,472 instructions. Further DSP changes should be guided by device timing, especially for busy patches. The four-voice stress peak fell from the documented 826,925 to 767,439. **Two two-slot B3K parts increased from 1,093,796 to 1,216,795** under the replacement/tape stress sequence; overlaps can now sound six keys instead of four. The stress checks passed, but their per-lane ownership assertions alone cannot prove how many keys remain in the entire part.
 
-## Sound and routing checks
+### First-round sound and routing checks
 
 - Default patches, 44.1 kHz, 120 BPM, 192 × 128 frames. MIDI 48/55/64 at velocity 100, all off then 50/57/65 at block 64, all off at 128. Six pitches verified in isolation. Stock B3K in the rack held 55/64 and then 57/65. The final rack held both complete chords. All three instruments' individual stereo hashes matched their full three-note references. The test did not measure clipping at the device's master output.
 - CE InstrumentImpl native allocator with a fixture patch and ASan/UBSan: unequal velocities, six release orders, All Notes Off, reset and idle. Packed tests covered re-strike, fourth-key steal, stale note-off, sleep, part isolation and eight modulation routes.
 - All 26 patch files matched the original build byte for byte. Two-slot vs archived three-slot B3K matched across 1,248 additional stereo blocks with unequal velocities, macro moves, pressure input and varied release order.
 - **The unchanged release test still fails** on the original and final builds. [release.py:135](../../b3/tests/release.py#L135) requires zero Bloom and Release on every non-tape patch, but [Undertow](../../b3/presets.py#L87) declares 410 ms Release. A separate check using the declared values passed the bank, nanopb, macro, reload and legacy checks. The tracked assertion and patch data were not changed. Do not report a green `make check`.
 
-## Evidence and next check
+### First-round evidence and next check
 
 - [Triad fixture](../../b3/tests/triad.py) and [shared rack with stock peers](../../b3/tests/coexist.py). Use `--stock` only with the original B3K negative control. The second rack test used the same fixture with the expected TINES hash pinned to d3e611d, comparing all 192 TINES and BOW blocks to their separate traces.
 - Local evidence under `build/triad/`: `confirmed.json`, `confirm-4/trial-rack/`, `run-4/validation.log`, `run-4/release.log`, `original-release.log`, `host.cpp`, `compat.py` and `integration.py`. Original traces remain at the top level; final B3K trace is `run-4/triad/candidate/blocks.json`.
