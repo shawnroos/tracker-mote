@@ -1,8 +1,11 @@
 """Packed STRUNG regressions at the CE selection, key and envelope boundaries."""
+from hashlib import sha256
 import sys
 import unittest
 
+from emu.abi import MIDI_PITCH_BEND
 from emu.machine import Machine
+from measure import CHANNEL
 
 
 def reserve(m, remaining):
@@ -144,6 +147,81 @@ class Performance(unittest.TestCase):
         same, changed = take(0), take(1)
         self.assertEqual(same[:20], changed[:20])
         self.assertNotEqual(same[-1], changed[-1])
+
+    def contact_take(self, model, stroke):
+        m, v = self.m, self.v
+        m.audio('voice_reset', [v])
+        m.apply_defaults([v])
+        for name, value in [('Instrument', model), ('Stroke', stroke), ('Touch', 1),
+                            ('Pick noise', .93), ('Sawari', .84), ('Start bend', -7),
+                            ('Decay', .97), ('Release', .75), ('Damping', .17),
+                            ('Mute point', 1), ('Room', .37)]:
+            self.set(name, value)
+        pcm = sha256()
+        block = 0
+
+        def until(end):
+            nonlocal block
+            while block < end:
+                raw = m.render(v)
+                if block in (0, 18, 165):
+                    self.assertTrue(any(raw[0]), block)
+                for channel in (*raw, *m.post_process(v, *raw)):
+                    pcm.update(CHANNEL.pack(*channel))
+                block += 1
+
+        # The lift and scrape overlap, consuming the same random sequence.
+        m.note_on(v, 54, 19)
+        until(1)
+        m.note_off(v, 54)
+        until(18)
+        # Reuse the dirty ring. Change delay and finger position on both
+        # sides of the first wrap, then cross the head renormalization.
+        m.note_on(v, 1, 117)
+        for at, up in ((40, True), (79, False), (113, True), (149, False)):
+            until(at)
+            self.set('Mute point', 0 if up else 1)
+            self.set('Finger press', 4 if up else -4)
+            m.midi(v, MIDI_PITCH_BEND, pitch_bend=8191 if up else -8192)
+        until(153)
+        m.note_off(v, 1)
+        until(165)
+        # A very short delay with a clocked re-pluck.
+        self.set('Touch', 0 if stroke % 2 else .63)
+        self.set('Start bend', 7)
+        self.set('Damping', 1)
+        self.set('LFO 1 Rate', 17)
+        self.set('LFO 1 Wave', 4)
+        self.set('LFO 1 > Trigger', 1)
+        m.note_on(v, 123, 122)
+        until(256)
+        m.note_off(v, 123)
+        until(260)
+        return pcm.hexdigest()
+
+    def test_contact_history(self):
+        # Direct, force, left and right from the packed pre-optimization
+        # build at 68d4c0d. Rows are instrument IDs, columns are strokes.
+        expected = (
+            (
+                'c1c15c0268d4d9f03ef8c53491c9c5ccaeb1cb41bb4e23666c32a81bfd07bc5a',
+                '0c8b0c62a36277060f4810079551443057e6825d64f3fea4d6c7b6b39e62f7cc',
+                '071ab6f3212b59b09fdb37b273d5b667f971454f3bf46715b556b0edd813c2b9',
+                '357330945ee23f6d8462eb40e65e25e67a616ae17e42c3ba0910ace57dfc573b',
+                '185eeebbee665d78fceb93206add837090dbd760bd0c2f554a131a0f6c1ca3e4',
+            ),
+            (
+                'cfd495c2ab6ee07b56994a8208cbf20cd5b7937a55017bd8fa45d5d4670fbfc0',
+                'dd8302ddcb22567efb61a72188791f8550417e468b910d128c5c9be90c1c5df7',
+                'd1642125d17d139acd63a672f308b47010662f0ac2c02a22e19db3f447a398f7',
+                '3d7bc2ae144230b3b41766d68fac1eb291b301be6393aff1b73189689bd9d32b',
+                '7f82d91cf1294d6bfc74afb8afaff7548bc640e7bc03ebaddd41080ab248d38b',
+            ),
+        )
+        for model, row in enumerate(expected):
+            for stroke, digest in enumerate(row):
+                with self.subTest(model=model, stroke=stroke):
+                    self.assertEqual(self.contact_take(model, stroke), digest)
 
     def test_malformed_values_do_not_reach_dsp(self):
         m, v = self.m, self.v
