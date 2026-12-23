@@ -1,8 +1,10 @@
 """Exercise three packed ARM engines on one emulated M7, in CE's 8-slot budget.
 
 PYTHONPATH=b3:tools python b3/tests/coexist.py B3K.psyn before.zip OUT [--stock]
---stock is a negative control: the original two-slot organ must lose the oldest
-key. Without it, losing any key fails. Not a simulation of the UI or CPU clock.
+--pinned expects the optimized TINES in the peer archive. --hot loads Hot
+Gospel from B3K.zip beside the image. --stock is a negative control: the
+original two-slot organ must lose the oldest key. Without it, losing any key
+fails. Not a simulation of the UI or CPU clock.
 """
 import argparse
 from collections import Counter
@@ -14,6 +16,8 @@ from zipfile import ZipFile
 
 from emu.abi import ARENA_SIZE, BLOCK_SIZE, UC_HOOK_BLOCK
 from emu.firmware import load
+from patch_codec import decode_patch
+from presets import ENGINE, PATCHES
 from psyn_common import Header
 from triad import CHORDS, FRAME, Meter
 
@@ -34,28 +38,16 @@ PCM = {
     'BOW': '4df16c97e4c17d1a9f6731c0742b3d334bb04a8e65106709bbbd4ae91731447b',
 }
 MISSING_KEY = '8a24a5d3afc8c186865c565128d062707806f709983d963a25fde0af641fbdcb'
+PINNED_TINES = '1fb941b3042cd872a1d9cc22cbb140960a2618cb9c9ffb19b44d57d53d1fafa6'
 
 
-class Engine:
-    """Retain separate plugin APIs and patch values; share RAM, stack and host."""
-    def __init__(self, m, name, stock):
-        assert m.header.code_name == name and not m.reloc_stats['skipped']
-        self.sha = sha256(m.blob).hexdigest()
-        if name != 'B3K' or stock:
-            assert self.sha == STOCK[name], (name, self.sha)
+class Dispatch:
+    """CE slot selection for both the organ-only score and the full rack."""
+    def __init__(self, name, voices):
         self.name = name
-        self.context = (m.image_base, m.api, m.header, m.host_patch, m.patch_values, m.metadata)
-        self.voices = [m.create_voice(i) for i in range(SLOTS[name])]
-        m.apply_defaults(self.voices)
-        assert not any(map(m.is_active, self.voices))
-        self.order = list(self.voices)
-        self.costs = []
+        self.voices = voices
+        self.order = list(voices)
         self.quiet = 0
-        self.digest = sha256()
-        self.peak = 0.
-
-    def select(self, m):
-        m.image_base, m.api, m.header, m.host_patch, m.patch_values, m.metadata = self.context
 
     def owners(self, m, note):
         return [v for v in self.voices if m.audio('voice_handles_note', [v, note]) & 255]
@@ -81,6 +73,26 @@ class Engine:
         assert all(len(v) <= 1 for v in owners.values()), (self.name, owners)
         return [n for n, v in owners.items() if v]
 
+
+class Engine(Dispatch):
+    """Retain separate plugin APIs and patch values; share RAM, stack and host."""
+    def __init__(self, m, name, stock):
+        assert m.header.code_name == name and not m.reloc_stats['skipped']
+        self.sha = sha256(m.blob).hexdigest()
+        if name == 'B3K' and stock:
+            assert self.sha == STOCK[name], (name, self.sha)
+        self.context = (m.image_base, m.api, m.header, m.host_patch, m.patch_values, m.metadata)
+        self.voices = [m.create_voice(i) for i in range(SLOTS[name])]
+        m.apply_defaults(self.voices)
+        assert not any(map(m.is_active, self.voices))
+        super().__init__(name, self.voices)
+        self.costs = []
+        self.digest = sha256()
+        self.peak = 0.
+
+    def select(self, m):
+        m.image_base, m.api, m.header, m.host_patch, m.patch_values, m.metadata = self.context
+
     def render(self, m, block):
         m.cost = Counter()
         channels = m.stereo(self.voices) if self.quiet < 32 else ((0.,) * BLOCK_SIZE,) * 2
@@ -102,14 +114,15 @@ class Engine:
             self.digest.update(FRAME.pack(*channel))
 
 
-def open_rack(image, archive, stock):
+def open_rack(image, archive, stock, pinned=False):
     m = Meter(image)
     m.set_tempo(120)
     engines = [Engine(m, 'B3K', stock)]
     with ZipFile(archive) as z:
         for name in ('TINES', 'BOW'):
             m.blob = z.read(f'System/Synths/{name}.psyn')
-            assert sha256(m.blob).hexdigest() == STOCK[name]
+            expected = PINNED_TINES if pinned and name == 'TINES' else STOCK[name]
+            assert sha256(m.blob).hexdigest() == expected, name
             m.header = Header(m.blob)
             m.api, m.patch_values = {}, {}
             m.host_patch = m.host_alloc(64)
@@ -122,8 +135,20 @@ def open_rack(image, archive, stock):
     return m, engines
 
 
-def run(image, archive, stock):
-    m, engines = open_rack(image, archive, stock)
+def run(image, archive, stock, *, pinned=False, hot=False):
+    if stock and hot:
+        raise ValueError('the missing-key control requires the default patch')
+    m, engines = open_rack(image, archive, stock, pinned)
+    reference = dict(PCM, B3K=MISSING_KEY) if stock else PCM
+    if hot:
+        with ZipFile(image.with_suffix('.zip')) as z:
+            assert z.read(ENGINE) == image.read_bytes()
+            patch, tail = decode_patch(z.read(PATCHES + 'Hot Gospel.patch'))
+            assert not tail and len(patch['params']) == 70
+        engines[0].select(m)
+        for i, param in enumerate(patch['params'][:69]):
+            m.set_param(engines[0].voices, i, param['value'])
+        reference = dict(PCM, B3K='8f7b4e45f3eec6c7ec0d1df760d262f75ff38c65ce73730f92cc0eeaecb6fd13')
     allocated = m.arena.alloc_calls, m.arena.free_calls
     resident = m.arena.used()
     m.reset_stack_watermark()
@@ -178,9 +203,8 @@ def run(image, archive, stock):
         for v in reversed(e.voices):
             m.destroy_voice(v)
     assert not m.violations and not m.forbidden_calls
-    expected = dict(PCM, B3K=MISSING_KEY) if stock else PCM
     for name, engine in report['engines'].items():
-        assert engine['audio_sha256'] == expected[name], (name, 'stereo mismatch', engine)
+        assert engine['audio_sha256'] == reference[name], (name, 'stereo mismatch', engine)
     return report, dict(total=combined, **{e.name: e.costs for e in engines})
 
 
@@ -192,8 +216,10 @@ if __name__ == '__main__':
     p.add_argument('archive', type=Path)
     p.add_argument('out', type=Path)
     p.add_argument('--stock', action='store_true', help='expect the known missing key')
+    p.add_argument('--pinned', action='store_true')
+    p.add_argument('--hot', action='store_true')
     args = p.parse_args()
-    summary, blocks = run(args.image, args.archive, args.stock)
+    summary, blocks = run(args.image, args.archive, args.stock, pinned=args.pinned, hot=args.hot)
     args.out.mkdir(parents=True, exist_ok=True)
     for name, data in [('blocks', blocks), ('report', summary)]:
         path = args.out / f'{name}.json'

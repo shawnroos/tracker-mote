@@ -2,6 +2,29 @@
 
 **Nine notes held in the shared ARM emulator. Not qualified on Tracker+.** Set the host allocations to B3K **2**, TINES **3**, BOW **3**. The plugin defaults did not change. Stock B3K loses one note at this allocation. The new B3K kept all three and reproduced the archived three-voice organ's stereo samples exactly on the tested material. No firmware or card changes.
 
+## Review fixes (a6d8442)
+
+The [keyboard](../../b3/keyboard.h) owns up to four keys, including each key's contact state, strike order, modulation and pressure. Changing between two and three host slots changes the MIDI routes, not the chord. The two-slot organ still sums the third key last, before the shared cabinet.
+
+The four [CE allocator regressions](../../b3/tests/routing.cpp) failed on 760dd2e and passed after the fix. Growing from two slots now keeps the third note and the pressure subscription on a surviving note. Shrinking from three keeps the strike order. Changing Pressure In during a chord sets the default for the next key. A new key does not inherit another key's live pressure.
+
+**`make -C b3 check` passed.** The release test now verifies each preset's declared envelope separately from the three tape controls. Undertow still has a 410 ms release. All 26 patch files match the archive byte for byte. The [packed tests](../../b3/tests/packed.py) compare 4,992 bank blocks, 1,248 expression blocks, 512 live-edit blocks and 324 pressure blocks to frozen stereo recordings. A separate packed comparison matched an uninterrupted three-slot performance through growth, shrink and release. Both stress hashes matched. Direct SDK note-offs must release the pitch even when CE would have routed the event to another slot.
+
+| Emulated ARM peak per 128 frames | Before review | After fixes |
+|---|---:|---:|
+| B3K default, three slots | 350,335 | 350,350 |
+| B3K default, two slots | 350,977 | 350,985 |
+| B3K Hot Gospel, two slots | 532,799 | 532,807 |
+| Default rack, pinned TINES and archived BOW | 868,378 | 868,390 |
+| Hot Gospel rack, same peers | 1,042,021 | 1,042,033 |
+| Default rack, both peers archived | 871,679 | 871,691 |
+
+The [rack check](../../b3/tests/coexist.py) rejected a binary with the third key muted despite correct note ownership. All three intact racks held nine notes, matched the per-engine stereo references and matched all 192 aligned cost samples against the separate engine traces. The pinned racks used 413,696 of 1,966,080 arena bytes (+23,200), 724 stack bytes and zero real-time allocations. These are instruction counts, not hardware cycles.
+
+Run `PYTHONPATH=b3:tools python b3/tests/coexist.py build/b3/B3K.psyn PEERS.zip OUT` with the archived peer images. Use `--pinned` for an archive containing TINES d3e611d instead, and add `--hot` for Hot Gospel. The separate `build/b3/routing --strict-repeat` test still fails on the [CE cache case](#pressure-follow-up-before-the-second-round). CE cannot deliver a pressure update through a slot it has destroyed, either. Hardware timing and BOW pattern loading remain unverified. Nothing installed.
+
+B3K SHA-256: `bd998216e7a6eaa24fcc74ad8626fa8b141226aaff1d89100efff2448c9cf954`. Local evidence: `build/triad/review-fixes/{red.log,final.log,final/}`. The following sections record earlier builds.
+
 ## Second round: contacts and scanner (df02401)
 
 **All 26 B3K presets used fewer peak instructions on this score.** The audio stayed at 44.1 kHz. The shared tests used the same TINES (d3e611d) and archived BOW in both runs. They do not test the other sessions' later changes.
@@ -34,7 +57,7 @@ Two unchanged runs had zero spread. Both improvements cleared the absolute thres
 - The 26 patch files matched the archive byte for byte. All 4,992 bank blocks matched the pre-round stereo hashes, with no preset peak regressions. The separate archived three-slot comparison matched 1,248 blocks. Live control transitions matched 512 blocks against the pre-round build, starting both stopped and running. The first rack check mistakenly used Jazz Trio as the default audio reference. Their costs match but their volume differs. The complete rerun checked each against its own frozen recording.
 - Stress audio hashes matched. Four-voice and two-part peaks fell from 767,451 to 672,003 and 1,216,867 to 1,079,526 respectively. Native allocator and sanitizer tests, modulation, 324 packed pressure blocks and 36 interleaved chord changes passed.
 - **Two existing failures reproduced.** CE can suppress an identical pressure value after a third key joins (below). The release test still rejects Undertow's declared 410 ms tail. The separate declared-value check passed. This is not a green `make check`. BOW pattern loading and hardware deadlines remain unverified. Nothing installed.
-- Current B3K SHA-256: `c7f07e9995881323fe7174a0f86386ab84821ac5f63cb513c0dcfc73154088a3`. Local evidence: `build/triad/round2/` contains `final.log`, `confirmation.json`, `bank.json`, `default-rack.json`, `hot-rack.json`, `edges.py`, `gate3.log`, `visibility.log` and `release.log`. Ledger: `.context/compound-engineering/ce-optimize/b3k-triad/round2/experiment-log.yaml`.
+- Second-round B3K SHA-256: `c7f07e9995881323fe7174a0f86386ab84821ac5f63cb513c0dcfc73154088a3`. Local evidence: `build/triad/round2/` contains `final.log`, `confirmation.json`, `bank.json`, `default-rack.json`, `hot-rack.json`, `edges.py`, `gate3.log`, `visibility.log` and `release.log`. Ledger: `.context/compound-engineering/ce-optimize/b3k-triad/round2/experiment-log.yaml`.
 - Stopped at three experiments: two kept, one reverted. Not selected, inconclusive, censored, deferred, errors and timeouts: zero each. Experiment loop: 27 min 53 s elapsed, 7 min 3 s active. Including setup, slot waits and confirmation: about 60 min elapsed. No judge, new dependencies or paid services; estimated incremental cost $0, excluding unmetered interactive usage.
 
 ## Pressure follow-up (before the second round)
@@ -85,7 +108,7 @@ At the final isolated peak, voices cost 179,986 and shared post-processing 202,4
 - Default patches, 44.1 kHz, 120 BPM, 192 × 128 frames. MIDI 48/55/64 at velocity 100, all off then 50/57/65 at block 64, all off at 128. Six pitches verified in isolation. Stock B3K in the rack held 55/64 and then 57/65. The final rack held both complete chords. All three instruments' individual stereo hashes matched their full three-note references. The test did not measure clipping at the device's master output.
 - CE InstrumentImpl native allocator with a fixture patch and ASan/UBSan: unequal velocities, six release orders, All Notes Off, reset and idle. Packed tests covered re-strike, fourth-key steal, stale note-off, sleep, part isolation and eight modulation routes.
 - All 26 patch files matched the original build byte for byte. Two-slot vs archived three-slot B3K matched across 1,248 additional stereo blocks with unequal velocities, macro moves, pressure input and varied release order.
-- **The unchanged release test still fails** on the original and final builds. [release.py:135](../../b3/tests/release.py#L135) requires zero Bloom and Release on every non-tape patch, but [Undertow](../../b3/presets.py#L87) declares 410 ms Release. A separate check using the declared values passed the bank, nanopb, macro, reload and legacy checks. The tracked assertion and patch data were not changed. Do not report a green `make check`.
+- **The release test failed** on both first-round builds. [release.py:135](../../b3/tests/release.py#L135) requires zero Bloom and Release on every non-tape patch, but [Undertow](../../b3/presets.py#L87) declares 410 ms Release. A separate check using the declared values passed the bank, nanopb, macro, reload and legacy checks. At that point the tracked assertion and patch data had not changed, and `make check` was not green.
 
 ### First-round evidence and next check
 

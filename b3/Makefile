@@ -11,9 +11,9 @@ HOST := clang++ -std=gnu++20 -O1 -Wall -Wextra -fsanitize=address,undefined -fno
 export PYTHONDONTWRITEBYTECODE := 1
 export PYTHONPATH := $(ROOT)/b3:$(ROOT)/tools
 
-.PHONY: character-demo all test verify-arm audition check verify-release bank demo stress tape-demo sweep-demo human-demo mod-demo verify-mod
+.PHONY: character-demo all test verify-arm verify-packed audition check verify-release bank demo stress tape-demo sweep-demo human-demo mod-demo verify-mod
 all: $(OUT)/B3K.psyn
-check: test verify-arm verify-release verify-mod stress
+check: test verify-arm verify-release verify-mod stress verify-packed
 
 $(OUT):
 	mkdir -p $@
@@ -74,6 +74,9 @@ $(OUT)/B3K.zip: $(OUT)/B3K.psyn presets.py release.py device.py $(ROOT)/tools/pa
 	$(PY) release.py $< $@
 
 bank: $(OUT)/B3K.zip
+
+verify-packed: $(OUT)/B3K.zip
+	$(PY) tests/packed.py $<
 
 verify-mod: $(OUT)/B3K.zip $(OUT)/decoder
 	$(PY) tests/mod.py $< $(OUT)/decoder

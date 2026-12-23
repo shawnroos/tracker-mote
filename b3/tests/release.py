@@ -131,10 +131,11 @@ def test(archive, decoder, tmp):
             sweep = patch['macros'][3]
             assert not sweep['bipolar'] and sweep['modifiersCount'] == 1
             assert sweep['modifiers'][0] == {'paramId':33,'amount':1.}
+            # Bloom and release are envelope controls, independent of tape.
+            assert values[26:28] == [sound.bloom_ms, sound.release_ms], name
             if sound.tape is None:
-                assert values[26:31] == [0]*5
+                assert values[28:31] == [0]*3, name
             else:
-                assert values[26:28] == [sound.bloom_ms,sound.release_ms]
                 assert all(math.isclose(values[i],v,abs_tol=1e-6) for i,v in enumerate(sound.tape,28))
             audio = phrase(a, patch)
             assert max(map(abs,audio)) > .02 and audio not in sounds, name

@@ -67,7 +67,11 @@ def run(image, patch, lanes):
                 digest.update(frame.pack(*channel))
         assert m.instructions == sum(m.cost.values()) > 0
         assert m.cost['voice_render_audio'] and m.cost['voice_render_post_process']
-        rows.append((label, m.instructions, m.cost))
+        rows.append((label, m.instructions, m.cost.copy()))
+        # Direct SDK callers send offs back to the attack slot, not always
+        # the slot CE would select after pressure subscriptions move.
+        for note in lift:
+            assert not any(m.audio('voice_handles_note', [v, note]) & 255 for v in voices), (label, note)
 
     chord = [40, 52, 59, 64]
     replacement = [43, 55, 62, 67]
@@ -112,6 +116,9 @@ def run(image, patch, lanes):
     for p in parts:
         p.close()
     assert not m.violations and not m.forbidden_calls
+    reference = {4: '0d79306ff270af77e3a2050d4bd1b1786ef8137f54e59220124688e04d173192',
+                 2: '8fea17a1c6a0c5fd84451f4666f71f77dd2a9e0eb3ba8f3cf03d2ff8c13b81bb'}
+    assert digest.hexdigest() == reference[lanes], ('stress stereo', lanes, digest.hexdigest())
     print(f'{len(parts)} x {lanes} voices: {m.arena.peak} B peak, audio SHA256 {digest.hexdigest()}')
     for label in dict.fromkeys(r[0] for r in rows):
         group = [row for row in rows if row[0] == label]
