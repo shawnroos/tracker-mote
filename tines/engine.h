@@ -206,7 +206,10 @@ public:
         overtone.tune(modes.ringRatio * f, modes.ringTime * ring);
         tip.tune(modes.clangRatio * f, modes.clangTime * (1.f + .4f * balance));
         float balanceStep = (balance - tineBalance) / block;
-        key.tune(320.f + f * .24f, .009f);
+        // The key knock decays in 9 ms. Once the hammer has separated and
+        // the mode is below -140 dB, nothing can excite it until the next strike.
+        const bool keyRinging = striker.remaining || key.v*key.v + key.x*key.x > 1.e-14f;
+        if (keyRinging) key.tune(320.f + f * .24f, .009f);
         // Leave bandwidth for sidebands at the nonlinear pickup.
         auto rolloff = [](float hz) { return std::clamp((14500.f - hz) / 5500.f, 0.f, 1.f); };
         float ringGain = hammer * modes.ringLevel * (.42f + .65f * strength) * rolloff(modes.ringRatio * f);
@@ -280,7 +283,7 @@ public:
             float z = bias.next() + reach * gate * x;
             float r = 1.f + z*z;
             float voltage = pickupGain * u * z / (r*r);
-            float knock = .37f * p[Knock] * key.step(force);
+            float knock = keyRinging ? .37f * p[Knock] * key.step(force) : 0.f;
             // Follow the strike even on release: a fixed mechanical floor
             // can make the return louder than a pianissimo note.
             float input = (strength * gate * (voltage + knock)
