@@ -68,20 +68,28 @@ struct Action {
     }
     float step(float velocity, float grip, float upLevel, float downLevel) {
         if (delay < 0 && knock == 0.f) return 0;
-        float hit = 0;
-        if (delay > 0 && --delay == 0) {
-            // Contact near the fastest part of a cycle makes more noise.
-            hit = returnHit = .32f + .68f * std::min(1.f, std::abs(velocity));
-        }
-        if (delay == 0) pressure += (.002f + .013f * grip) * (1.f - pressure);
         rng = 1664525u * rng + 1013904223u;
         float white = float(rng >> 8) * (1.f / 8388608.f) - 1.f;
         noise += .23f * (white - noise);
-        knock *= .992f;
-        if (knock < .0001f) knock = 0;  // don't restart the spent attack on key-up
+        float attack = 0;
+        if (knock > 0.f) {
+            knock *= .992f;
+            if (knock < .0001f) knock = 0;
+            attack = downLevel * knock * noise * .43f;
+        }
+
+        // The rail starts at rest and receives its only impulse on contact.
+        // Keep clocking the shared noise while the damper travels.
+        if (delay < 0) return attack;
+        float hit = 0;
+        if (delay > 0) {
+            if (--delay > 0) return attack;
+            // Contact near the fastest part of a cycle makes more noise.
+            hit = returnHit = .32f + .68f * std::min(1.f, std::abs(velocity));
+        }
+        pressure += (.002f + .013f * grip) * (1.f - pressure);
         returnHit *= .996f;
-        return downLevel * knock * noise * .43f +
-               upLevel * (.27f * rail.step(hit) + .46f * returnHit * noise);
+        return attack + upLevel * (.27f * rail.step(hit) + .46f * returnHit * noise);
     }
 };
 
