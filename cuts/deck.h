@@ -226,9 +226,10 @@ private:
         } else if (cut == Play) {
             // Lower C# plays the file once. The upper version slips a short
             // section first, leaving a remainder for the release at 1x.
-            span = playThrough ? std::min(available + 1, hz * travelSeconds(value[Travel])) : available + 1;
-            endOffset = span - 1;
-            const float seconds = playThrough ? span / hz : (available + 1) / hz;
+            const float length = (marked && reverse ? start : available) + 1;
+            span = playThrough ? std::min(length, hz * travelSeconds(value[Travel])) : length;
+            endOffset = marked ? 0 : span - 1;
+            const float seconds = span / hz;
             frames = std::max(32.f, rate * seconds);
         } else {
             const float room = marked ? std::max(start, available) : available;
@@ -272,12 +273,13 @@ private:
         middle = alternate = tail.playing = false;
         source = s;
         markMode = choice(Start);
-        marked = markMode && hasMarkedStroke(cut);
         audition = markMode && audition;
+        marked = markMode && !audition;
         if (audition) cut = Play;
         remaining = audition ? 1 : choice(Passes);
         split = value[Push];
-        const auto join = marked ? Join{markedTurn(cut, split), false} : insertion(cut, split);
+        const bool specialTurn = marked && (cut == Baby || cut == Chirp || cut == Crab);
+        const auto join = specialTurn ? Join{markedTurn(cut, split), false} : insertion(cut, split);
         turn = uint32_t(join.phase * 4294967296.f);
         movingJoin = join.moving;
         reverse = !audition && choice(Reverse);

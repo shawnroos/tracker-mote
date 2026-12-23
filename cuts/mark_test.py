@@ -3,11 +3,13 @@ import struct
 import sys
 
 from anchor import crossings
-from audition import Deck, RATE
+from audition import BLOCK_SIZE, Deck, RATE
 from perform import PERIOD, duration, sustain
 
 
-NOTES = (60, 66, 70)
+NOTES = range(60, 84)
+PULLS = (62, 74)
+TURNS = {60: .275, 65: .375, 66: .41, 70: .8, 77: 2.5/6, 78: 2/3}
 LEVEL = 24000
 
 
@@ -34,12 +36,25 @@ def test(image):
     probe(deck, RATE)
     deck.set(Clock=13, Start=1, Feel=.55)
     assert m.format_param(deck.ids['Mark'], .32) == '0.320 s'
+    taps, loops = set(), set()
     for note in NOTES:
         tap = deck.hit(note)
         held = sustain(deck, note, 175)
         duration(held[0], 3*PERIOD)
         assert tap[0][:1200] == held[0][:1200]
-        assert abs(position(tap, 0)) < .02 and position(tap, 1) > .05
+        sign = -1 if note in PULLS else 1
+        assert abs(position(tap, 0)) < .02 and sign*position(tap, 1) > .01, note
+        taps.add(tuple(tap[1][:PERIOD]))
+        loops.add(tuple(held[1][PERIOD:2*PERIOD]))
+        # A cycle in the middle must actually pass the mark at an open
+        # gate, including on one-way strokes that reset in silence.
+        # Align to the turn, not to note-on: alternating Feel can push
+        # both adjacent crossings outside a note-aligned one-period slice.
+        first = round(TURNS.get(note, .5) * PERIOD)
+        for start in (first, first + PERIOD):
+            closest = min(abs(position(held, i)) for i in range(start, start+PERIOD)
+                          if held[0][i] > .01)
+            assert closest < 12, (note, start, closest)
         if note == 70:
             # Crab winds back with the gate closed. Measure each first
             # opening directly; the previous sample has no position signal.
@@ -48,18 +63,21 @@ def test(image):
             assert len(openings) == 11, openings  # first tap at 0 + three + two rolls
             for i in (openings[3], openings[7]):
                 assert 0 <= position(held, i) < 2, (note, i, position(held, i))
-        else:
+        elif note in (60, 66):
             repeat = [way for ms, way in crossings(held) if 210 < ms < 550]
             assert set(repeat) == {'+', '-'}, (note, repeat)
         deck.set(Exit=1)
         thru = sustain(deck, note+24, 175)
         duration(thru[0], 3*PERIOD + round(.68*RATE))
-        assert thru[0][:3*PERIOD] == held[0][:3*PERIOD]
+        assert abs(position(thru, 0)) < .02, note
+        if note != 73:  # Slip uses a shorter stroke
+            assert thru[0][:3*PERIOD] == held[0][:3*PERIOD], note
         assert abs(position(thru, 3*PERIOD+200) - 200) < 2
         deck.set(Exit=0)
         release = deck.hit(note+24)
         assert 0 < position(release, PERIOD+200) < 40
-    print('Shared mark: frame 0 audible; held recrossings, Release and Drop OK')
+    assert len(taps) == len(loops) == 24, (len(taps), len(loops))
+    print('24 distinct marked gestures and middles, 48 audible starts, recrossings, Release and Drop OK')
 
     for hz in (22050, 44100, 48000):
         probe(deck, hz, 'before')
@@ -70,7 +88,8 @@ def test(image):
             for note in NOTES:
                 pair = deck.hit(note)
                 assert abs(position(pair, 0)) < .03, (hz, note, mode)
-                assert position(pair, 1) * (-1 if rev else 1) > 0, (hz, note, mode)
+                direction = -1 if (note in PULLS) != bool(rev) else 1
+                assert position(pair, 1) * direction > 0, (hz, note, mode)
         # Fine is in source time, even at non-native rates. B audition
         # ignores reverse, speed, space, passes and the short sync clock.
         deck.set(Passes=3)
@@ -85,20 +104,23 @@ def test(image):
 
     m.apply_defaults([deck.voice])
     probe(deck, RATE)
-    for note in range(60, 84):
-        if note in NOTES:
-            continue
-        deck.set(Start=0, Fine=0)
-        before = deck.hit(note)
-        deck.set(Start=1)
-        assert before == deck.hit(note), note
+    deck.set(Start=1, Clock=13, Repeat=16, Feel=.65)
+    for note in NOTES:
+        # Lift during the second independent 1-step cycle, regardless of
+        # the gesture's splice (27.5% to 80% of a two-step gesture).
+        splice = TURNS.get(note, .5)
+        blocks = round((splice+.75)*PERIOD/BLOCK_SIZE)
+        pair = sustain(deck, note, blocks)
+        duration(pair[0], 2*PERIOD)
+        assert abs(position(pair, 0)) < .02
+        assert max(pair[0][round(splice*PERIOD):round((splice+1)*PERIOD)]) > .1, note
     for guard in ('before', 'after'):
         m.set_sample(struct.pack('<2h', 16000, -16000), 1, 48000, guard=guard)
         for mark, fine in ((0, -100), (1, 100)):
             deck.set(Clock=29, Mark=mark, Fine=fine, Reverse=mark)
             for note in NOTES:
                 sustain(deck, note+24, 8)
-    print('Other 21 taps unchanged, guarded two-frame WAV at both limits OK')
+    print('Independent sixteenth-note middles, guarded two-frame WAV at both limits OK')
 
 
 if __name__ == '__main__':

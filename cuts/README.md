@@ -6,13 +6,15 @@ A tap plays the whole move. The next note takes over the deck. Velocity controls
 
 ## Put the attack on the beat
 
-Set **Deck → Start → Mark**. This prototype changes Baby (60/84), Chirp (66/90) and Crab (70/94). The default **Cue** setting keeps the original bank.
+Set **Deck → Start → Mark**. All 24 scratches and their play-through partners now open on the same source frame. Leave Start on **Cue** for the original window-based bank.
 
 1. Hold **B · 59**, just below Baby. It repeats up to 200 ms of the WAV at its original speed. Clock, Space and Reverse do not affect this preview.
 2. Move **M3 Mark** until you hear the start of the syllable or hit. Use **Deck → Fine** (±100 ms) to adjust the position. The preview picks up changes on each repeat. The Deck Mark readout shows the saved position in seconds, including Fine. Leave M3 at neutral when editing the saved value.
 3. Play Baby, Chirp and Crab without moving the mark. The needle starts at the marked sound on note-on. Baby pulls back across it, Chirp hides the turn, and Crab opens its first finger there and resets in silence. Travel and Push change the approach on subsequent strokes, not the first attack.
 
-The upper partners return to the mark for **Release** (accelerate) and **Drop** (normal speed). **Transient** still looks for the next attack. The other 21 techniques treat the adjusted position as the start of their usual window. Fine and the B preview apply only in Mark mode.
+The upper partners return to the mark for **Release** (accelerate) and **Drop** (normal speed). **Transient** still looks for the next attack. Fine and the B preview apply only in Mark mode.
+
+Try **Backward** or **Backspin**. These start on the mark and move into the audio **before** it. Choose a mark with sound on both sides. Beyond a file edge the stylus goes silent. Reverse flips the scratch direction around the mark, not the direction of the playback tail.
 
 For a groove comparison, run `PYTHONPATH=tools python cuts/beat.py build/cuts/CUTS.psyn vocal.wav 1.725` after building. Replace 1.725 with the attack time in seconds in a 44.1 kHz 16-bit vocal. Leave at least 320 ms before it and 680 ms after it. In `mark-beat.wav` and `mark-dry.wav` each pair plays one bar with a separate lead-in per cut, then one bar with a shared mark. Baby at 0:00, Chirp at 0:04, Crab at 0:08, then two bars together in Mark mode at 0:12.
 
@@ -70,7 +72,7 @@ Run `make -C cuts perform` for two comparisons. In `build/cuts/hold.wav`, each g
 - **Orbits, Transform and Tear Flare** keep their click or tap patterns over shorter travel.
 - **Forward, Backward, Stab, Chop, Backspin and Brake** reset the record behind a closed fader. Stab doubles up. **Hydroplane** catches seven times per loop.
 - **Crab** plays one four-finger roll. **Twiddle** plays two pairs. **3+3+2** keeps the same accents as the record changes direction.
-- **Play (73)** loops the middle half of the remaining WAV forward. **Slip (97)** uses a shorter section set by Travel before playing out. Use Drop to hear the whole word again.
+- **Play (73)** loops the middle half of the remaining WAV in Cue, or returns to the marked beginning in Mark. **Slip (97)** uses a shorter section set by Travel before playing out. Use Drop to hear the whole word again.
 
 ## Six macros
 
@@ -91,7 +93,7 @@ Run `make -C cuts perform` for two comparisons. In `build/cuts/hold.wav`, each g
 
 Use pattern CC A for M1 and CC F for M6. The Hands editor shows Speed against the saved Clock setting; the actual strike uses the macro-adjusted values.
 
-The selected division times **one complete gesture**, not one click. A two-step chirp and a two-step flare finish together. Each repeat takes the same number of steps. A step is a sixteenth note, so at 120 BPM one step lasts 125 ms. The smallest fractions sound more like percussion than separate cuts. Sync follows tempo changes from the strike, not the song position. It does not delay your tap to the next grid line.
+The selected division times **one complete gesture**, not one click. A two-step chirp and a two-step flare finish together. Each held loop takes the same time unless you set Repeat or change the timing while playing. A step is a sixteenth note, so at 120 BPM one step lasts 125 ms. The smallest fractions sound more like percussion than separate cuts. Sync follows tempo changes from the strike, not the song position. It does not delay your tap to the next grid line.
 
 ### Play the gaps
 
@@ -106,6 +108,10 @@ Space and Volume respond during playback. Speed responds live in Free and Shape.
 After `make -C cuts demo`, open `build/cuts/routine.wav` for four bars at 96 BPM or `build/cuts/keys.wav` for the dry vowel at 0:00, classics at 0:01–0:12 and variations at 0:13–0:24. The routine adds drums. `build/cuts/space.wav` plays Orbit, Baby, Tear and Transform at 0%, 50% and 95% Space.
 
 Run `make -C cuts orbit` and open `build/cuts/orbit.html` for an A/B comparison of Free, Steps and Shape on the same one-click orbit.
+
+## Compare hold speeds
+
+Run `PYTHONPATH=tools python cuts/repeat_demo.py build/cuts/CUTS.psyn vocal.wav 1.725 build/cuts/repeats` with the same source format and attack time as the groove comparison. Each of the 24 WAVs uses the same mark. At 0:00 hear a normal and slow tap. At 0:02 the middle repeats in eighths, at 0:04 in sixteenths. At 0:06 a single note switches from eighths through sixteenths to thirty-seconds. At 0:08 drums come in and the upper key drops into the vocal.
 
 ## Audition your own stems
 
