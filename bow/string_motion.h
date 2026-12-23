@@ -6,7 +6,7 @@ namespace bow {
 // on a new string so that note-on need not clear two large delay buffers.
 struct Line {
     static constexpr unsigned mask = 2047;
-    float wave[mask + 1]{};
+    float wave[mask + 1]; // age bounds both reads, including the interpolation tap.
     float read(unsigned head, unsigned age, float lag) const {
         const unsigned n = static_cast<unsigned>(lag);
         if (age < n) return 0;

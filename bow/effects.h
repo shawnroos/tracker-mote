@@ -6,7 +6,7 @@ namespace bow {
 // Per-voice insert, downstream of the physical model. Keep the direct
 // signal centred: both widening effects contribute only to the sides.
 struct Effects {
-    float history[1024]{};
+    float history[1024]; // tap() requires both samples to have been written.
     unsigned head = 0, age = 0;
     float bass = 0, phase = 0, pulse = 0, warmthL = 0, warmthR = 0;
 

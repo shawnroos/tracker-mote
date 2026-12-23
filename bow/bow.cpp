@@ -1,149 +1,130 @@
-// Tracker CE bridge for BOW. All voice state lives in the host voice arena.
-#include "psyn/psyn_cpp_bridge.h"
-#include "PolySynth/sdk/SynthVoiceSDK.h"
+// BOW uses the CE C ABI directly: one checked slot per voice, no patch
+// proxy. CE sends the final macro-adjusted values through on_param_change.
 #include "engine.h"
+#include "metadata.h"
+#include <algorithm>
+#include <new>
 
-namespace polysynth {
-enum class BowId : int { First = 0, Last = bow::Count - 1 };
+namespace {
+constexpr int frames = 128;
+const PsynHostApi* host;
 
-class BowVoice : public sdk::CustomSynthVoice<BowVoice, BowId> {
-public:
-    explicit BowVoice(int index = 0) : engine(index) { playMode = PlayMode::kLegato; }
+struct Voice {
+    explicit Voice(int index) : engine(index) {}
 
-    bool isActive() final { return engine.active(); }
-    void reset() final {
-        engine.reset();
-        heldNotes.clear();
-        lastNote = std::nullopt;
-        pitchBendSemitones = 0;
-        graph.fill(0);
-    }
-    void onNoteOn(const InstrumentVoiceContext&, note_t note, float velocity, bool legato) final {
-        engine.start(note, velocity, legato);
-    }
-    void onNoteOff(const InstrumentVoiceContext&, note_t) final { engine.stop(); }
-    void renderVoiceAudio(const InstrumentVoiceContext& ctx, AudioBufferStereoRef out) final {
-        static_assert(sdk::kSampleRate == bow::rate);
-        engine.render(out[0].data(), out[1].data(), kAudioBufferSize, pitchBendSemitones, ctx.tempo);
-        for (size_t i = 0; i < graph.size(); ++i) graph[i] = .5f * (out[0][i] + out[1][i]);
-    }
-    void renderVoiceAudio(const InstrumentVoiceContext& ctx, std::optional<AudioBufferStereoRef>,
-                          AudioBufferStereoRef out, std::span<AudioBufferRef>) final {
-        renderVoiceAudio(ctx, out);
-    }
-    void renderGraph(std::span<float> points) final {
-        for (size_t i = 0; i < points.size(); ++i)
-            points[i] = graph[(i * graph.size()) / points.size()];
-    }
-
-    static void createMetadata(const Patch&, Patch::Metadata& meta) {
-        using namespace bow;
-        using Element = sdk::EditorElement;
-        static_assert(enumutil::EnumMax<BowId>::value + 1 == Count);
-        if (paramHandlers.empty()) {
-            paramHandlers.resize(Count);
-            bind(std::make_index_sequence<Count>{});
-        }
-        meta.outputChannels = Patch::Metadata::OutputChannels::kStereo;
-        meta.maxVoices = 4;
-        meta.params.resize(Count);
-        for (int i = 0; i < Count; ++i) {
-            auto& p = meta.params[i];
-            p.displayName = controls[i].name;
-            p.defaultValue = controls[i].initial;
-            p.minValue = controls[i].min;
-            p.maxValue = controls[i].max;
-            if (i < Model) p.midiCC = 20 + i;
-            else if (i < Width) p.midiCC = 80 + i - Model;
-            else if (i < Division) p.midiCC = 85 + i - Width;
-            else if (i < Lfo1Retrig) p.midiCC = 14 + i - Division;
-            else if (i >= Pitch && i < Matrix) p.midiCC = 90 + i - Pitch;
-            if (i == Model || i == String || i == Bowing || i == Division ||
-                (i >= Lfo1Retrig && i < Env1Wave && i != Lfo1Hz && i != Lfo2Hz) ||
-                i == Env1Wave || i == Env2Wave || i == Env1Loop || i == Env2Loop ||
-                i == Env1Rate || i == Env2Rate) {
-                p.isEnum = true;
-                p.valueFormatter = [i](const Patch&, float value) -> std::string {
-                    const auto& spec = controls[i];
-                    const float bounded = skan::IsFinite(value) ? Clamp(value, spec.min, spec.max) : spec.initial;
-                    const int n = static_cast<int>(bounded + .5f);
-                    if (i == Model) return instruments[n - 1];
-                    if (i == String) return strings[n];
-                    if (i == Division) {
-                        constexpr const char* labels[] = {"1/4", "1/8", "1/16", "1/8.", "1/8T"};
-                        return labels[n - 1];
-                    }
-                    if (i == Bowing) return strokes[n];
-                    if (i == Env1Wave || i == Env2Wave) return waveNames[n];
-                    if (i == Lfo1Wave || i == Lfo2Wave) return waveNames[n + 3];
-                    if (i == Env1Loop || i == Env2Loop) return n ? "On" : "Off";
-                    if (i == Lfo1Retrig || i == Lfo2Retrig) return n ? "Note" : "Free";
-                    if (i == Lfo1Polarity || i == Lfo2Polarity) return n ? "Bi" : "Uni";
-                    return cycles[n].label;
-                };
-            } else if (i == Pitch) {
-                p.valueFormatter = [](const Patch&, float v) { return fmt::format("{:.2f} st", v); };
-            } else if (i == Attack || i == Release || (i >= Env1Wave && i < Pitch &&
-                       i != Env1Sustain && i != Env2Sustain)) {
-                p.editCurve = sdk::Param::Curve::kExponential;
-                p.valueFormatter = [](const Patch&, float v) {
-                    return v < 1 ? fmt::format("{:.0f} ms", 1000 * v) : fmt::format("{:.2f} s", v);
-                };
-            } else if (i == Lfo1Hz || i == Lfo2Hz) {
-                p.editCurve = sdk::Param::Curve::kExponential;
-                p.valueFormatter = [](const Patch&, float v) { return fmt::format("{:.2f} Hz", v); };
-            } else if (i == Rate) {
-                p.valueFormatter = sdk::createFrequencyFormatter();
-            } else {
-                p.valueFormatter = sdk::createPercentFormatter();
-            }
-        }
-        auto page = [&](const char* name, int first, int count = 4) {
-            std::vector<Element> rows;
-            auto add = [&](int i) {
-                rows.push_back({.type = Element::Type::kParam, .id = i});
-                const int depth = depthId(i);
-                if (depth >= 0) for (int s = 0; s < sources; ++s)
-                    rows.push_back({.type = Element::Type::kParam, .id = depth + s});
-            };
-            for (int i = first; i < first + count; ++i) add(i);
-            if (first == Model) add(Variation);
-            if (first == Attack) add(Pitch);
-            // Avoid CE's numbered LFO icon, since this tile holds both sources.
-            const char* shortName = first == Lfo1Retrig ? "LFOs" : name;
-            meta.layoutFlat.sections.push_back({.name = name, .shortName = shortName, .elements = rows});
-            meta.layout33.sections.push_back({.name = name, .shortName = shortName,
-                .subsections = {{.name = name, .elements = rows}}});
-        };
-        page("Bow", Pressure);
-        page("Stroke", Attack);
-        page("Voice", Size);
-        page("Player", Model);
-        page("FX", Width);
-        page("Motion", Division, 5);
-        page("Strings", Stiffness, 5);
-        page("ENVs", Env1Wave, 16);
-        page("Low frequency", Lfo1Retrig, 10);
-        meta.layout23 = meta.layoutFlat;
-        meta.initDefaultMacros = [](auto& m) {
-            // CE scales bipolar amounts by ±1/2 the destination range.
-            m[0] = {.displayName = "Grip", .modifiers = {{Pressure, .32f}, {Rosin, .36f}, {Tape, .80f}}, .bipolar = true};
-            m[1] = {.displayName = "Swell", .modifiers = {{Speed, .79f}, {Volume, .39f}, {Damping, -.24f}}, .bipolar = true};
-            m[2] = {.displayName = "Bridge", .modifiers = {{Position, -.32f}, {Damping, -.34f}, {Rosin, .12f}}, .bipolar = true};
-            m[3] = {.displayName = "Spread", .modifiers = {{Width, .82f}, {Chorus, .75f}}};
-            m[4] = {.displayName = "Vibrato", .modifiers = {{Vibrato, .60f}, {Rate, .17f}, {Tremolo, .18f}}};
-            m[5] = {.displayName = "Wood", .modifiers = {{Size, .26f}, {Body, .32f}, {Sympathy, .74f}}, .bipolar = true};
-        };
-    }
-private:
-    template<size_t... I> static void bind(std::index_sequence<I...>) {
-        ((paramHandlers[I] = [](BowVoice& voice, Patch::optional_paramvalue_t value) {
-            voice.engine.set(I, *value);
-        }), ...);
-    }
     bow::Engine engine;
-    std::array<float, kAudioBufferSize> graph{};
-};
-} // namespace polysynth
+    float graph[frames]{};
+    float bend = 0;
+    struct Key { uint8_t note; float velocity; };
+    Key keys[8]; // Same last-note priority and capacity as CE CustomSynthVoice.
+    int count = 0;
+    int last = -1;
 
-PSYN_REGISTER_CPP_VOICE(polysynth::BowVoice)
+    int find(uint8_t note) const {
+        for (int i = 0; i < count; ++i) if (keys[i].note == note) return i;
+        return count;
+    }
+    void remove(int i) {
+        for (++i; i < count; ++i) keys[i-1] = keys[i];
+        --count;
+    }
+    void playTop(bool connected) {
+        const Key key = keys[count-1];
+        last = key.note;
+        engine.start(key.note, key.velocity, connected);
+    }
+    void press(uint8_t note, uint8_t velocity) {
+        // A pluck is a single strike, never a candidate for legato return.
+        if (engine.plucked()) count = 0;
+        const bool connected = count != 0;
+        const int i = find(note);
+        if (i < count) remove(i);
+        if (count == 8) remove(0);
+        keys[count++] = {note, velocity / 127.f};
+        playTop(connected);
+        if (engine.plucked()) clearPrevious();
+    }
+    void release(uint8_t note) {
+        const int i = find(note);
+        if (i == count) return;
+        remove(i);
+        if (!count) engine.stop();
+        else if (i == count) playTop(true);
+    }
+    void clearPrevious() {
+        if (count > 1) { keys[0] = keys[count-1]; count = 1; }
+    }
+    void midi(const PsynMidiEvent& event) {
+        switch (event.type) {
+        case PSYN_MIDI_NOTE_ON:
+            if (event.data2) { press(event.data1, event.data2); break; }
+            [[fallthrough]];
+        case PSYN_MIDI_NOTE_OFF: release(event.data1); break;
+        case PSYN_MIDI_PITCH_BEND: bend = event.pitch_bend * 2.f / 8191.f; break;
+        }
+    }
+    void render(float* left, float* right, float tempo) {
+        engine.render(left, right, frames, bend, tempo);
+        if (!engine.gated()) count = 0; // Includes the pluck's automatic lift.
+        for (int i = 0; i < frames; ++i) graph[i] = .5f * (left[i] + right[i]);
+    }
+    void reset() {
+        engine.reset();
+        count = 0;
+        last = -1;
+        bend = 0;
+        std::fill_n(graph, frames, 0.f);
+    }
+};
+
+Voice& voice(void* v) { return *static_cast<Voice*>(v); }
+
+const PsynPluginApi api = {
+    .create_metadata = [](const void*, void* builder) { bow::describe(*host, builder); },
+    .format_param = bow::format,
+    .create_voice = [](int index) -> void* {
+        void* slot = host->slot_alloc(sizeof(Voice), alignof(Voice));
+        return slot ? new (slot) Voice(index) : nullptr;
+    },
+    .destroy_voice = [](void* v) {
+        if (!v) return;
+        voice(v).~Voice();
+        host->slot_free(v);
+    },
+    .voice_set_patch = [](void*, void*) {},
+    .voice_on_midi_event = [](void* v, const PsynVoiceContext*, const PsynMidiEvent* event) {
+        voice(v).midi(*event);
+    },
+    .voice_on_param_change = [](void* v, int id, bool present, float value) {
+        if (present && id >= 0 && id < bow::Count) voice(v).engine.set(id, value);
+    },
+    .voice_render_audio = [](void* v, const PsynVoiceContext* ctx, float* l, float* r, float* const*, int) {
+        voice(v).render(l, r, ctx->tempo);
+    },
+    .voice_render_post_process = nullptr,
+    .voice_render_graph = [](void* v, float* out, int count) {
+        for (int i = 0; i < count; ++i) out[i] = voice(v).graph[i * frames / count];
+    },
+    .voice_is_active = [](void* v) { return voice(v).engine.active(); },
+    .voice_handles_note = [](void* v, uint8_t note) { return voice(v).find(note) < voice(v).count; },
+    .voice_handles_any_note = [](void* v) { return voice(v).count != 0; },
+    .voice_get_last_note = [](void* v) { return voice(v).last; },
+    .voice_get_current_velocity = [](void* v, float* velocity) {
+        const Voice& state = voice(v);
+        if (!state.count || !velocity) return false;
+        *velocity = state.keys[state.count-1].velocity;
+        return true;
+    },
+    .voice_clear_previous_notes = [](void* v) { voice(v).clearPrevious(); },
+    .voice_reset = [](void* v) { voice(v).reset(); },
+    .voice_tick_idle = nullptr,
+    .randomize_patch = nullptr,
+};
+} // namespace
+
+extern "C" const PsynPluginApi* psyn_plugin_entry(const PsynHostApi* services) {
+    if (!services || services->api_version != PSYN_API_VERSION || services->block_size != frames ||
+        services->sample_rate != bow::rate) return nullptr;
+    host = services;
+    return &api;
+}

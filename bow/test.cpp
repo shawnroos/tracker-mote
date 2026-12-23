@@ -5,6 +5,7 @@
 #include <cstdlib>
 #include <cstdio>
 #include <limits>
+#include <new>
 #include <vector>
 
 using namespace bow;
@@ -568,7 +569,34 @@ static void modulation() {
     std::puts("PASS 68 signed routes, clock, retrigger, loop, key up and six waves");
 }
 
+// Delay histories are initialized lazily. Unlike CE's zero-filled slots,
+// exercise cold and reused voices with NaNs in all unwritten samples.
+static void coldHistory() {
+    auto take = [](unsigned char fill) {
+        alignas(Engine) unsigned char storage[sizeof(Engine)];
+        std::fill_n(storage, sizeof(storage), fill);
+        Engine& e = *new (storage) Engine(1);
+        e.set(Chorus, 1);
+        e.set(Wear, 1);
+        e.set(Flex, .85f);
+        e.set(Tilt, .36f);
+        e.set(Finger, .32f);
+        e.set(Stiffness, .65f);
+        e.set(Bowing, PizzMute);
+        e.start(28, .85f);
+        auto result = play(e, 30);
+        e.reset();
+        e.start(28, .85f);
+        check(play(e, 30) == result, "delay history survived reset");
+        e.~Engine();
+        return result;
+    };
+    check(take(0) == take(0xff), "unwritten delay history affected output");
+    std::puts("PASS cold and reused delay histories");
+}
+
 static void verify() {
+    coldHistory();
     modulation();
     pizzicato();
     strokeVariation();

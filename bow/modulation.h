@@ -49,6 +49,17 @@ struct ModWave {
     }
 };
 
+struct EnvelopeIds { Control wave, loop, attack, decay, sustain, release, duration, sync; };
+struct LfoIds { Control retrig, wave, sync, hz, polarity; };
+constexpr EnvelopeIds envelopes[] = {
+    {Env1Wave, Env1Loop, Env1Attack, Env1Decay, Env1Sustain, Env1Release, Env1Time, Env1Rate},
+    {Env2Wave, Env2Loop, Env2Attack, Env2Decay, Env2Sustain, Env2Release, Env2Time, Env2Rate}
+};
+constexpr LfoIds oscillators[] = {
+    {Lfo1Retrig, Lfo1Wave, Lfo1Rate, Lfo1Hz, Lfo1Polarity},
+    {Lfo2Retrig, Lfo2Wave, Lfo2Rate, Lfo2Hz, Lfo2Polarity}
+};
+
 struct ModEnvelope {
     enum Stage { Rise, Fall, Hold, Lift, Done } stage = Rise;
     float level = 0, progress = 0, lifted = 0;
@@ -60,35 +71,34 @@ struct ModEnvelope {
         stage = Lift;
         progress = 0;
     }
-    // Parameters are the eight consecutive fields beginning at Env N Wave.
-    float tick(const float* p, bool gate, float dt, float bpm, uint32_t seed) {
-        const int shape = int(p[0] + .5f);
-        const bool loop = p[1] >= .5f;
+    float tick(const float* p, const EnvelopeIds& ids, bool gate, float dt, float bpm, uint32_t seed) {
+        const int shape = int(p[ids.wave] + .5f);
+        const bool loop = p[ids.loop] >= .5f;
         if (!gate && (shape != 1 || loop)) release();
         if (stage == Done) return 0;
         if (stage == Lift) {
-            progress = Clamp(progress + dt / p[5], 0, 1);
+            progress = Clamp(progress + dt / p[ids.release], 0, 1);
             level = lifted * (1 - progress);
             if (progress >= 1) stage = loop && gate ? Rise : Done;
             return level;
         }
         if (shape >= 3) {
             level = wave.read(shape - 3, seed);
-            wave.advance(dt, bpm, int(p[7] + .5f), 1 / p[6], loop);
+            wave.advance(dt, bpm, int(p[ids.sync] + .5f), 1 / p[ids.duration], loop);
             return level;
         }
         if (stage == Rise) {
-            level = Clamp(level + dt / p[2], 0, 1);
+            level = Clamp(level + dt / p[ids.attack], 0, 1);
             if (level == 1) stage = shape == 2 ? Hold : Fall;
         } else if (stage == Fall || shape == 1) {
-            progress = Clamp(progress + dt / p[3], 0, 1);
-            level = 1 - progress * (1 - (shape == 1 ? 0 : p[4]));
+            progress = Clamp(progress + dt / p[ids.decay], 0, 1);
+            level = 1 - progress * (1 - (shape == 1 ? 0 : p[ids.sustain]));
             if (progress == 1) {
                 stage = shape == 1 ? (loop && gate ? Rise : Done) : Hold;
                 progress = 0;
             }
         } else {
-            level = shape == 2 ? 1 : p[4];
+            level = shape == 2 ? 1 : p[ids.sustain];
         }
         if (stage == Hold && loop) release();
         return level;
@@ -103,18 +113,18 @@ struct Modulators {
     void strike(const float* settings) {
         for (int i = 0; i < 2; ++i) {
             env[i] = {};
-            if (settings[Lfo1Retrig + 5*i] >= .5f) lfo[i] = {};
+            if (settings[oscillators[i].retrig] >= .5f) lfo[i] = {};
         }
     }
     void tick(const float* settings, bool gate, int frames, float bpm, uint32_t seed) {
         const float dt = frames / rate;
         bpm = skan::IsFinite(bpm) && bpm > 0 ? Clamp(bpm, 1, 999) : 120;
         for (int i = 0; i < 2; ++i) {
-            value[i] = env[i].tick(settings + Env1Wave + 8*i, gate, dt, bpm, seed + 1777*i);
-            const float* s = settings + Lfo1Retrig + 5*i;
-            const float v = lfo[i].read(int(s[1] + .5f), seed + 1777*(i+2));
-            value[i+2] = s[4] >= .5f ? 2*v - 1 : v;
-            lfo[i].advance(dt, bpm, int(s[2] + .5f), s[3], true);
+            value[i] = env[i].tick(settings, envelopes[i], gate, dt, bpm, seed + 1777*i);
+            const auto& ids = oscillators[i];
+            const float v = lfo[i].read(int(settings[ids.wave] + .5f), seed + 1777*(i+2));
+            value[i+2] = settings[ids.polarity] >= .5f ? 2*v - 1 : v;
+            lfo[i].advance(dt, bpm, int(settings[ids.sync] + .5f), settings[ids.hz], true);
         }
     }
     // Accumulate signed depths before clamping once. The base is the host's

@@ -3,6 +3,7 @@ from cmath import exp
 from math import isfinite, pi, sqrt
 from pathlib import Path
 import sys
+from emu.abi import ARENA_SIZE, FLAG_IDLE_SLEEP, u2f
 from emu.firmware import firmware_deserialize, firmware_params, tile_labels
 from performance import apply_macros
 from emu.machine import Machine
@@ -184,13 +185,112 @@ def check_matrix(m, voice):
     print('PASS ARM: signed Env 1/2 + LFO 1/2, five live string destinations, neutral bypass and sleep')
 
 
+def check_ownership(m, voice):
+    def held(key):
+        return bool(m.audio('voice_handles_note', [voice, key]) & 255)
+
+    def start(style):
+        m.audio('voice_reset', [voice])
+        m.apply_defaults([voice])
+        m.set_param([voice], m.param_ids()['Release'], .025)
+        m.set_param([voice], m.param_ids()['Bowing'], style)
+        m.note_on(voice, 50, 100)
+
+    def advance(n):
+        for _ in range(n):
+            if m.is_active(voice):
+                m.render(voice)
+
+    # No MIDI note-off for D3. CE can reuse the silent voice for A3.
+    start(5)
+    advance(450)
+    require(not m.is_active(voice) and not held(50), 'expired pluck still owns its key')
+    m.note_on(voice, 57, 100)
+    advance(15)
+    m.note_off(voice, 57)
+    advance(20)
+    require(not m.is_active(voice) and not held(50), 'released A3 replayed expired D3')
+
+    # Ordinary bowed legato still returns to the held key; zero velocity lifts it.
+    start(0)
+    m.note_on(voice, 57, 100)
+    require(held(50) and held(57), 'lost legato stack')
+    m.note_off(voice, 57)
+    require(held(50) and not held(57) and m.audio('voice_get_last_note', [voice]) == 50,
+            'missing legato return')
+    m.note_on(voice, 50, 0)
+    advance(20)
+    require(not held(50) and not m.is_active(voice), 'velocity zero still owns key')
+
+    # CE keeps up to eight keys per voice. Repeats move to the top without
+    # duplicating ownership. All Notes Off first discards previous keys.
+    start(0)
+    for key in range(51, 59):
+        m.note_on(voice, key, 81)
+    require(not held(50) and all(held(k) for k in range(51, 59)), 'wrong key evicted')
+    m.note_on(voice, 53, 63)
+    require(m.audio('voice_get_current_velocity', [voice, m.scratch]) & 255 and
+            abs(u2f(m.u32(m.scratch)) - 63/127) < 1.e-6, 'wrong re-strike velocity')
+    m.note_off(voice, 53)
+    require(not held(53) and held(51) and held(58), 'duplicate key or wrong eviction')
+    m.audio('voice_clear_previous_notes', [voice])
+    require(held(58) and not any(held(k) for k in range(51, 58)), 'previous notes retained')
+    m.note_off(voice, 58)
+    require(not m.audio('voice_handles_any_note', [voice]) & 255, 'stuck held key')
+
+    # Overlap must not force the short Detache release onto the next bow.
+    for style, expected in enumerate((12, 13, 9, 5)):
+        start(3)
+        advance(60)
+        m.set_param([voice], m.param_ids()['Bowing'], style)
+        m.note_on(voice, 52, 100)
+        advance(35)
+        m.note_off(voice, 50)
+        m.note_off(voice, 52)
+        advance(expected - 1)
+        require(m.is_active(voice), f'early release after Detache -> {style}')
+        advance(1)
+        require(not m.is_active(voice), f'late release after Detache -> {style}')
+    print('PASS ARM: pluck retirement, legato return, velocity-zero lift and articulation transitions')
+
+
+def check_selection(image):
+    # The old packed image faulted while constructing metadata at 72 and 80 KiB.
+    # Model other resident engines with a single non-evictable allocation.
+    for kib in (72, 80, 96, 120):
+        m = Machine(image, pre_alloc=ARENA_SIZE - kib*1024 - 32)
+        used = m.arena.used()
+        calls = m.arena.alloc_calls
+        first = m.create_metadata()
+        require(first == m.create_metadata(0) == m.create_metadata(), 're-prime changed metadata')
+        for pid, p in first['params'].items():
+            for value in (p['min'], p['default'], p['max']):
+                require(m.format_param(pid, value), 'missing label for ' + p['name'])
+        require(calls == m.arena.alloc_calls, 'metadata or formatter allocated')
+        voice = m.create_voice(0)
+        require(m.arena.alloc_calls == calls + 1, 'voice must fit one allocation')
+        m.apply_defaults([voice])
+        require(not m.is_active(voice), 'selection played a note')
+        # Block the remaining space; CE expects NULL, not a partial voice or a fault.
+        remaining = ARENA_SIZE - m.arena.used()
+        guard = m.arena.alloc(remaining - 32) if remaining > 32 else 0
+        require(m.plugin('create_voice', [1]) == 0, 'failed allocation returned a voice')
+        m.arena.free(guard)
+        m.destroy_voice(voice)
+        require(m.arena.used() == used and not m.violations and not m.forbidden_calls,
+                f'leak or fault with {kib} KiB available')
+    print('PASS selection: 72/80/96/120 KiB, no metadata allocations, clean voice refusal')
+
+
 def main(image, ce):
+    check_selection(image)
     m = Machine(image, pre_alloc=4096)
     h = m.header
     meta = m.create_metadata()
     require(h.type_id_play_tracker == 713 and h.code_name == h.patch_folder == 'BOW', 'identity')
     require(h.default_voices == 2 and h.max_voices == meta['info']['max_voices'] == 4, 'voices')
     require(h.output_channels == meta['info']['output_channels'] == 2, 'stereo')
+    require(h.flags == FLAG_IDLE_SLEEP, 'Voice Sleep capability')
     require(not m.reloc_stats['skipped'], 'skipped relocations')
     params = firmware_params(meta)
     require(len(meta['params']) == 126 and len(params) == 127, 'Voice Sleep')
@@ -318,6 +418,7 @@ def main(image, ce):
             f'ARM velocity contrast: {levels}')
     print(f'ARM A4 velocity 24→127: {levels[1][0]/levels[0][0]:.2f}x sustain, '
           f'{levels[1][1]/levels[0][1]:.2f}x relative attack')
+    check_ownership(m, voice)
     check_bridge(m, voice)
     check_performance(m, voice)
     check_variation(m, voice)

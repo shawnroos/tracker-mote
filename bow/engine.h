@@ -20,6 +20,8 @@ public:
         target[id] = skan::IsFinite(value) ? Clamp(value, spec.min, spec.max) : spec.initial;
     }
     bool active() const { return sounding; }
+    bool gated() const { return down; }
+    bool plucked() const { return style >= Pizzicato; }
     void reset() {
         sounding = down = false;
         lastL = lastR = carryL = carryR = 0;
@@ -33,10 +35,9 @@ public:
             return;
         }
         requestedStrength = Clamp(velocity, 0, 1);
-        const bool repeat = sounding && note == next;
-        const Stroke nextStyle = static_cast<Stroke>(choice(Bowing));
-        const bool slur = legato && down && !repeat && nextStyle < Detache && style < Pizzicato;
-        const Family nextFamily = slur ? family : familyFor(next, choice(Model));
+        const Stroke requested = static_cast<Stroke>(choice(Bowing));
+        const Change change = transition(next, requested, legato);
+        const Family nextFamily = change == Change::Slur ? family : familyFor(next, choice(Model));
         const bool sameBody = sounding && nextFamily == family;
         family = nextFamily;
         const auto& model = models[family];
@@ -55,22 +56,15 @@ public:
         gauge = (1.5f - string) / 3 + .48f * stoppedLength;
         open = note == model.roots[string];
         const auto nextFeel = StrokeFeel::prepare(seed, stroke, static_cast<unsigned>(note));
-        if (slur) {
-            // A new finger changes the vibrato, not the bow already moving.
-            feel.roll = nextFeel.roll;
-            const float interval = Clamp(skan::Abs(note - stopped), 0, 9);
-            shift = 1 / (rate * (sameString ? .012f + .002f * interval : .008f));
-            slide = (.14f + .047f * interval) * (sameString ? 1.f : .45f);
-            from = stopped;
-            progress = 0;
-            vibratoFade *= .36f;
+        style = requested;
+        if (change == Change::Slur) {
+            slurTo(sameString, nextFeel.roll);
             return;
         }
         motion.beat = 0;
         feel = nextFeel;
         strength = requestedStrength;
-        const bool freshString = nextStyle >= Pizzicato || style >= Pizzicato;
-        style = nextStyle;
+
         stopped = from = note;
         progress = 1;
         shift = slide = 0;
@@ -80,11 +74,11 @@ public:
             carryL = lastL;
             carryR = lastR;
         }
-        if (freshString || !(repeat && sameString)) {
+        if (change != Change::Repeat || !sameString) {
             polar.reset();
             head = age = 0;
             dc = bridge1 = bridge2 = 0;
-            if (!freshString || !sameBody) tone = 0;
+            if (change != Change::PluckBoundary || !sameBody) tone = 0;
         }
         for (int i = 0; i < Matrix; ++i) p[i] = target[i];
         mods.strike(target);
@@ -258,6 +252,27 @@ public:
         previousMotion = arm.motion;
     }
 private:
+    enum class Change { Attack, Repeat, Slur, PluckBoundary };
+
+    Change transition(float next, Stroke requested, bool legato) const {
+        if (requested >= Pizzicato || plucked()) return Change::PluckBoundary;
+        if (sounding && note == next) return Change::Repeat;
+        // A detached stroke cannot slur into or out of a connected phrase.
+        if (legato && down && requested != Detache && style != Detache) return Change::Slur;
+        return Change::Attack;
+    }
+
+    void slurTo(bool sameString, float roll) {
+        // A new finger changes the vibrato, not the bow already moving.
+        feel.roll = roll;
+        const float interval = Clamp(skan::Abs(note - stopped), 0, 9);
+        shift = 1 / (rate * (sameString ? .012f + .002f * interval : .008f));
+        slide = (.14f + .047f * interval) * (sameString ? 1.f : .45f);
+        from = stopped;
+        progress = 0;
+        vibratoFade *= .36f;
+    }
+
     int choice(Control id) const { return static_cast<int>(target[id] + .5f); }
     float fingerPitch(int frames, float bend) {
         gesture -= frames;

@@ -6,7 +6,7 @@ namespace bow {
 // Tape transport, separate from the FX page's static saturation. Read one
 // continuous stream (no dry comb), with both channels on the same capstan.
 struct Transport {
-    struct Frame { float l, r; } history[128]{};
+    struct Frame { float l, r; } history[128]; // read() returns silence beyond age.
     unsigned head = 0, age = 0;
     float lag = 0, wow = 0, flutter = 0, loss = 0, darkL = 0, darkR = 0;
 
