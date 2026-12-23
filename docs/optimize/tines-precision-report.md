@@ -1,5 +1,32 @@
 # TINES: lower peak cost with bounded audio differences
 
+## Review fixes: live effects and a single ARM benchmark
+
+Use `build/review/verified/` for the post-review TINES candidate. The first two reports describe earlier revisions. No changes to the card, firmware, control layout or stock voice limit.
+
+| Peak instructions per 128 frames | Archived Human M1 | Before fixes (44a0aa7) | After fixes |
+|---|---:|---:|---:|
+| Default, three notes | 113,071 | 90,911 | 90,250 |
+| Default, two notes | 80,899 | 63,592 | 63,446 |
+| Three notes, five effects at 0.7 | 146,918 | 132,507 | 131,634 |
+
+All three workloads improved on every measured block versus 44a0aa7. These are Unicorn Thumb instruction counts, not hardware cycles. The largest default block is still release (133): three voices × 26,804 + 9,838 post. The dry post alone costs 884 more instructions there, offset by 515 fewer per voice. The packed file and three-voice arena both grew 64 bytes to 67,568 and 85,920; tested stack usage held at 260 bytes. SHA-256: `e48ba130612a8b450ed6b6b0083dcd4defe5e67ae1a8a1e38f4617e17984e77f`.
+
+**Live bypass.** Each pedal was set to 0.7 for three blocks then to zero, without a voice reset. The old plugin still spent 16,577–16,590 instructions per post pass (individual maxima over off blocks 71–80), versus 8,952 fresh. The new one returns to 9,836–9,844 versus 9,836 fresh. Only zero targets with residual levels at or below 1e−8 can settle, and the chorus must finish flushing. The lamp, cabinet and envelope keep running. Host tests for delay tails and reactivation passed.
+
+**Comparison.** Both versions ran through the same renderer against the pinned archive. The 214 channel comparisons cover the original triad and dyad, an additional wet triad, and all 24 bank settings with velocity, pressure and live edits. All passed. Both versions measured the same worst errors: −92.73 dBFS sample peak, −104.80 dBFS block RMS, −102.67 dB relative RMS. The larger error than in the historical report comes from the expanded workload, not a measured deterioration on that workload. The sample peak is on 03 Suitcase. The local `build/review/TINES-check-AB.wav` plays the archive twice then the new build twice, first default then 03 Suitcase, at matched gain.
+
+**Reproduce.** From the checkout root, using the existing Tracker venv, GCC Arm 10.3, SDK and pinned backup:
+
+```sh
+bash ~/.claude/tools/agent-slot/slot.sh heavy "cd '$PWD' && ~/projects/Tracker/.venv/bin/python -B tines/precision.py --out build/review/verified && ~/projects/Tracker/.venv/bin/python -B tines/test_precision.py build/review/verified/TINES.psyn"
+```
+
+Default limits: −80 dBFS peak, −90 dBFS block RMS and −70 dB relative RMS. Add `--exact` to require bit-identical audio as well. The current plugin intentionally fails strict mode with exit 1. Failed comparisons print JSON but do not replace the passing build. A successful run exports `blocks.json` and `blocks-2.json` (192 voice + post totals), `callbacks*.json` (alternative totals including plugin MIDI and activity), `detail-3.json`, `detail-2.json`, `wet.json`, `summary.json` and the packed plugin. Use the same directory for the plugin and its traces. Align the traces by block with other instruments; do not sum independent peaks.
+
+## Historical round two (44a0aa7)
+
+
 For the default three-note phrase, the packed Human M1 plugin at `5c83b2b` peaks at **90,911 ARM instructions per 128 frames**. That is 18,308 fewer (16.76%) than the bit-identical first round at `8e1e34a`, and 22,160 fewer (19.60%) than the original 113,071. There was no numerical target. The controls were not quantised. The engine still runs at 44.1 kHz.
 
 | Default patch | Round one, 3 | Final, 3 | Final, 2 |
@@ -42,7 +69,7 @@ These are small but **not bit-identical** differences, not proof of inaudibility
 
 Packed size 67,324 → 67,504 bytes. Three-voice arena 85,696 → 85,856 bytes, two-voice arena 79,456 → 79,616. Measured audio stack 212 → 260 bytes. Final image SHA-256: `200b6e477e3c3a3fb0830e5b201b729c6dc9a99eed9482553816e83470f804fd`.
 
-## Reproduce and compare
+## Reproduce round two at 44a0aa7 only
 
 With the same local SDK, GCC Arm 10.3, Python environment and pinned archive as [round one](tines-triad-report.md), run from the worktree root:
 

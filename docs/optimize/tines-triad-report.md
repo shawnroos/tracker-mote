@@ -30,7 +30,9 @@ The two initial forced builds had zero spread. Both retained reductions exceeded
 - All 24 source bank base settings produced identical voice and post audio and sampled graph traces in a separate 96-block three-voice probe, including middle-note release and replacement, live control edits, wet effects and selected Human settings. These are callback tests, not physical controls or a card load. Host ASan/UBSan tests and packed Human M1 smoke passed for both kept changes, including 98 params, legacy upgrade, 36 signed sends, pedals and four-voice behavior. No patch format, macro, type ID (711) or default/max voice count (4) change.
 - Bytes: packed 67,244 → 67,324; RAM image 65,248 → 65,328; arena 85,600 → 85,696 for three, 79,360 → 79,456 for two. High water 85,696 / 81,600. Audio stack unchanged at 212 bytes.
 
-## Reproduce locally
+## Reproduce locally at 8e1e34a
+
+The commands below apply only to that revision. The [current benchmark](tines-precision-report.md) replaces both scripts with one renderer and an optional `--exact` check.
 
 From the worktree root with the existing Tracker venv, GCC Arm 10.3, Downloads/tracker-ce-src SDK and pinned Factory-boot-20261222-203652/before.zip:
 

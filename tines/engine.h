@@ -93,6 +93,37 @@ struct Action {
     }
 };
 
+// Bell and Tines can both be modulated. Cache the four pickup weights only
+// when neither is moving; otherwise follow the original sample-rate ramps.
+class Pickup {
+    struct Weights { float ringV, clangV, ringX, clangX; };
+    const Weights gains;
+    Ramp bell;
+    float balance;
+    const float step;
+    const bool moving;
+    const Weights fixed;
+
+    Weights weights(float level) const {
+        float tip = level * (1.f + std::min(0.f, balance));
+        float ring = tip + 1.65f * std::max(0.f, balance);
+        return {ring * gains.ringV, tip * gains.clangV,
+                ring * gains.ringX, tip * gains.clangX};
+    }
+public:
+    Pickup(float ring, float clang, const Resonances& modes, Ramp level, float start, float end)
+        : gains{ring, clang, ring / modes.ringRatio, clang / modes.clangRatio},
+          bell(level), balance(start), step((end - start) / block),
+          moving(step != 0.f || bell.step != 0.f), fixed(weights(bell.value)) {}
+
+    Weights next() {
+        if (!moving) return fixed;
+        auto w = weights(bell.next());
+        balance += step;
+        return w;
+    }
+};
+
 class Voice {
     Parameters p{};
     Modulation matrix;
@@ -213,7 +244,6 @@ public:
         float ring = 1.f + .65f * std::min(0.f, balance) + 4.f * std::max(0.f, balance);
         overtone.tune(modes.ringRatio * f, modes.ringTime * ring);
         tip.tune(modes.clangRatio * f, modes.clangTime * (1.f + .4f * balance));
-        float balanceStep = (balance - tineBalance) / block;
         // The key knock decays in 9 ms. Once the hammer has separated and
         // the mode is below -140 dB, nothing can excite it until the next strike.
         const bool keyRinging = striker.remaining || key.v*key.v + key.x*key.x > 1.e-14f;
@@ -222,13 +252,12 @@ public:
         auto rolloff = [](float hz) { return std::clamp((14500.f - hz) / 5500.f, 0.f, 1.f); };
         float ringGain = hammer * modes.ringLevel * (.42f + .65f * strength) * rolloff(modes.ringRatio * f);
         float clangGain = hammer * modes.clangLevel * (1.35f * strength * strength) * rolloff(modes.clangRatio * f);
-        float ringDisplacement = ringGain / modes.ringRatio;
-        float clangDisplacement = clangGain / modes.clangRatio;
+        Pickup pickup(ringGain, clangGain, modes, Ramp(lastBell, knob(Bell, Target::Bell), direct),
+                      tineBalance, balance);
         float position = offset + 1.3f * (knob(Offset, Target::Offset) - .47f);
         float distance = travel * octaves(2.3f * (knob(Distance, Target::Proximity) - .48f));
         Ramp bias(lastBias, std::clamp(position, .06f, 1.7f), direct);
         Ramp excursion(lastTravel, std::min(distance, 3400.f / f), direct);
-        Ramp bellLevel(lastBell, knob(Bell, Target::Bell), direct);
         Ramp level(lastLevel, knob(Volume, Target::Level), direct);
         float drive = knob(Drive, Target::Drive);
         Ramp amp(lastDrive, 1.f + 3.f * drive * drive, direct);
@@ -246,17 +275,6 @@ public:
         float grip = p[FeltGrip];
         float loss = regulation.damper * (.78f + grip) / (rate * (.012f + .41f * p[Release] * p[Release])
                                      * (.83f + .57f * bass));
-        // A fixed pickup needs one set of weights for the entire block.
-        // Keep sample-rate motion when either control is ramping.
-        struct Weights { float ringV, clangV, ringX, clangX; };
-        auto pickup = [&](float level, float mix) {
-            float bell = level * (1.f + std::min(0.f, mix));
-            float chime = bell + 1.65f * std::max(0.f, mix);
-            return Weights{chime * ringGain, bell * clangGain,
-                           chime * ringDisplacement, bell * clangDisplacement};
-        };
-        const bool moving = balanceStep != 0.f || bellLevel.step != 0.f;
-        const Weights fixed = pickup(bellLevel.value, tineBalance);
         for (int i = 0; i < block; ++i) {
             float force = striker.hit(tine.v);
             float mechanical = action.step(gate * tine.v, grip, p[Return], p[Knock]);
@@ -280,10 +298,9 @@ public:
             // The pickup sees a single moving tip, not a sum of independently
             // amplified signals. Convert modal velocity to displacement by
             // dividing by the frequency ratio before evaluating the field.
-            const auto weights = moving ? pickup(bellLevel.next(), tineBalance) : fixed;
+            const auto weights = pickup.next();
             float u = tine.v + weights.ringV * overtone.v + weights.clangV * tip.v;
             float x = tine.x + weights.ringX * overtone.x + weights.clangX * tip.x;
-            tineBalance += balanceStep;
             // Derivative of the pole's flux profile 1/(1+z²). A hard
             // strike can cross the centre and reverse the induced voltage.
             float reach = excursion.next();

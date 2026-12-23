@@ -92,6 +92,78 @@ class Amplifier {
     static float lampStage(float input, float drive) {
         return input * (1.f + .46f * drive) / (1.f + drive * std::abs(input));
     }
+    // At block boundaries discard only zero-target residue, well below the
+    // audible bypass threshold. A nonzero target always keeps smoothing.
+    static constexpr float bypass = .00001f;
+    bool idle(const Voice& p) {
+        constexpr float settled = 1.e-8f;
+        if (flush || p.param(Tremolo) || p.param(Chorus) || p.param(Tape) || p.param(Compression))
+            return false;
+        if (depth > settled || mix > settled || tape > settled || squeeze > settled)
+            return false;
+        depth = mix = tape = squeeze = 0.f;
+        return true;
+    }
+
+    void follow(float peak, float attack, float release) {
+        envelope += (peak > envelope ? attack : release) * (peak - envelope);
+    }
+
+    struct Controls {
+        float amount, dirt, cutoff, clockL, clockR, width, attack, release;
+    };
+    float applyPedals(float& l, float& r, const Voice& p, const Controls& controls) {
+        const auto& [amount, dirt, cutoff, clockL, clockR, width, attack, release] = controls;
+        depth += .003f * (amount - depth);
+        mix += .003f * (.60f * p.param(Chorus) - mix);
+        tape += .003f * (p.param(Tape) - tape);
+        squeeze += .003f * (p.param(Compression) - squeeze);
+        const float signal = l;
+        // Keep clocking silence through the line after a bypass.
+        // Otherwise re-enabling the pedal replays the last chord.
+        const bool chorusOn = mix > bypass;
+        if (chorusOn) flush = rate / 25;
+        if (flush > 0) {
+            --flush;
+            float hot = chorusOn ? signal * (1.f + .9f * dirt) : 0.f;
+            float clipped = hot / (1.f + 1.8f * dirt * std::abs(hot));
+            in1 += cutoff * (clipped - in1);
+            in2 += cutoff * (in1 - in2);
+            float wetL = chorusL.step(in2, clockL, cutoff);
+            float wetR = chorusR.step(in2, clockR, cutoff);
+            if (chorusOn) {
+                l += mix * (wetL - signal);
+                r += mix * (wetR - signal);
+            }
+        }
+
+        if (depth > bypass) {
+            float grit = 2.7f * depth * p.param(LampDrive);
+            l = lampStage(l * (1.f + lamp * depth), grit);
+            r = lampStage(r * (1.f + lamp * depth * width), grit);
+        }
+        if (tape > bypass) {
+            l = tapeL.step(l, tape, p.param(Wear));
+            r = tapeR.step(r, tape, p.param(Wear));
+        } else {
+            tapeL = tapeR = {};
+        }
+
+        // One peak follower controls both channels. Use the louder
+        // channel so a panned transient cannot steer the image.
+        float peak = std::max(std::abs(l), std::abs(r));
+        follow(peak, attack, release);
+        if (squeeze > bypass) {
+            float threshold = .32f - .26f * squeeze;
+            float excess = std::max(0.f, envelope - threshold);
+            float level = (1.f + .65f * squeeze) / (1.f + 7.f * squeeze * excess);
+            l *= level;
+            r *= level;
+            peak *= level;
+        }
+        return peak;
+    }
+
     template<bool pedals>
     void processBlock(float* left, float* right, const Voice& p) {
         float light = pulse(phase, p.param(Chop));
@@ -113,15 +185,9 @@ class Amplifier {
 
         float attack = 1000.f / (rate * attackMs(p.param(Attack)));
         float release = 1000.f / (rate * releaseMs(p.param(Recovery)));
+        const Controls controls{amount, dirt, cutoff, clockL, clockR, width, attack, release};
         for (int i = 0; i < block; ++i) {
             cabinet += .003f * (p.param(Cabinet) - cabinet);
-            if constexpr (pedals) {
-                depth += .003f * (amount - depth);
-                mix += .003f * (.60f * p.param(Chorus) - mix);
-                tape += .003f * (p.param(Tape) - tape);
-                squeeze += .003f * (p.param(Compression) - squeeze);
-            }
-
             float dry = .5f * (left[i] + right[i]);
             dc += .0056f * (dry - dc);
             bass += .032f * (dry - dc - bass);
@@ -131,50 +197,16 @@ class Amplifier {
             cone += .42f * (speaker - cone);
             float signal = dry + cabinet * (.81f * cone - dry);
 
-            float l = signal, r = signal;
-            // Keep clocking silence through the line after a bypass.
-            // Otherwise re-enabling the pedal replays the last chord.
-            const bool chorusOn = pedals && mix > .00001f;
-            if (chorusOn) flush = rate / 25;
-            if (pedals && flush > 0) {
-                --flush;
-                float hot = chorusOn ? signal * (1.f + .9f * dirt) : 0.f;
-                float clipped = hot / (1.f + 1.8f * dirt * std::abs(hot));
-                in1 += cutoff * (clipped - in1);
-                in2 += cutoff * (in1 - in2);
-                float wetL = chorusL.step(in2, clockL, cutoff);
-                float wetR = chorusR.step(in2, clockR, cutoff);
-                if (chorusOn) {
-                    l += mix * (wetL - signal);
-                    r += mix * (wetR - signal);
-                }
-            }
-
+            // The clocks, lamp, cabinet and peak follower stay warm on bypass.
             lamp += (light > lamp ? .008f : .003f) * (light - lamp);
             light += slope;
-            if (pedals && depth > .00001f) {
-                float grit = 2.7f * depth * p.param(LampDrive);
-                l = lampStage(l * (1.f + lamp * depth), grit);
-                r = lampStage(r * (1.f + lamp * depth * width), grit);
-            }
-            if (pedals && tape > .00001f) {
-                l = tapeL.step(l, tape, p.param(Wear));
-                r = tapeR.step(r, tape, p.param(Wear));
-            } else if constexpr (pedals) {
-                tapeL = tapeR = {};
-            }
-
-            // One peak follower controls both channels. Use the louder
-            // channel so a panned transient cannot steer the image.
-            float peak = std::max(std::abs(l), std::abs(r));
-            envelope += (peak > envelope ? attack : release) * (peak - envelope);
-            if (pedals && squeeze > .00001f) {
-                float threshold = .32f - .26f * squeeze;
-                float excess = std::max(0.f, envelope - threshold);
-                float level = (1.f + .65f * squeeze) / (1.f + 7.f * squeeze * excess);
-                l *= level;
-                r *= level;
-                peak *= level;
+            float l = signal, r = signal;
+            float peak;
+            if constexpr (pedals) {
+                peak = applyPedals(l, r, p, controls);
+            } else {
+                peak = std::abs(signal);
+                follow(peak, attack, release);
             }
             if (peak > .82f) {
                 float excess = peak - .82f;
@@ -188,12 +220,7 @@ class Amplifier {
     }
 public:
     void process(float* left, float* right, const Voice& p) {
-        // Only skip zero-to-zero ramps. Keep the cabinet, clocks, lamp and
-        // peak follower warm for live edits, and never interrupt a BBD flush.
-        const bool idle = !flush && depth == 0 && mix == 0 && tape == 0 && squeeze == 0 &&
-                          p.param(Tremolo) == 0 && p.param(Chorus) == 0 &&
-                          p.param(Tape) == 0 && p.param(Compression) == 0;
-        if (idle) processBlock<false>(left, right, p);
+        if (idle(p)) processBlock<false>(left, right, p);
         else processBlock<true>(left, right, p);
     }
 };

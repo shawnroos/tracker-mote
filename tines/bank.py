@@ -87,7 +87,8 @@ def check_decoder(decoder, path, patch):
             assert int(pid) == expected['paramId'] and abs(float(amount)-expected['amount']) < 1e-6
 
 
-def check_arm(machine, voices, patch):
+def load_patch(machine, voices, patch):
+    """Load the CE patch and return its per-voice velocity/pressure dispatch."""
     params = firmware_params(machine.metadata)
     stored = [p['value'] for p in patch['params']]
     ok, base, notes = firmware_deserialize(params, stored, patch['instrumentTypeId'] == 711)
@@ -103,7 +104,11 @@ def check_arm(machine, voices, patch):
             if a or b:
                 value = base[i] + speed/127*a + force*b
                 machine.notify_final([v], i, min(1., max(0., value)))
+    return modulate
 
+
+def check_arm(machine, voices, patch):
+    modulate = load_patch(machine, voices, patch)
     keys = list(zip(voices, (41, 57, 64, 67), (80, 65, 72, 105)))
     for v, note, speed in keys:
         modulate(v, speed, 0.)
