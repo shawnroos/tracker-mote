@@ -46,7 +46,7 @@ class Voice {
     Mode bassString, bassOvertone, transverse, partner, edge, crossMode, wood;
     float projectionMix = 0, damping = 0;
     float feel = 0, drag = 0, shade = 0, stop = 0, damper = 0;
-    float harmonic = 0, split = 0, wear = 0;
+    float harmonic = 0, split = 0, wear = 0, woodDrive = 0;
     int catchTime = 0, wait = 0;
     const Instrument* model = &models[0];
     float root = 0, bend = 0, push = 0, hit = 0, velocity = 0;
@@ -76,13 +76,51 @@ class Voice {
         // The softer, longer contact puts more energy into the wood.
         if (t < catchTime) {
             drag += .14f * (scrape - drag);
-            friction += feel * hit * (2.6f * drag + .38f);
+            // Retain the original nail impulse's float32 rounding.
+            friction = __builtin_fmaf(feel, hit * (2.6f * drag + .38f), friction);
         }
         hit *= .989f;
         if (t == impact) slap = slapLevel;
         float knock = slap * (grain + .35f);
         slap *= .978f;
         return friction + knock;
+    }
+
+    // Reuse the unwritten direct bus for contacts. Keep these short loops
+    // outside the string loop so the pick and brush can stay in registers.
+    [[gnu::noinline]] const float* contacts(float* __restrict out, int frames) {
+        static constexpr float silence[block]{};
+        constexpr float threshold = .00001f;
+        bool attacking = age < 1024;
+        if (stop <= threshold) {
+            if (!attacking) return silence;
+            for (int t = 0; t < frames; ++t) out[t] = strike(age + t);
+            return out;
+        }
+
+        float remaining = stop;
+        auto brush = [&](float pick) {
+            drag += .19f * (noise() - drag);
+            pick += remaining * drag;
+            remaining *= .994f;
+            return pick;
+        };
+        if (attacking) {
+            // On a short gate, interleave both contacts: they share drag
+            // and consume the same random stream, pick first.
+            for (int t = 0; t < frames; ++t) {
+                float pick = strike(age + t);
+                out[t] = remaining > threshold ? brush(pick) : pick;
+            }
+        } else if (block <= 128 && remaining > 3 * threshold) {
+            // Even 128 steps retain over 46% of the level. Only the end
+            // of the brush needs a threshold test inside the loop.
+            for (int t = 0; t < frames; ++t) out[t] = brush(0);
+        } else {
+            for (int t = 0; t < frames; ++t) out[t] = remaining > threshold ? brush(0) : 0;
+        }
+        stop = remaining;
+        return out;
     }
 
 public:
@@ -194,6 +232,8 @@ private:
         split = .0019f + .0013f * angle;
         crossMode = {};
         crossMode.x = feel * .27f * sine(harmonic * position * .5f) / harmonic;
+        // Round the wood coupling before applying the sample's pick.
+        woodDrive = .033f * feel;
         wood = {};
         wood.tune<controlSine>(shamisen ? 324.f : 181.f, shamisen ? .0045f : .0023f);
         stop = damper = shade = drag = 0;
@@ -312,6 +352,7 @@ public:
         float prevL = l, prevR = r;
         float opening = offset.opening;
         float cutoff = .015f + .985f * opening * opening;
+        const float* picks = contacts(directBus + start, block - start);
         for (int t = 0; t < block - start; ++t) {
             bool free = age + t >= catchTime;
             float wave = free ? string.step(collision) : 0;
@@ -325,14 +366,9 @@ public:
                 bridge += .42f * motion;
                 if (feel > 0) bridge += upperMix * crossMode.step();
             }
-            float pick = age < 1024 ? strike(age + t) : 0;
-            if (stop > .00001f) {
-                drag += .19f * (noise() - drag);
-                pick += stop * drag;
-                stop *= .994f;
-            }
-            float knock = wood.step(.033f * feel * pick);
-            float soundboard = bridge + 1.75f * pick + knock;
+            float pick = picks[t];
+            float knock = wood.step(woodDrive * pick);
+            float soundboard = __builtin_fmaf(1.75f, pick, bridge) + knock;
             float local = 0;
             for (size_t i = 0; i < bridgeModes.size(); ++i) {
                 local += bridgeModes[i].step(model->bridge[i].drive * soundboard);

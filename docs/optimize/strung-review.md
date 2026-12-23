@@ -1,6 +1,6 @@
 # STRUNG: review fixes and packed ARM profile
 
-The original plugin could fault during patch selection before playing a note. The corrected build needs **no plugin heap for metadata or labels**. Four voices use **86,752 fewer bytes** of the CE plugin arena. The CPU cost is essentially unchanged: **139 more emulated instructions** at the busiest block tested.
+The original plugin could fault during selection before playing a note. Metadata and labels now require **no plugin heap**. After the [three DSP changes](#cpu-results), the busiest four-voice block takes **4.66% fewer emulated instructions** than the corrected build at `68d4c0d`. The final build uses **85,184 fewer arena bytes** than the original at `41a9cdf`.
 
 This is an emulator result, not a Tracker+ timing or pattern-load qualification. No firmware or card change is needed to reproduce it.
 
@@ -25,7 +25,7 @@ A second comparison replayed the existing four-second `bank_audio.take` performa
 
 The first adapter rewrite passed the musical smoke tests but changed the stereo hashes. The original GCC build evaluated some SDK polynomials separately and fused others with the caller's gain. Changing the surrounding translation unit altered those decisions. The first observed mismatch was a wood-mode cosine, 0.997368276 vs 0.997368395. Moving the model lookup inside excitation also changed the order of the skin impulse multiplications. Preserving the specific float32 boundaries and selecting the model just before excitation restored the original hashes. **Do not refresh the reference to accept a compiler change.**
 
-## Packed measurements
+## Packed measurements before CPU optimization
 
 Both images use the CE SDK at `24e7d401` and GNU Arm Embedded 10.3-2021.10. The baseline is STRUNG at `41a9cdf`, rebuilt byte-for-byte against the existing image and bank. The arena comparison uses the same metadata and voice lifecycle in both runs, including the image and allocator headers, not the total device heap.
 
@@ -88,13 +88,40 @@ On Bird Relay's peak block, bypassing Room removes 20,037 shared instructions; r
 
 Replay order matters for exact counts. The bank runs each patch held, then edited. In an isolated comparison, entering Bird Relay directly from Shamisen changed the trace because a material switch resets the bed. Matching the original sequence restored all 192 counts. Compare aligned traces, not just peaks.
 
-## What to try next
+## CPU results
 
-1. **Cache the five bridge drive weights at excitation.** The packed inner loop at offsets `0x7960–0x7a14` reloads loss and level and multiplies them before accumulating each mode. Replacing each pair of loads and a multiply with one weight load would remove at most about 5,120 instructions from that pattern over four fully active lanes (1.5% of the peak), before setup and compiler effects. Keep the same fused multiply-add and summation order.
-2. **Separate cold and valid waveguide history.** Test a full-history read path after the first complete ring. The early zero-history protections matter after every re-pluck, including delayed strikes. Keep fractional interpolation, bends, and both contacts sample-rate accurate. The 66,115 count includes the entire waveguide, not just checks that could be removed.
-3. **Measure the return brush independently of the pick.** In Bird Relay this group rises from 20,000 instructions at block 64 to 37,920 on release. Separate active intervals only if the random sequence, impact timing and state updates remain identical. Do not substitute a cheaper envelope for the sound of the returning hand.
+The starting point for the speed comparison is the corrected build at `68d4c0d`, not the original plugin with the note and allocation bugs. Replaying it reproduced the full set of 6,144 aligned instruction counts. Each row below includes the preceding changes.
 
-These are proposals, not measured speedups. Keep all four voices, both models, stereo and the full matrix. Reject any candidate that changes a reference, regresses a heavy patch, allocates on the audio path or breaks the lifecycle tests. Measure the whole bank again rather than optimizing the loudest default.
+| Four voices | Peak | Mean | Peak saved in this step | Arena (bytes) |
+|---|---:|---:|---:|---:|
+| Corrected build | 333,993 | 288,152 | — | 196,992 |
+| Precomputed bridge weights | 328,873 | 283,283 | 5,120 | 196,960 |
+| Contiguous waveguide reads | 321,064 | 276,762 | 7,809 | 197,088 |
+| Separate pick and brush intervals | 318,419 | 275,000 | 2,645 | 198,560 |
+
+**Bird Relay, edited, block 160** remains the most expensive block. Voice work falls from 271,413 to 255,839 instructions. Shared post-processing stays at 62,580. Every one of the 32 held and edited peaks drops by between 11,202 and 16,840 instructions relative to the corrected build. The trade-off is **1,568 extra arena bytes** and an 8-byte increase in the measured stack watermark, to 400 bytes. The packed image is 45,800 bytes.
+
+**Bridge.** The loss and level for each of the five local modes are constants in the two instrument models. Computing their product at compile time removes a load and multiply per mode per frame. The measured saving is exactly 5,120 instructions at each of the 32 peaks. The independently tunable soundbox is unchanged.
+
+**Waveguide.** Compute the fractional position once for the center and both finger taps. When all four center samples are valid and contiguous, read them from one base index. Otherwise retain the original wrapping and zero history. Checking the actual index matters when a bend reaches back into unwritten history. The first rewrite changed all 32 stereo hashes: the compiler grouped the cubic terms differently. Explicit fused differences restore the original rounding, including the special case at index one.
+
+**Contacts.** The pick and return brush use the unwritten portion of the direct output buffer. A plain sustain reads a shared zero block. A short gate still interleaves both gestures in the original random sequence. A return brush starting above three times its cutoff cannot reach it in 128 frames (`0.994^128 ≈ 0.463`), so only the end of the brush and overlapping strikes need a per-sample cutoff test. The wood drive rounds at excitation, and the bridge and pick combine before the wood impulse.
+
+The first sample-exact contact pass made the peak **worse** than the waveguide-only result, at 325,624. Moving the attack and release decisions out of the common loop lowered it to 318,419. The final contact change improves 31 of 32 peaks over the waveguide build. The exception is **Tide Clock, held**: 305,954 → 307,085 at a later release block. It remains below the 319,780 starting peak for that performance.
+
+### Verification
+
+The final rebuild reproduced the isolated plugin, ZIP and full instruction trace byte for byte. Against the corrected build, **6,104 blocks required fewer instructions, 40 were unchanged, and none required more**. The 95th percentile fell from 317,793 to 301,970.
+
+| Optimized peak by active lanes | 1 | 2 | 3 | 4 |
+|---|---:|---:|---:|---:|
+| Koto, held | 100,246 | 157,953 | 215,660 | 273,395 |
+| Shamisen, held | 90,912 | 151,573 | 212,282 | 272,971 |
+| Bird Relay, edited | 128,265 | 193,950 | 256,011 | 318,419 |
+
+Each voice count matched the corrected build's stereo output for the same chord prefix. All 48 four-second performances also matched the original float32 stereo hashes at neutral, halfway and maximum M6. The original bank contract is unchanged.
+
+`make check` now also checks 2,600 blocks of direct, force and stereo output across both instruments and all five strokes. The ten contact cases were frozen on `68d4c0d` before the speed changes. An intentionally broken build skipped the return brush on early lifts and failed all ten. The real build passed all ten lifecycle tests, including those subtests, with no audio-time allocations.
 
 Tracker CE checks a shared 2,100 µs real-time budget and can skip 32 subsequent updates after an overrun (`core/libs/Audio/synth_PolySynth.cpp`). Emulated ARM instructions are not clock cycles. Headroom with other parts and effects requires timing on hardware.
 
@@ -110,5 +137,6 @@ PYTHONPATH=tools "$D/.venv/bin/python" -B strung/measure.py \
 ```
 
 - Original image SHA-256: `5ffcfd68df4dc8ae14400055cbece359fd59c954d7b9ed712f3bd00ae03c3550`
-- Corrected image SHA-256: `7677fb7f9795dc607340ab235421ea8429e815b0dddc3caaf567ff9504fb6703`
+- Corrected image before CPU optimization (`68d4c0d`) SHA-256: `7677fb7f9795dc607340ab235421ea8429e815b0dddc3caaf567ff9504fb6703`
+- Optimized image SHA-256: `021d4ba4dfa46a38ca9e7b92f5da7d389eca0932f4b9e42da1f466a9f46355d5`
 - Frozen contract: `strung/reference.json`, generated only from the original packed plugin and bank.
