@@ -59,14 +59,15 @@ struct Mode {
         b = g * a;
         c = g * b;
     }
-    float process(float input) {
+    float advance(float input) {
         const float d = input - s2;
         const float band = a * s1 + b * d;
         const float low = s2 + b * s1 + c * d;
         s1 = 2 * band - s1;
         s2 = 2 * low - s2;
-        return inverseQ * band;
+        return band;
     }
+    float process(float input) { return inverseQ * advance(input); }
 };
 
 // Radiation modes all see the same force. Share the two-sample difference
@@ -229,7 +230,11 @@ struct BodyFilter {
         float input = frame.input;
         float ring = 0;
         for (int i = 0; i < 4; ++i) ring += open[i].process(i == played ? 0 : input);
-        input += .42f * sympathy * ring;
+        finishExcitation(frame, sympathy, ring);
+    }
+
+    void finishExcitation(Frame& frame, float sympathy, float ring) {
+        const float input = frame.input + .42f * sympathy * ring;
         bass += highpass * (input - bass);
         rolloff += lowpass * (input - bass - rolloff);
         const float difference = rolloff - older;
@@ -240,9 +245,33 @@ struct BodyFilter {
         frame.difference = difference;
     }
 
-    // Sympathetic strings feed the microphone, not the bridge. Keep their
-    // histories local to this pass and advance only the frames just played.
+    // The played string has zero sympathetic drive. If already at rest it
+    // stays there for the entire block. Keep the other three in string order.
+    [[gnu::noinline]] void exciteThree(Frame* __restrict frames, int count, float sympathy,
+                                      Mode& __restrict a, Mode& __restrict b, Mode& __restrict c) {
+        for (int i = 0; i < count; ++i) {
+            const float input = frames[i].input;
+            float ring = a.process(input);
+#if defined(__arm__) && defined(__ARM_FEATURE_FMA)
+            // Round the first product, then fuse each following string.
+            ring = __builtin_fmaf(b.inverseQ, b.advance(input), ring);
+            ring = __builtin_fmaf(c.inverseQ, c.advance(input), ring);
+#else
+            ring += b.process(input);
+            ring += c.process(input);
+#endif
+            finishExcitation(frames[i], sympathy, ring);
+        }
+    }
+
+    // Sympathetic strings feed the microphone, not the bridge. A string
+    // selected mid-note can still ring from its previous sympathetic drive.
     [[gnu::noinline]] void exciteBlock(Frame* __restrict frames, int count, float sympathy) {
+        if (open[played].s1 == 0 && open[played].s2 == 0) {
+            auto other = [&](int i) -> Mode& { return open[i < played ? i : i + 1]; };
+            exciteThree(frames, count, sympathy, other(0), other(1), other(2));
+            return;
+        }
         for (int i = 0; i < count; ++i) excite(frames[i], sympathy);
     }
 
