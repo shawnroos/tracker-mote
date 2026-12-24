@@ -1,6 +1,7 @@
 #pragma once
 #include "mechanics.h"
 #include "modulation.h"
+#include <type_traits>
 
 namespace tines {
 // Damped rotation in velocity and normalized displacement. Normalize the SDK
@@ -121,6 +122,8 @@ public:
           bell(level), balance(start), step((end - start) / block),
           moving(step != 0.f || bell.step != 0.f), fixed(weights(bell.value)) {}
 
+    bool stationary() const { return !moving; }
+    Weights initial() const { return fixed; }
     Weights next() {
         if (!moving) return fixed;
         auto w = weights(bell.next());
@@ -281,55 +284,64 @@ public:
         float loss = regulation.damper * (.78f + grip) / (rate * (.012f + .41f * p[Release] * p[Release])
                                      * (.83f + .57f * bass));
         const bool quietReturn = action.returnSpent();
-        for (int i = 0; i < block; ++i) {
-            float force = striker.hit(tine.v);
-            float mechanical = quietReturn ? 0.f : action.step(gate * tine.v, p[Return], p[Knock]);
-            if (action.delay == 0) {
-                // The damper keeps moving even after the return sound dies.
-                action.pressure += (.002f + .013f * grip) * (1.f - action.pressure);
-                // As the felt seats it removes high modes first. A little
-                // extra energy bleeds out each time the tine crosses it.
-                float drag = action.pressure * loss;
-                gate *= 1.f - drag * (1.f + grip * std::abs(tine.v));
-                overtone.retain(1.f - 6.f * drag);
-                tip.retain(1.f - 10.f * drag);
-            }
-            // Only the tine is struck. Exchange the two quadratures with
-            // the bar, whose returning motion can drive the tine again.
-            tine.step(force);
-            bar.step(0.f);
-            exchange.rotate(tine.v, bar.x);
-            exchange.rotate(bar.v, tine.x);
-            overtone.step(force);
-            tip.step(force);
+        // Select once per block. Any moving control takes the full ramp path.
+        auto renderSamples = [&](auto fixed) {
+            auto sample = [fixed](Ramp& ramp) { return fixed ? ramp.value : ramp.next(); };
+            for (int i = 0; i < block; ++i) {
+                float force = striker.hit(tine.v);
+                float mechanical = quietReturn ? 0.f : action.step(gate * tine.v, p[Return], p[Knock]);
+                if (action.delay == 0) {
+                    // The damper keeps moving even after the return sound dies.
+                    action.pressure += (.002f + .013f * grip) * (1.f - action.pressure);
+                    // As the felt seats it removes high modes first. A little
+                    // extra energy bleeds out each time the tine crosses it.
+                    float drag = action.pressure * loss;
+                    gate *= 1.f - drag * (1.f + grip * std::abs(tine.v));
+                    overtone.retain(1.f - 6.f * drag);
+                    tip.retain(1.f - 10.f * drag);
+                }
+                // Only the tine is struck. Exchange the two quadratures with
+                // the bar, whose returning motion can drive the tine again.
+                tine.step(force);
+                bar.step(0.f);
+                exchange.rotate(tine.v, bar.x);
+                exchange.rotate(bar.v, tine.x);
+                overtone.step(force);
+                tip.step(force);
 
-            // The pickup sees a single moving tip, not a sum of independently
-            // amplified signals. Convert modal velocity to displacement by
-            // dividing by the frequency ratio before evaluating the field.
-            const auto weights = pickup.next();
-            float u = tine.v + weights.ringV * overtone.v + weights.clangV * tip.v;
-            float x = tine.x + weights.ringX * overtone.x + weights.clangX * tip.x;
-            // Derivative of the pole's flux profile 1/(1+z²). A hard
-            // strike can cross the centre and reverse the induced voltage.
-            float reach = excursion.next();
-            float pickupGain = 3.45f + .74f * reach;
-            float z = bias.next() + reach * gate * x;
-            float r = 1.f + z*z;
-            float voltage = pickupGain * u * z / (r*r);
-            float knock = keyRinging ? .37f * p[Knock] * key.step(force) : 0.f;
-            // Follow the strike even on release: a fixed mechanical floor
-            // can make the return louder than a pianissimo note.
-            float input = (strength * gate * (voltage + knock)
-                           + mechanical * strength) * amp.next();
-            filtered += cutoff * (input - filtered);
-            cutoff += cutoffStep;
-            float out = .30f * level.next() * filtered / (1.f + .20f * std::abs(filtered));
-            if (fade > 0.f) {
-                out = fade * previous + (1.f - fade) * out;
-                fade = std::max(0.f, fade - 1.f / 48);
+                // The pickup sees a single moving tip, not a sum of independently
+                // amplified signals. Convert modal velocity to displacement by
+                // dividing by the frequency ratio before evaluating the field.
+                const auto weights = fixed ? pickup.initial() : pickup.next();
+                float u = tine.v + weights.ringV * overtone.v + weights.clangV * tip.v;
+                float x = tine.x + weights.ringX * overtone.x + weights.clangX * tip.x;
+                // Derivative of the pole's flux profile 1/(1+z²). A hard
+                // strike can cross the centre and reverse the induced voltage.
+                float reach = sample(excursion);
+                float pickupGain = 3.45f + .74f * reach;
+                float z = sample(bias) + reach * gate * x;
+                float r = 1.f + z*z;
+                float voltage = pickupGain * u * z / (r*r);
+                float knock = keyRinging ? .37f * p[Knock] * key.step(force) : 0.f;
+                // Follow the strike even on release: a fixed mechanical floor
+                // can make the return louder than a pianissimo note.
+                float input = (strength * gate * (voltage + knock)
+                               + mechanical * strength) * sample(amp);
+                filtered += cutoff * (input - filtered);
+                cutoff += cutoffStep;
+                float out = .30f * sample(level) * filtered / (1.f + .20f * std::abs(filtered));
+                if (fade > 0.f) {
+                    out = fade * previous + (1.f - fade) * out;
+                    fade = std::max(0.f, fade - 1.f / 48);
+                }
+                left[i] = right[i] = out;
             }
-            left[i] = right[i] = out;
-        }
+        };
+        if (pickup.stationary() && bias.step == 0.f && excursion.step == 0.f &&
+            amp.step == 0.f && level.step == 0.f)
+            renderSamples(std::true_type{});
+        else
+            renderSamples(std::false_type{});
         lastOut = left[block - 1];
         tineBalance = balance;
         if (gate < .00003f || tine.v*tine.v + tine.x*tine.x + bar.v*bar.v + bar.x*bar.x < 1.e-9f)
