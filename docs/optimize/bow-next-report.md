@@ -1,33 +1,43 @@
-# BOW: motion processing and the 1% stopping rule
+# BOW: motion, tape and bridge processing
 
-Splitting compression, tape transport and rotor/pump processing into ordered passes over the existing stereo buffer saved **9,624 ARM instructions per peak block (1.86%)**. Broken Orbit remained the most expensive of 80 presets. Its peak fell 11.85% from the archived card build. Relative to the [previous pass](bow-body-report.md), 15 presets improved and 65 were unchanged at peak, attack, chord change and release. Switchback saved the most this pass (15,108). All 80 used less peak work than the archived build.
+The highest peak across 80 presets fell from **516,351 to 490,344 ARM instructions per 128 frames**. That saves 26,007 (5.04%) from the [previous pass](bow-body-report.md) and 84,472 (14.70%) from the archived card build. Broken Orbit remained the most expensive preset. Every preset improved at peak, attack, chord change and release. All tested stereo and individual voice samples matched.
 
-| Packed ARM peak per 128 frames | Archived card | Start (52f829c) | Final (ee25e32) |
-|---|---:|---:|---:|
-| Init, three voices | 370,005 | 338,373 | 338,373 |
-| Broken Orbit, three voices with Grip and Wood | 574,816 | 516,351 | 506,727 |
-| Broken Orbit, release through sleep | 528,466 | 469,498 | 459,874 |
-| Saved Broken Orbit, three voices | 559,064 | 504,064 | 494,440 |
-| Rack with BOW Init | 791,195 | 769,372 | 769,372 |
-| Rack with saved Broken Orbit | 914,062 | 876,206 | 869,790 |
+| Peak work | Archived card | Start (52f829c) | Motion (ee25e32) | Tape (9fdb099) | Bridge (ea165ca) |
+|---|---:|---:|---:|---:|---:|
+| Init, two voices | 246,681 | 225,593 | 225,593 | 225,583 | 218,575 |
+| Init, three voices | 370,005 | 338,373 | 338,373 | 338,358 | 327,846 |
+| Broken Orbit, three voices, Grip and Wood | 574,816 | 516,351 | 506,727 | 501,240 | 490,344 |
+| Same, release through sleep | 528,466 | 469,498 | 459,874 | 454,387 | 442,723 |
+| Saved Broken Orbit, three voices | 559,064 | 504,064 | 494,440 | 488,953 | 478,057 |
+| Rack with BOW Init | 791,195 | 769,372 | 769,372 | 769,362 | 762,535 |
+| Rack with saved Broken Orbit | 914,062 | 876,206 | 869,790 | 867,095 | 860,031 |
 
-These are aligned rendering and post-processing instruction counts in Unicorn, not hardware timings. Including plugin callbacks, the final stress peak was 507,523 and the Broken Orbit rack peak was 887,285. The rack used the archived B3K and TINES with three slots each and BOW with two, not three triads.
+These are aligned render and post-processing instruction counts in Unicorn, not Tracker+ CPU timings. Including plugin callbacks, the final stress peak was 491,140 and the Broken Orbit rack peak was 877,999. The archived B3K and TINES used three slots each and BOW two. This is not a nine-note test.
 
 ## Decisions
 
-The comparison for each trial was the latest verified engine. Each keep required at least 1% improvement twice and exact audio. There was no absolute target. Stop after two consecutive trials below 1% usable gain, including failures.
+Each keep required at least 1% improvement twice over the latest verified engine and exact audio. No absolute target. Two consecutive trials below 1% usable gain stop the loop, including failures.
 
-1. **Kept.** The motion split previously missed the 2% threshold. The expected saving of 9,000–10,000 on the new engine matched the measured 9,624, both alone and in the final rebuild. Wear can still finish fading to bypass within a chunk. The fixed wow step and ARM fused operations preserve the tested rounding.
-2. **Reverted.** Stronger buffer alias annotations increased the maximum from 506,727 to 507,111. Five presets regressed despite exact audio.
-3. **Reverted.** Skipping tap validity checks on a full tape ring reached 495,159 but changed stereo and individual voice hashes on Spool, Twin Horn, Liquid Wood, Fault Water, Peg Slip, Warped Hull and Broken Orbit. Eight attack peaks rose. The cause of the audio difference is unproven. The raw reduction is not a usable gain.
+1. **Kept.** Separate compression, tape and rotor/pump passes saved 9,624 (1.86%), within the 9,000–10,000 estimate. The code reuses the existing stereo buffers and preserves mid-chunk bypass. Fifteen peaks improved, 65 were unchanged.
+2. **Reverted.** Stronger buffer alias annotations raised the maximum by 384 instructions. Five presets regressed despite exact audio.
+3. **Reverted.** Specializing the full tape ring reached 495,159 but changed stereo and voice hashes on Spool, Twin Horn, Liquid Wood, Fault Water, Peg Slip, Warped Hull and Broken Orbit. Eight attack peaks rose. The loop stopped here and resumed on request.
+4. **Inconclusive.** Preserving the original ARM interpolation order and clearing the ring on first use restored exact output. The 5,016 saving (0.990%) missed the cutoff by 52. Reverted.
+5. **Kept.** Combining that tape change with moving scalar motion state ahead of the 1 KiB ring saved 5,487 (1.08%) against trial 1, below the 6,000–9,000 estimate. The scalar fields now fit ARM floating-point load/store offsets. No ring clear for unused tape.
+6. **Measurement error.** Preventing unrolling of the four same-drive bridge modes changed Init audio. Reverted before scoring.
+7. **Kept.** Keeping just the last three modes in a loop and preserving the packed accumulation order saved 10,896 (2.17%) against trial 5, above the 5,000–9,000 estimate. All six coupled modes still feed the string on every sample.
 
-The stopping rule fired. The tape mismatch is a potential investigation, not evidence of a further exact saving. Cavity and bridge ideas remain untested in this pass.
+### Why the tape samples changed
 
-## Verification
+The retained and rejected engines read identical taps and fractions throughout the first warm block on Broken Orbit and Spool. GCC changed the order of the fused operations in the cubic interpolator. The coefficients differed at frame 0. The first interpolated outputs differed by one float step at frames 3 and 5 respectively (zero-based). Replaying both arithmetic orders reproduced every observed interpolator output across 512 channel samples. Explicit ARM fused operations now preserve the original rounding. See local `build/bow-next/tape-probe.py` and `tape-probe.log`.
 
-- Same 44.1 kHz bank screen and five 517-block scenes as the previous pass. Three notes at block 0, Grip and Wood at 4, chord change at 8 and release at 16. The 20-block screen can miss later peaks. Init and Broken Orbit also ran through sleep. No independent holdout: the same bank served for selection and reporting.
-- Four baseline and three final measurements, including clean builds from git archives, matched within each version with zero spread. The measured improvement exceeded both that spread and the 1% cutoff. Stereo and per-voice hashes matched across versions. Disabling cache observation reproduced the traced work and stereo for the three full-tail runs and five matched scenes on both builds.
-- Passed assignment, allocation failure, metadata and formatter checks, partial blocks, native sanitizer tests, packed ARM smoke, longer macro auditions, bank WAV and patch comparisons, and ZIP integrity. Stress stack fell from 768 to 756 bytes and three-voice arena use from 138,304 to 138,272 bytes. Sampled Broken Orbit rack cache fills fell from 14,728 to 14,566. Hardware timing and dropouts remain untested.
-- Three trials: one kept, two failed gates. Not selected: 0. Inconclusive, deferred, censored, errors and timeouts: 0 each. Through clean confirmation: 33m 15s wall time from the first trial, including 10m 40s of slot/load waits. No paid tools, judges or agents ($0); session billing unavailable.
+The bridge had a similar ordering constraint. The unrolled build combined plate 2 with the top, accumulated plates 3–5 and added the port last. The first compact loop mixed the port first. Trial 7 restored the original sum order without delaying feedback.
 
-GCC 10.3-2021.10, CE 24e7d401, Unicorn 2.1.4. Local log: `.context/compound-engineering/ce-optimize/bow-next/experiment-log.yaml`. Clean comparison: `build/bow-next/pair.log`. Verified image: `build/bow-next/t1/BOW.psyn`, 39,940 bytes, SHA-256 `a8dfdbaf19aabeb4a1016b33060800b09afed0d4b146633da4c15a214e5b1834`. The adjacent ZIP includes only the original 20 patches. No card changes.
+## Verification and limits
+
+- Same 44.1 kHz screen and five 517-block scenes as the previous pass. Three notes at block 0, Grip and Wood at 4, chord change at 8 and release at 16. The 20-block screen can miss later peaks. Init and Broken Orbit also ran through sleep. Selection and reporting used the same bank, with no independent holdout.
+- Five baseline and three final measurements, including clean builds from git archives, matched within each version with zero spread. The measured gain exceeded the spread and the 1% threshold. Disabling cache observation reproduced the traced work and stereo for the three full-tail runs and five scenes on both builds.
+- In a separate packed test, Wear switched on, off and back on during a sustained note with Rotor active. Both lanes matched for 260 blocks including release. Omitting re-entry changed both lanes, confirming the test exercised the transition.
+- Passed assignment, allocation failure, metadata and formatter checks, partial blocks, native sanitizer tests, packed ARM smoke, longer macro auditions, bank WAV and patch comparisons, and ZIP integrity. Stress stack fell from 768 to 644 bytes and three-voice arena use from 138,304 to 137,280 bytes. Sampled Broken Orbit rack cache fills fell from 14,728 to 13,641. No hardware timing or dropout claim.
+- Seven trials: three kept, two failed gates, one inconclusive, one measurement error. Not selected: 0. Deferred, censored and timed out: 0 each. Through final confirmation: 65m 56s elapsed, including 11m 40s waiting for slots and load. The remaining active budget could not cover another verified keep. No paid tools, agents or judges ($0); session billing unavailable. Cavity delay work remains untested. Its earlier cost estimate predates the bridge change.
+
+GCC 10.3-2021.10, CE 24e7d401, Unicorn 2.1.4. Local log: `.context/compound-engineering/ce-optimize/bow-next/experiment-log.yaml`. Clean comparison: `build/bow-next/pair7.log`. Verified image: `build/bow-next/t7/BOW.psyn`, 38,956 bytes, SHA-256 `b824704cf3d58556fb6853c64836da85253fe933dfe60daff9e09a34368d33bd`. The adjacent ZIP includes only the original 20 patches. No card changes.
