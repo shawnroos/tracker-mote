@@ -9,7 +9,9 @@ struct Transport {
     struct Frame { float l, r; };
     unsigned head = 0, age = 0;
     float lag = 0, wow = 0, flutter = 0, loss = 0, darkL = 0, darkR = 0;
-    Frame history[128];
+    // Mirror the first three frames after the ring so a four-tap read
+    // needs only one wrapped index, shared by both stereo channels.
+    Frame history[128 + 3];
 
     void reset() {
         head = age = 0;
@@ -26,8 +28,16 @@ struct Transport {
         return b + .5f * x * (c - a + x * (2*a - 5*b + 4*c - d + x * (3*(b - c) + d - a)));
 #endif
     }
-    Frame read(unsigned n) const { return history[(head - n) & 127]; }
+    void prime() {
+        if (age) return;
+        for (auto& sample : history) sample = {};
+        age = 128;
+    }
     void process(float& l, float& r, float amount, float fade) {
+        prime();
+        processPrimed(l, r, amount, fade);
+    }
+    void processPrimed(float& l, float& r, float amount, float fade) {
         // Slew depth changes: an instantaneous delay change would splice the
         // waveform. At full depth the delay stays below 2.2 ms.
         const float target = amount * (48 + 42 * wave(wow) + 2.6f * wave(flutter));
@@ -36,15 +46,12 @@ struct Transport {
         wow += 2 * .79f / rate;
         if (wow >= 1) wow -= 2;
         advance(flutter, 6.4f + 1.2f * wave(wow));
-        // Prime only when tape actually runs. Unwritten taps now return
-        // silence without four separate age checks on every stereo sample.
-        if (!age) {
-            for (auto& sample : history) sample = {};
-            age = 128;
-        }
         history[head] = {l, r};
+        if (head < 3) [[unlikely]] history[128 + head] = history[head];
         const unsigned n = static_cast<unsigned>(lag);
-        const auto a = read(n ? n - 1 : 0), b = read(n), c = read(n + 1), d = read(n + 2);
+        const Frame* taps = history + ((head - n - 2) & 127);
+        const auto d = taps[0], c = taps[1], b = taps[2];
+        const auto a = n ? taps[3] : b; // Never read ahead of the write head.
         head = (head + 1) & 127;
         l = cubic(a.l, b.l, c.l, d.l, lag - n);
         r = cubic(a.r, b.r, c.r, d.r, lag - n);
@@ -61,6 +68,24 @@ struct Transport {
         r = fade * (r + loss * (darkR - r));
     }
     bool active(float wear) const { return wear > .00001f || lag > .001f || loss > .0001f; }
+
+    // A fixed nonzero Wear setting stays active throughout the chunk.
+    // Only a fade to bypass can end between two samples.
+    [[gnu::noinline]] void processBlock(float* __restrict left, float* __restrict right,
+                                        int count, float wear, const float* __restrict fades) __restrict__ {
+        prime();
+        if (wear > .00001f) {
+            for (int i = 0; i < count; ++i) processPrimed(left[i], right[i], wear, fades[i]);
+            return;
+        }
+        for (int i = 0; i < count; ++i) {
+            if (!active(wear)) {
+                reset();
+                break;
+            }
+            processPrimed(left[i], right[i], wear, fades[i]);
+        }
+    }
     static float wave(float p) { return 4 * p * (1 - skan::Abs(p)); }
     static void advance(float& phase, float hz) {
 #if defined(__arm__) && defined(__ARM_FEATURE_FMA)
@@ -107,16 +132,9 @@ struct Motion {
         if (comp > .00001f) {
             for (int i = 0; i < count; ++i) compress(left[i], right[i], comp);
         } else envelope = 0;
-        // Wear can finish slewing to bypass in the middle of a chunk.
-        for (int i = 0; i < count; ++i) {
-            if (!transport.active(wear)) {
-                if (transport.age) transport.reset();
-                break;
-            }
-            float l = left[i], r = right[i];
-            transport.process(l, r, wear, fades[i]);
-            left[i] = l;
-            right[i] = r;
+        if (count > 0) {
+            if (transport.active(wear)) transport.processBlock(left, right, count, wear, fades);
+            else if (transport.age) transport.reset();
         }
         for (int i = 0; i < count; ++i) {
             float l = left[i], r = right[i];
