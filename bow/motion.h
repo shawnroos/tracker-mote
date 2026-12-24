@@ -136,18 +136,22 @@ struct Motion {
             if (transport.active(wear)) transport.processBlock(left, right, count, wear, fades);
             else if (transport.age) transport.reset();
         }
-        for (int i = 0; i < count; ++i) {
-            float l = left[i], r = right[i];
-            finish(l, r, rotor, pump);
-            left[i] = l;
-            right[i] = r;
+        if (rotor > .00001f) {
+            rotateBlock(left, right, count, rotor, pump);
+        } else {
+            for (int i = 0; i < count; ++i) finish(left[i], right[i], 0, pump, false);
         }
+    }
+    // Keep the rotor states in registers while both stereo lanes advance.
+    [[gnu::noinline]] void rotateBlock(float* __restrict left, float* __restrict right,
+                                       int count, float rotor, float pump) __restrict__ {
+        for (int i = 0; i < count; ++i) finish(left[i], right[i], rotor, pump, true);
     }
     void process(float& l, float& r, float comp, float wear, float rotor, float pump, float fade) {
         compress(l, r, comp);
         if (transport.active(wear)) transport.process(l, r, wear, fade);
         else if (transport.age) transport.reset();
-        finish(l, r, rotor, pump);
+        finish(l, r, rotor, pump, rotor > .00001f);
     }
     void compress(float& l, float& r, float comp) {
         if (comp > .00001f) {
@@ -161,8 +165,8 @@ struct Motion {
             r *= gain;
         } else envelope = 0;
     }
-    void finish(float& l, float& r, float rotor, float pump) {
-        if (rotor > .00001f) {
+    void finish(float& l, float& r, float rotor, float pump, bool rotating) {
+        if (rotating) {
             // Two counter-rotating bands, with less travel on the low end.
             const float mid = .5f * (l + r);
             bass += .089f * (mid - bass);
