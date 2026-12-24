@@ -6,18 +6,27 @@ namespace bow {
 // Tape transport, separate from the FX page's static saturation. Read one
 // continuous stream (no dry comb), with both channels on the same capstan.
 struct Transport {
-    struct Frame { float l, r; } history[128]; // read() returns silence beyond age.
+    struct Frame { float l, r; };
     unsigned head = 0, age = 0;
     float lag = 0, wow = 0, flutter = 0, loss = 0, darkL = 0, darkR = 0;
+    Frame history[128];
 
     void reset() {
         head = age = 0;
         lag = wow = flutter = loss = darkL = darkR = 0;
     }
     static float cubic(float a, float b, float c, float d, float x) {
+#if defined(__arm__) && defined(__ARM_FEATURE_FMA)
+        // Keep the original ARM rounding order even when the tap loads move.
+        const float quadratic = __builtin_fmaf(4.f, c, __builtin_fmaf(-5.f, b, 2*a)) - d;
+        const float cubic = __builtin_fmaf(3.f, b - c, -a) + d;
+        const float slope = __builtin_fmaf(x, __builtin_fmaf(x, cubic, quadratic), c - a);
+        return __builtin_fmaf(.5f * x, slope, b);
+#else
         return b + .5f * x * (c - a + x * (2*a - 5*b + 4*c - d + x * (3*(b - c) + d - a)));
+#endif
     }
-    Frame read(unsigned n) const { return n < age ? history[(head - n) & 127] : Frame{}; }
+    Frame read(unsigned n) const { return history[(head - n) & 127]; }
     void process(float& l, float& r, float amount, float fade) {
         // Slew depth changes: an instantaneous delay change would splice the
         // waveform. At full depth the delay stays below 2.2 ms.
@@ -27,8 +36,13 @@ struct Transport {
         wow += 2 * .79f / rate;
         if (wow >= 1) wow -= 2;
         advance(flutter, 6.4f + 1.2f * wave(wow));
+        // Prime only when tape actually runs. Unwritten taps now return
+        // silence without four separate age checks on every stereo sample.
+        if (!age) {
+            for (auto& sample : history) sample = {};
+            age = 128;
+        }
         history[head] = {l, r};
-        if (age < 128) ++age;
         const unsigned n = static_cast<unsigned>(lag);
         const auto a = read(n ? n - 1 : 0), b = read(n), c = read(n + 1), d = read(n + 2);
         head = (head + 1) & 127;
@@ -59,9 +73,11 @@ struct Transport {
 };
 
 struct Motion {
-    Transport transport;
+    // Keep all scalar state within the ARM floating-point load/store
+    // offset range. The 1 KiB history belongs after it, not before it.
     float envelope = 0, bass = 0, drum = 0, horn = 0, speed = 0;
     float beat = 0, step = 0, duck = 0;
+    Transport transport;
 
     void reset(float wear) {
         transport.reset();
