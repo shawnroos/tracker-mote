@@ -60,7 +60,12 @@ struct Lane {
     void render(float* direct, float* force, float tempo) {
         if (pending.group) engine.pluck(last, velocity, pending.take());
         engine.render(direct, force, bend, tempo);
-        std::copy_n(direct, block, trace.data());
+        // CE reuses its output buffers. Keep a private snapshot for the graph.
+        // Small fixed copies inline on ARM instead of calling nano's byte loop.
+        constexpr int chunk = 8;
+        static_assert(block % chunk == 0);
+        for (int i = 0; i < block; i += chunk)
+            __builtin_memcpy(trace.data() + i, direct + i, chunk * sizeof(float));
     }
 };
 
