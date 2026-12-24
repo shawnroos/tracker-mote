@@ -29,10 +29,17 @@ struct Effects {
     }
     // Insert controls are constant across the chunk. The per-frame fade
     // and both delay heads still advance in the original sample order.
-    [[gnu::noinline]] void processBlock(float* left, float* right, int count,
-                                        const float* p, const float* fades) {
+    [[gnu::noinline]] void processBlock(float* __restrict left, float* __restrict right, int count,
+                                        const float* p, const float* __restrict fades) __restrict__ {
         const float width = p[Width], chorus = p[Chorus], drive = p[Tape];
         const float tremolo = p[Tremolo], pulseRate = p[Rate];
+        // Only chorus uses the fade table. With it off, the history guard
+        // and bass reset are constant and the two warmth states stay local.
+        if (chorus == 0) {
+            for (int i = 0; i < count; ++i)
+                process(left[i], right[i], width, 0, drive, tremolo, pulseRate, 1);
+            return;
+        }
         for (int i = 0; i < count; ++i) {
             float l = left[i], r = right[i];
             process(l, r, width, chorus, drive, tremolo, pulseRate, fades[i]);
@@ -40,7 +47,7 @@ struct Effects {
             right[i] = r;
         }
     }
-    void process(float& l, float& r, float width, float chorus, float drive,
+    [[gnu::always_inline]] void process(float& l, float& r, float width, float chorus, float drive,
                  float tremolo, float pulseRate, float fade) {
         if (drive > 0) {
             l = tape(l, warmthL, drive);
