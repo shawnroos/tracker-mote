@@ -189,6 +189,22 @@ struct BodyFilter {
         top = coupled[1].process(force + .38f * air - .11f * pressure);
         air = port;
         const auto* low = model.wood.low;
+#if defined(__arm__) && defined(__ARM_FEATURE_FMA)
+        // Match the unrolled ARM sums: plate 2 with the top, then
+        // plates 3..5, with the port mixed last. Keep the inner loop
+        // compact so the compiler need not spill all six filter states.
+        const float first = coupled[2].process(force);
+        float radiated = __builtin_fmaf(low[1].level, top, low[2].level * first);
+        float motion = top + first;
+#pragma GCC unroll 1
+        for (int i = 3; i < 6; ++i) {
+            const float plate = coupled[i].process(force);
+            motion += plate;
+            radiated = __builtin_fmaf(low[i].level, plate, radiated);
+        }
+        radiated = __builtin_fmaf(low[0].level, air, radiated);
+        motion = __builtin_fmaf(.7f, air, motion);
+#else
         float radiated = low[0].level * air + low[1].level * top;
         float motion = .7f * air + top;
         for (int i = 2; i < 6; ++i) {
@@ -196,6 +212,7 @@ struct BodyFilter {
             motion += plate;
             radiated += low[i].level * plate;
         }
+#endif
         velocity = .014f * motion;
         return plateLevel * radiated + portLevel * pressure;
     }
