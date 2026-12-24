@@ -256,7 +256,7 @@ private:
     [[gnu::noinline]] void output(float* left, float* right, int count, float mix,
                                   bool insert, bool moving) {
         body.exciteBlock(pending, count, p[Sympathy]);
-        constexpr int group = 4;
+        constexpr int group = 8;
         int i = 0;
         for (; i + group <= count; i += group) body.radiate<group>(pending + i);
         // A short block or the end of a tail: never advance extra samples.

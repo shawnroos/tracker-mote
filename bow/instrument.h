@@ -241,10 +241,9 @@ struct BodyFilter {
         for (int i = 0; i < 26; i += 2) {
             auto& a = modes[i];
             auto& b = modes[i + 1];
-            for (int j = 0; j < N; ++j) {
-                even[j] += a.process(frames[j].difference);
-                odd[j] += b.process(frames[j].difference);
-            }
+            // Finish one recurrence before loading the other mode's state.
+            for (int j = 0; j < N; ++j) even[j] += a.process(frames[j].difference);
+            for (int j = 0; j < N; ++j) odd[j] += b.process(frames[j].difference);
         }
         for (int j = 0; j < N; ++j) {
             auto& f = frames[j];
