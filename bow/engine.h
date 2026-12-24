@@ -271,9 +271,8 @@ private:
             lastR = right[j] = limit(carryR + gain * (mid - side));
             if (insert)
                 effects.process(left[j], right[j], p[Width], p[Chorus], p[Tape], p[Tremolo], p[Rate], fade);
-            if (moving)
-                motion.process(left[j], right[j], p[Comp], p[Wear], p[Rotor], p[Pump], fade);
         }
+        if (moving) motion.processBlock(left, right, count, p, fades);
     }
 
     enum class Change { Attack, Repeat, Slur, PluckBoundary };

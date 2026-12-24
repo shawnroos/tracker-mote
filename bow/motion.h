@@ -1,6 +1,6 @@
 #pragma once
 
-#include "instrument.h"
+#include "controls.h"
 
 namespace bow {
 // Tape transport, separate from the FX page's static saturation. Read one
@@ -72,6 +72,17 @@ struct Motion {
         if (beat >= 1) beat -= 1;
         duck = envelope = bass = 0;
         if (transport.age) transport.reset();
+    }
+    // The transport and rotor feed only the output, never the string or
+    // insert. Keep each stereo pair local until all motion stages finish.
+    [[gnu::noinline]] void processBlock(float* left, float* right, int count,
+                                        const float* p, const float* fades) {
+        for (int i = 0; i < count; ++i) {
+            float l = left[i], r = right[i];
+            process(l, r, p[Comp], p[Wear], p[Rotor], p[Pump], fades[i]);
+            left[i] = l;
+            right[i] = r;
+        }
     }
     void process(float& l, float& r, float comp, float wear, float rotor, float pump, float fade) {
         if (comp > .00001f) {
