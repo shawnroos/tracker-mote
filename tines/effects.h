@@ -109,59 +109,107 @@ class Amplifier {
         envelope += (peak > envelope ? attack : release) * (peak - envelope);
     }
 
-    struct Controls {
-        float amount, dirt, cutoff, clockL, clockR, width, attack, release;
-    };
-    float applyPedals(float& l, float& r, const Voice& p, const Controls& controls) {
-        const auto& [amount, dirt, cutoff, clockL, clockR, width, attack, release] = controls;
-        depth += .003f * (amount - depth);
-        mix += .003f * (.60f * p.param(Chorus) - mix);
-        tape += .003f * (p.param(Tape) - tape);
-        squeeze += .003f * (p.param(Compression) - squeeze);
-        const float signal = l;
-        // Keep clocking silence through the line after a bypass.
-        // Otherwise re-enabling the pedal replays the last chord.
-        const bool chorusOn = mix > bypass;
-        if (chorusOn) flush = rate / 25;
-        if (flush > 0) {
+    void chorus(float* left, float* right, const Voice& p) {
+        const float target = .60f * p.param(Chorus);
+        const float dirt = p.param(Dirt);
+        const float cutoff = .56f - .31f * dirt;
+        float motion = 3.15f * p.param(Depth) * sine(sweep);
+        motion += .22f * dirt * sine(drift);
+        const float delay = delayMs(p.param(Delay));
+        const float clockL = (256000.f / rate) / (delay + motion);
+        const float clockR = (256000.f / rate) / (delay - .91f * motion);
+        for (int i = 0; i < block; ++i) {
+            mix += .003f * (target - mix);
+            const bool on = mix > bypass;
+            // Keep clocking silence through the line after a bypass.
+            if (on) flush = rate / 25;
+            if (!flush) continue;
             --flush;
-            float hot = chorusOn ? signal * (1.f + .9f * dirt) : 0.f;
+            const float signal = left[i];
+            float hot = on ? signal * (1.f + .9f * dirt) : 0.f;
             float clipped = hot / (1.f + 1.8f * dirt * std::abs(hot));
             in1 += cutoff * (clipped - in1);
             in2 += cutoff * (in1 - in2);
             float wetL = chorusL.step(in2, clockL, cutoff);
             float wetR = chorusR.step(in2, clockR, cutoff);
-            if (chorusOn) {
-                l += mix * (wetL - signal);
-                r += mix * (wetR - signal);
+            if (on) {
+                left[i] += mix * (wetL - signal);
+                right[i] += mix * (wetR - signal);
             }
         }
+    }
 
-        if (depth > bypass) {
-            float grit = 2.7f * depth * p.param(LampDrive);
-            l = lampStage(l * (1.f + lamp * depth), grit);
-            r = lampStage(r * (1.f + lamp * depth * width), grit);
-        }
-        if (tape > bypass) {
-            l = tapeL.step(l, tape, p.param(Wear));
-            r = tapeR.step(r, tape, p.param(Wear));
-        } else {
-            tapeL = tapeR = {};
-        }
+    void advanceLamp(float light) {
+        lamp += (light > lamp ? .008f : .003f) * (light - lamp);
+    }
 
-        // One peak follower controls both channels. Use the louder
-        // channel so a panned transient cannot steer the image.
-        float peak = std::max(std::abs(l), std::abs(r));
-        follow(peak, attack, release);
-        if (squeeze > bypass) {
-            float threshold = .32f - .26f * squeeze;
-            float excess = std::max(0.f, envelope - threshold);
-            float level = (1.f + .65f * squeeze) / (1.f + 7.f * squeeze * excess);
-            l *= level;
-            r *= level;
-            peak *= level;
+    void tremolo(float* left, float* right, const Voice& p, float light, float slope) {
+        if (!depth && !p.param(Tremolo)) {
+            // Keep lamp timing but leave the audio buffers untouched.
+            for (int i = 0; i < block; ++i) {
+                advanceLamp(light);
+                light += slope;
+            }
+            return;
         }
-        return peak;
+        const float width = 1.f - 2.f * p.param(Spread);
+        const float target = .82f * p.param(Tremolo);
+        const float drive = p.param(LampDrive);
+        for (int i = 0; i < block; ++i) {
+            advanceLamp(light);
+            light += slope;
+            depth += .003f * (target - depth);
+            if (depth > bypass) {
+                float grit = 2.7f * depth * drive;
+                left[i] = lampStage(left[i] * (1.f + lamp * depth), grit);
+                right[i] = lampStage(right[i] * (1.f + lamp * depth * width), grit);
+            }
+        }
+    }
+
+    void tapeDrive(float* left, float* right, const Voice& p) {
+        const float target = p.param(Tape);
+        const float wear = p.param(Wear);
+        // Keep head history local across the in-place stereo pass.
+        TapeHead l = tapeL, r = tapeR;
+        for (int i = 0; i < block; ++i) {
+            tape += .003f * (target - tape);
+            if (tape > bypass) {
+                left[i] = l.step(left[i], tape, wear);
+                right[i] = r.step(right[i], tape, wear);
+            } else {
+                l = r = {};
+            }
+        }
+        tapeL = l;
+        tapeR = r;
+    }
+
+    static void limit(float& l, float& r, float peak) {
+        if (peak > .82f) {
+            float excess = peak - .82f;
+            float scale = (.82f + excess / (1.f + 6.25f * excess)) / peak;
+            l *= scale;
+            r *= scale;
+        }
+    }
+
+    void dynamics(float* left, float* right, float target, float attack, float release) {
+        for (int i = 0; i < block; ++i) {
+            squeeze += .003f * (target - squeeze);
+            // A single follower preserves the stereo image.
+            float peak = std::max(std::abs(left[i]), std::abs(right[i]));
+            follow(peak, attack, release);
+            if (squeeze > bypass) {
+                float threshold = .32f - .26f * squeeze;
+                float excess = std::max(0.f, envelope - threshold);
+                float level = (1.f + .65f * squeeze) / (1.f + 7.f * squeeze * excess);
+                left[i] *= level;
+                right[i] *= level;
+                peak *= level;
+            }
+            limit(left[i], right[i], peak);
+        }
     }
 
     template<bool pedals>
@@ -169,23 +217,9 @@ class Amplifier {
         float light = pulse(phase, p.param(Chop));
         advance(phase, tremHz(p.param(Speed)));
         const float slope = (pulse(phase, p.param(Chop)) - light) / block;
-        const float width = 1.f - 2.f * p.param(Spread);
         const float gain = 1.f + 3.6f * p.param(Preamp);
-        const float amount = .82f * p.param(Tremolo);
-
-        float dirt = p.param(Dirt);
-        float cutoff = .56f - .31f * dirt;
-        float motion = 3.15f * p.param(Depth) * sine(sweep);
-        motion += .22f * dirt * sine(drift);
-        float delay = delayMs(p.param(Delay));
-        float clockL = (256000.f / rate) / (delay + motion);
-        float clockR = (256000.f / rate) / (delay - .91f * motion);
-        advance(sweep, chorusHz(p.param(ChorusSpeed)));
-        advance(drift, .173f);
-
-        float attack = 1000.f / (rate * attackMs(p.param(Attack)));
-        float release = 1000.f / (rate * releaseMs(p.param(Recovery)));
-        const Controls controls{amount, dirt, cutoff, clockL, clockR, width, attack, release};
+        const float attack = 1000.f / (rate * attackMs(p.param(Attack)));
+        const float release = 1000.f / (rate * releaseMs(p.param(Recovery)));
         for (int i = 0; i < block; ++i) {
             cabinet += .003f * (p.param(Cabinet) - cabinet);
             float dry = .5f * (left[i] + right[i]);
@@ -196,27 +230,28 @@ class Amplifier {
             speaker += .57f * (pre - speaker);
             cone += .42f * (speaker - cone);
             float signal = dry + cabinet * (.81f * cone - dry);
-
-            // The clocks, lamp, cabinet and peak follower stay warm on bypass.
-            lamp += (light > lamp ? .008f : .003f) * (light - lamp);
-            light += slope;
             float l = signal, r = signal;
-            float peak;
-            if constexpr (pedals) {
-                peak = applyPedals(l, r, p, controls);
-            } else {
-                peak = std::abs(signal);
+            if constexpr (!pedals) {
+                advanceLamp(light);
+                light += slope;
+                float peak = std::abs(signal);
                 follow(peak, attack, release);
-            }
-            if (peak > .82f) {
-                float excess = peak - .82f;
-                float scale = (.82f + excess / (1.f + 6.25f * excess)) / peak;
-                l *= scale;
-                r *= scale;
+                limit(l, r, peak);
             }
             left[i] = l;
             right[i] = r;
         }
+
+        // Process each pedal in place. Only skip a stage if both the target
+        // and its history are idle. The lamp and follower always run.
+        if constexpr (pedals) {
+            if (flush || mix || p.param(Chorus)) chorus(left, right, p);
+            tremolo(left, right, p, light, slope);
+            if (tape || p.param(Tape)) tapeDrive(left, right, p);
+            dynamics(left, right, p.param(Compression), attack, release);
+        }
+        advance(sweep, chorusHz(p.param(ChorusSpeed)));
+        advance(drift, .173f);
     }
 public:
     void process(float* left, float* right, const Voice& p) {
