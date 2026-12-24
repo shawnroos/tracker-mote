@@ -269,9 +269,8 @@ private:
             carryR *= .974f;
             lastL = left[j] = limit(carryL + gain * (mid + side));
             lastR = right[j] = limit(carryR + gain * (mid - side));
-            if (insert)
-                effects.process(left[j], right[j], p[Width], p[Chorus], p[Tape], p[Tremolo], p[Rate], fade);
         }
+        if (insert) effects.processBlock(left, right, count, p, fades);
         if (moving) motion.processBlock(left, right, count, p, fades);
     }
 

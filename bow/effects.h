@@ -1,6 +1,6 @@
 #pragma once
 
-#include "instrument.h"
+#include "controls.h"
 
 namespace bow {
 // Per-voice insert, downstream of the physical model. Keep the direct
@@ -26,6 +26,19 @@ struct Effects {
         warmth += .26f * (x - warmth);
         x += .62f * drive * (warmth - x);
         return x * (1 + 1.35f * drive) / (1 + 9 * drive * skan::Abs(x));
+    }
+    // Insert controls are constant across the chunk. The per-frame fade
+    // and both delay heads still advance in the original sample order.
+    [[gnu::noinline]] void processBlock(float* left, float* right, int count,
+                                        const float* p, const float* fades) {
+        const float width = p[Width], chorus = p[Chorus], drive = p[Tape];
+        const float tremolo = p[Tremolo], pulseRate = p[Rate];
+        for (int i = 0; i < count; ++i) {
+            float l = left[i], r = right[i];
+            process(l, r, width, chorus, drive, tremolo, pulseRate, fades[i]);
+            left[i] = l;
+            right[i] = r;
+        }
     }
     void process(float& l, float& r, float width, float chorus, float drive,
                  float tremolo, float pulseRate, float fade) {
@@ -57,8 +70,16 @@ struct Effects {
         // then recovers the treated centre even on the loudest attacks.
         const float room = .8f - skan::Abs(mid);
         side = Clamp(side, -room, room);
+#if defined(__arm__) && defined(__ARM_FEATURE_FMA)
+        // Preserve the packed synth's rounding when depth and rate move
+        // outside the loop. Fast math otherwise scales the wave first.
+        const float offset = __builtin_fmaf(4 * pulse, 1 - skan::Abs(pulse), -1.f);
+        const float amp = __builtin_fmaf(.46f * tremolo, offset, 1.f);
+        pulse = __builtin_fmaf(2.f / rate, pulseRate, pulse);
+#else
         const float amp = 1 - .46f * tremolo * (1 - wave(pulse));
         pulse += 2 * pulseRate / rate;
+#endif
         if (pulse >= 1) pulse -= 2;
         l = amp * (mid + side);
         r = amp * (mid - side);
