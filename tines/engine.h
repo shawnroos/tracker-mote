@@ -285,10 +285,10 @@ public:
                                      * (.83f + .57f * bass));
         const bool quietReturn = action.returnSpent();
         // Select once per block. Any moving control takes the full ramp path.
-        auto renderSamples = [&](auto fixed) {
+        auto renderSamples = [&](auto fixed, auto transient) {
             auto sample = [fixed](Ramp& ramp) { return fixed ? ramp.value : ramp.next(); };
             for (int i = 0; i < block; ++i) {
-                float force = striker.hit(tine.v);
+                float force = transient ? striker.hit(tine.v) : 0.f;
                 float mechanical = quietReturn ? 0.f : action.step(gate * tine.v, p[Return], p[Knock]);
                 if (action.delay == 0) {
                     // The damper keeps moving even after the return sound dies.
@@ -322,7 +322,7 @@ public:
                 float z = sample(bias) + reach * gate * x;
                 float r = 1.f + z*z;
                 float voltage = pickupGain * u * z / (r*r);
-                float knock = keyRinging ? .37f * p[Knock] * key.step(force) : 0.f;
+                float knock = transient && keyRinging ? .37f * p[Knock] * key.step(force) : 0.f;
                 // Follow the strike even on release: a fixed mechanical floor
                 // can make the return louder than a pianissimo note.
                 float input = (strength * gate * (voltage + knock)
@@ -330,18 +330,26 @@ public:
                 filtered += cutoff * (input - filtered);
                 cutoff += cutoffStep;
                 float out = .30f * sample(level) * filtered / (1.f + .20f * std::abs(filtered));
-                if (fade > 0.f) {
+                if (transient && fade > 0.f) {
                     out = fade * previous + (1.f - fade) * out;
                     fade = std::max(0.f, fade - 1.f / 48);
                 }
                 left[i] = right[i] = out;
             }
         };
+        // Once the hammer, key and retrigger fade are finished they cannot
+        // restart during this block. Keep the return mechanics independent.
+        auto renderPhase = [&](auto fixed) {
+            if (keyRinging || fade > 0.f)
+                renderSamples(fixed, std::true_type{});
+            else
+                renderSamples(fixed, std::false_type{});
+        };
         if (pickup.stationary() && bias.step == 0.f && excursion.step == 0.f &&
             amp.step == 0.f && level.step == 0.f)
-            renderSamples(std::true_type{});
+            renderPhase(std::true_type{});
         else
-            renderSamples(std::false_type{});
+            renderPhase(std::false_type{});
         lastOut = left[block - 1];
         tineBalance = balance;
         if (gate < .00003f || tine.v*tine.v + tine.x*tine.x + bar.v*bar.v + bar.x*bar.x < 1.e-9f)
