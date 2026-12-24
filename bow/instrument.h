@@ -99,25 +99,30 @@ struct Radiation {
 // blocks; the shorter one crosses the lower bout. Only returned pressure
 // reaches the port, not a copy of the direct bow signal.
 struct Cavity {
+    struct Sample { float length, width; };
     struct Path {
-        // Largest trip: 2 * 1.08 m / (343 m/s * .63) at 44.1 kHz = 441 samples.
-        float samples[512]{};
         float lag = 0, target = 0, wall = 0;
         void tune(float length) {
             target = 2 * length * rate / 343;
             if (lag == 0) lag = target;
         }
-        float read(unsigned head, float absorption) {
+        template<float Sample::*axis>
+        float read(const Sample* samples, unsigned head, float absorption) {
             lag += .002f * (target - lag);
             const unsigned n = static_cast<unsigned>(lag);
-            const float a = samples[(head - n) & 511];
-            const float b = samples[(head - n - 1) & 511];
+            const unsigned index = (head - n) & 511;
+            const float a = samples[index + 1].*axis;
+            const float b = samples[index].*axis;
             wall += absorption * (a + (lag - n) * (b - a) - wall);
             return wall;
         }
     } along, across;
     unsigned head = 0;
     float absorption = 0, leak = 0, mean = 0;
+    // Largest trip: 2 * 1.08 m / (343 m/s * .63) at 44.1 kHz = 441 samples.
+    // Slots 1..512 hold both paths. Slot 0 mirrors 512 so adjacent taps
+    // share a wrapped address, even across the end of the ring.
+    Sample history[513]{};
     void tune(const Wood& wood, float scale) {
         along.tune(wood.length / scale);
         across.tune(wood.width / scale);
@@ -129,21 +134,26 @@ struct Cavity {
         // directions by a rotation (.96² + .28² = 1), then loses energy.
         mean += leak * (drive - mean);
         const float source = drive - mean;
-        const float a = along.read(head, absorption);
-        const float b = across.read(head, absorption);
-        along.samples[head] = source + .79f * (.96f * a - .28f * b);
-        across.samples[head] = .78f * source + .74f * (.28f * a + .96f * b);
+        const float a = along.read<&Sample::length>(history, head, absorption);
+        const float b = across.read<&Sample::width>(history, head, absorption);
+        history[head + 1] = {source + .79f * (.96f * a - .28f * b),
+                             .78f * source + .74f * (.28f * a + .96f * b)};
+        if (head == 511) [[unlikely]] history[0] = history[512];
         head = (head + 1) & 511;
         return a + .72f * b;
     }
 };
 
 struct BodyFilter {
-    Cavity cavity;
-    Mode coupled[6]{}, open[4]{};
-    Radiation modes[26]{};
-    float velocity = 0, air = 0, top = 0, previous = 0, older = 0;
+    // Group the bridge feedback state within short ARM load/store offsets.
+    Mode coupled[6]{};
+    float velocity = 0, air = 0, top = 0;
     float plateLevel = 0, portLevel = 0;
+    Cavity cavity;
+
+    Mode open[4]{};
+    Radiation modes[26]{};
+    float previous = 0, older = 0;
     float bass = 0, rolloff = 0, highpass = 0, lowpass = 0, previousSize = -1;
     int played = 0;
 
@@ -184,7 +194,8 @@ struct BodyFilter {
     // Opposing cross-forces couple the cavity to the first plate mode.
     // Only low modes move the termination. Their mechanical weights are
     // positive even where the microphone sees cancelling radiation.
-    float load(const Instrument& model, float force) {
+    // Keep the bridge in the sample loop: outlining it changes ARM rounding.
+    [[gnu::always_inline]] float load(const Instrument& model, float force) {
         const float pressure = cavity.process(force + .32f * top);
         const float port = coupled[0].process(.7f * force - .38f * top + .16f * pressure);
         top = coupled[1].process(force + .38f * air - .11f * pressure);

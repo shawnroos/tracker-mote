@@ -273,6 +273,7 @@ private:
     Polar polar;
     BridgeLine bridge;
     Line nut;
+    BodyFilter body;
 
     BodyFilter::Frame pending[chunk];
     float fades[chunk];
@@ -351,7 +352,6 @@ private:
     static float limit(float x) { return x / (1 + 1.25f * skan::Abs(x)); }
     float target[Count]{};
     Modulators mods;
-    BodyFilter body;
     Effects effects;
     Motion motion;
 };
