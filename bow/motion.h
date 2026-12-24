@@ -23,7 +23,9 @@ struct Transport {
         // waveform. At full depth the delay stays below 2.2 ms.
         const float target = amount * (48 + 42 * wave(wow) + 2.6f * wave(flutter));
         lag += Clamp(target - lag, -.015f, .015f);
-        advance(wow, .79f);
+        // The fixed wow increment was rounded before phase accumulation.
+        wow += 2 * .79f / rate;
+        if (wow >= 1) wow -= 2;
         advance(flutter, 6.4f + 1.2f * wave(wow));
         history[head] = {l, r};
         if (age < 128) ++age;
@@ -36,14 +38,22 @@ struct Transport {
         darkR += .29f * (r - darkR);
         // Slew the head loss too, so switching Wear off cannot jump from
         // the filtered signal to the bright one within a single sample.
+#if defined(__arm__) && defined(__ARM_FEATURE_FMA)
+        loss += .005f * __builtin_fmaf(.78f, amount, -loss);
+#else
         loss += .005f * (.78f * amount - loss);
+#endif
         l = fade * (l + loss * (darkL - l));
         r = fade * (r + loss * (darkR - r));
     }
     bool active(float wear) const { return wear > .00001f || lag > .001f || loss > .0001f; }
     static float wave(float p) { return 4 * p * (1 - skan::Abs(p)); }
     static void advance(float& phase, float hz) {
+#if defined(__arm__) && defined(__ARM_FEATURE_FMA)
+        phase = __builtin_fmaf(2.f / rate, hz, phase);
+#else
         phase += 2 * hz / rate;
+#endif
         if (phase >= 1) phase -= 2;
     }
 };
@@ -73,18 +83,39 @@ struct Motion {
         duck = envelope = bass = 0;
         if (transport.age) transport.reset();
     }
-    // The transport and rotor feed only the output, never the string or
-    // insert. Keep each stereo pair local until all motion stages finish.
+    // Independent state lets each stage traverse the same stereo chunk
+    // before the next stage starts. The buffers never overlap voice state.
     [[gnu::noinline]] void processBlock(float* left, float* right, int count,
-                                        const float* p, const float* fades) {
+                                        const float* p, const float* fades) __restrict__ {
+        const float comp = p[Comp], wear = p[Wear], rotor = p[Rotor], pump = p[Pump];
+        if (comp > .00001f) {
+            for (int i = 0; i < count; ++i) compress(left[i], right[i], comp);
+        } else envelope = 0;
+        // Wear can finish slewing to bypass in the middle of a chunk.
+        for (int i = 0; i < count; ++i) {
+            if (!transport.active(wear)) {
+                if (transport.age) transport.reset();
+                break;
+            }
+            float l = left[i], r = right[i];
+            transport.process(l, r, wear, fades[i]);
+            left[i] = l;
+            right[i] = r;
+        }
         for (int i = 0; i < count; ++i) {
             float l = left[i], r = right[i];
-            process(l, r, p[Comp], p[Wear], p[Rotor], p[Pump], fades[i]);
+            finish(l, r, rotor, pump);
             left[i] = l;
             right[i] = r;
         }
     }
     void process(float& l, float& r, float comp, float wear, float rotor, float pump, float fade) {
+        compress(l, r, comp);
+        if (transport.active(wear)) transport.process(l, r, wear, fade);
+        else if (transport.age) transport.reset();
+        finish(l, r, rotor, pump);
+    }
+    void compress(float& l, float& r, float comp) {
         if (comp > .00001f) {
             // Linked peak detector. Let the initial scrape through, then
             // bring up the body and tail without moving the stereo image.
@@ -95,8 +126,8 @@ struct Motion {
             l *= gain;
             r *= gain;
         } else envelope = 0;
-        if (transport.active(wear)) transport.process(l, r, wear, fade);
-        else if (transport.age) transport.reset();
+    }
+    void finish(float& l, float& r, float rotor, float pump) {
         if (rotor > .00001f) {
             // Two counter-rotating bands, with less travel on the low end.
             const float mid = .5f * (l + r);
