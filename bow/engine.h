@@ -7,6 +7,7 @@
 #include "pluck.h"
 #include "modulation.h"
 #include "string_motion.h"
+#include <array>
 #include <cstdint>
 
 namespace bow {
@@ -179,7 +180,17 @@ public:
         // A short change in normal force as the hair settles onto the string.
         // Slow attacks spread the load. A slur never lifts and reseats the bow.
         const float seat = 1 / (rate * model.response * (.002f + .045f * target[Attack] * rise * strokeShape.rise));
-        int used = 0;
+#if defined(__arm__) && defined(__ARM_FEATURE_FMA)
+        // Match the packed attack: round 6 * seat before the pickup's
+        // factor of 48. Combining them into 288 * seat changes note-ons.
+        const volatile float roundedSeat = 6.f * seat;
+        const float seatingRate = roundedSeat;
+        const volatile float brightness = .21f * brilliance;
+        const float toneRate = __builtin_fmaf(-.30f, p[Damping], .52f + brightness);
+#else
+        const float toneRate = .52f + .21f * brilliance - .30f * p[Damping];
+#endif
+        auto* next = pending;
         for (int i = 0; i < frames; ++i) {
             bridgeLag += moveBridge;
             nutLag += moveNut;
@@ -213,7 +224,11 @@ public:
                 const float grip = contact.grip(slip, threshold + .0001f);
                 impulse = slip * grip;
                 loading = Clamp(loading + seat, 0, 1);
+#if defined(__arm__) && defined(__ARM_FEATURE_FMA)
+                seating = seatingRate * loading * (1 - loading) * threshold * grip;
+#else
                 seating = 6 * loading * (1 - loading) * seat * threshold * grip;
+#endif
                 scrape = (grain - drift) * speed * p[Rosin] *
                     (.017f + .048f * (1 - grip) + hair * onset * onset +
                      .28f * rub + .105f * (1 - skan::Abs(previousMotion)));
@@ -229,15 +244,16 @@ public:
             const float pickup = polar.pickup * drive + 48 * seating;
             const float plates = body.load(model, pickup - .5f * body.velocity * drive);
             dc += .005f * (pickup - dc);
-            tone += (.52f + .21f * brilliance - .30f * p[Damping]) * (pickup - dc + scrape * drive - tone);
-            pending[used].input = tone;
-            pending[used].plates = plates;
-            // Release damps the drive, not the wood. Fade only at the sleep boundary.
-            fades[used++] = Clamp((tail - .0001f) * 2500, 0, 1);
-            if (used < chunk && i + 1 < frames && tail >= .0001f) continue;
+            tone += toneRate * (pickup - dc + scrape * drive - tone);
+            next->input = tone;
+            next->plates = plates;
+            next->difference = tail; // Reused for radiation after the fade check.
+            ++next;
+            if (next != pending + chunk && i + 1 < frames && tail >= .0001f) continue;
+            const int used = static_cast<int>(next - pending);
             const int offset = i + 1 - used;
             output(left + offset, right + offset, used, bodyMix, insert, moving);
-            used = 0;
+            next = pending;
             if (tail < .0001f) {
                 sounding = false;
                 lastL = lastR = carryL = carryR = 0;
@@ -276,10 +292,25 @@ private:
     BodyFilter body;
 
     BodyFilter::Frame pending[chunk];
-    float fades[chunk];
+    float tailFades[chunk];
+
+    // Tail can only decrease within a chunk. If the last sample is well
+    // above the fade region, every gain would have clamped to one.
+    const float* prepareFades(int count) {
+        static constexpr auto unity = [] {
+            std::array<float, chunk> values{};
+            for (auto& value : values) value = 1;
+            return values;
+        }();
+        if (tail >= .001f) return unity.data();
+        for (int i = 0; i < count; ++i)
+            tailFades[i] = Clamp((pending[i].difference - .0001f) * 2500, 0, 1);
+        return tailFades;
+    }
 
     [[gnu::noinline]] void output(float* left, float* right, int count, float mix,
                                   bool insert, bool moving) {
+        const float* fades = prepareFades(count);
         body.exciteBlock(pending, count, p[Sympathy]);
         constexpr int group = 8;
         int i = 0;
