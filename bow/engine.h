@@ -250,6 +250,30 @@ private:
     // Keep output processing outside the string loop. Scratch belongs to
     // each voice rather than the audio stack; only written frames are read.
     static constexpr int chunk = 32;
+    // Keep the string's per-sample state within short load/store offsets.
+    // The large delay buffers and output scratch follow the scalar fields.
+    float p[Matrix]{};
+    bool wasWet = false;
+    StrokeFeel feel;
+    Contact contact;
+    Pluck pluck;
+    BowArm arm;
+    Family family = Cello;
+    Stroke style = Natural;
+    bool down = false, sounding = false, open = false;
+    unsigned head = 0, age = 0;
+    uint32_t seed, rng = 0, stroke = 0;
+    int gesture = 0;
+    float hand = 0, handTarget = 0, finger = 0, fingerTarget = 0, scoop = 0;
+    float stopped = 0, from = 0, progress = 0, shift = 0, slide = 0;
+    float note = 0, strength = 0, requestedStrength = 0, ramp = 0, tail = 0, phase = 0, vibratoFade = 0;
+    float gauge = 0, previousMotion = 1, loading = 0;
+    float bridgeLag = 0, nutLag = 0, bridge1 = 0, bridge2 = 0;
+    float dc = 0, tone = 0, drift = 0, lastL = 0, lastR = 0, carryL = 0, carryR = 0;
+    Polar polar;
+    BridgeLine bridge;
+    Line nut;
+
     BodyFilter::Frame pending[chunk];
     float fades[chunk];
 
@@ -325,30 +349,10 @@ private:
         return (rng >> 8) * (1.0f / 8388608) - 1;
     }
     static float limit(float x) { return x / (1 + 1.25f * skan::Abs(x)); }
-    float target[Count]{}, p[Matrix]{};
+    float target[Count]{};
     Modulators mods;
-    Polar polar;
-    BridgeLine bridge;
-    Line nut;
     BodyFilter body;
     Effects effects;
     Motion motion;
-    bool wasWet = false;
-    StrokeFeel feel;
-    Contact contact;
-    Pluck pluck;
-    BowArm arm;
-    Family family = Cello;
-    Stroke style = Natural;
-    bool down = false, sounding = false, open = false;
-    unsigned head = 0, age = 0;
-    uint32_t seed, rng = 0, stroke = 0;
-    int gesture = 0;
-    float hand = 0, handTarget = 0, finger = 0, fingerTarget = 0, scoop = 0;
-    float stopped = 0, from = 0, progress = 0, shift = 0, slide = 0;
-    float note = 0, strength = 0, requestedStrength = 0, ramp = 0, tail = 0, phase = 0, vibratoFade = 0;
-    float gauge = 0, previousMotion = 1, loading = 0;
-    float bridgeLag = 0, nutLag = 0, bridge1 = 0, bridge2 = 0;
-    float dc = 0, tone = 0, drift = 0, lastL = 0, lastR = 0, carryL = 0, carryR = 0;
 };
 } // namespace bow

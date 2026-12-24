@@ -63,12 +63,12 @@ struct Dispersion {
 };
 
 struct Polar {
-    Line cross;
     Dispersion along, across, bridge;
     float delay = 0, lag = 0, step = 0, pickup = 0, old = 0, older = 0;
     float tilt = 0, coupling = 0, projection = 0;
     unsigned crossAge = 0;
     bool bending = false;
+    Line cross;
 
     void reset() {
         lag = old = older = along.state = across.state = bridge.state = 0;
