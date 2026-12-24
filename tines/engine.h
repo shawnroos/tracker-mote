@@ -66,7 +66,13 @@ struct Action {
     void up(float hz) {
         delay = int(rate * (.004f + .005f / (1.f + hz * .004f)));
     }
-    float step(float velocity, float grip, float upLevel, float downLevel) {
+    // The rail and return noise have no further excitation after contact.
+    // A new strike resets both, including the noise generator.
+    bool returnSpent() const {
+        return delay == 0 && knock == 0.f && returnHit < 1.e-10f &&
+               rail.v*rail.v + rail.x*rail.x < 1.e-20f;
+    }
+    float step(float velocity, float upLevel, float downLevel) {
         if (delay < 0 && knock == 0.f) return 0;
         rng = 1664525u * rng + 1013904223u;
         float white = float(rng >> 8) * (1.f / 8388608.f) - 1.f;
@@ -87,7 +93,6 @@ struct Action {
             // Contact near the fastest part of a cycle makes more noise.
             hit = returnHit = .32f + .68f * std::min(1.f, std::abs(velocity));
         }
-        pressure += (.002f + .013f * grip) * (1.f - pressure);
         returnHit *= .996f;
         return attack + upLevel * (.27f * rail.step(hit) + .46f * returnHit * noise);
     }
@@ -275,10 +280,13 @@ public:
         float grip = p[FeltGrip];
         float loss = regulation.damper * (.78f + grip) / (rate * (.012f + .41f * p[Release] * p[Release])
                                      * (.83f + .57f * bass));
+        const bool quietReturn = action.returnSpent();
         for (int i = 0; i < block; ++i) {
             float force = striker.hit(tine.v);
-            float mechanical = action.step(gate * tine.v, grip, p[Return], p[Knock]);
-            if (!held) {
+            float mechanical = quietReturn ? 0.f : action.step(gate * tine.v, p[Return], p[Knock]);
+            if (action.delay == 0) {
+                // The damper keeps moving even after the return sound dies.
+                action.pressure += (.002f + .013f * grip) * (1.f - action.pressure);
                 // As the felt seats it removes high modes first. A little
                 // extra energy bleeds out each time the tine crosses it.
                 float drag = action.pressure * loss;
