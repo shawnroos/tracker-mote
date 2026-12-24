@@ -230,7 +230,8 @@ public:
             const float plates = body.load(model, pickup - .5f * body.velocity * drive);
             dc += .005f * (pickup - dc);
             tone += (.52f + .21f * brilliance - .30f * p[Damping]) * (pickup - dc + scrape * drive - tone);
-            pending[used] = body.excite(tone, plates, p[Sympathy]);
+            pending[used].input = tone;
+            pending[used].plates = plates;
             // Release damps the drive, not the wood. Fade only at the sleep boundary.
             fades[used++] = Clamp((tail - .0001f) * 2500, 0, 1);
             if (used < chunk && i + 1 < frames && tail >= .0001f) continue;
@@ -254,6 +255,7 @@ private:
 
     [[gnu::noinline]] void output(float* left, float* right, int count, float mix,
                                   bool insert, bool moving) {
+        body.exciteBlock(pending, count, p[Sympathy]);
         constexpr int group = 4;
         int i = 0;
         for (; i + group <= count; i += group) body.radiate<group>(pending + i);

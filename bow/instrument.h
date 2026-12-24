@@ -208,7 +208,8 @@ struct BodyFilter {
         }
     };
 
-    Frame excite(float input, float plates, float sympathy) {
+    void excite(Frame& frame, float sympathy) {
+        float input = frame.input;
         float ring = 0;
         for (int i = 0; i < 4; ++i) ring += open[i].process(i == played ? 0 : input);
         input += .42f * sympathy * ring;
@@ -217,7 +218,15 @@ struct BodyFilter {
         const float difference = rolloff - older;
         older = previous;
         previous = rolloff;
-        return {input, plates, difference, 0, 0};
+        // radiate() writes both stereo sums before mix() reads them.
+        frame.input = input;
+        frame.difference = difference;
+    }
+
+    // Sympathetic strings feed the microphone, not the bridge. Keep their
+    // histories local to this pass and advance only the frames just played.
+    [[gnu::noinline]] void exciteBlock(Frame* __restrict frames, int count, float sympathy) {
+        for (int i = 0; i < count; ++i) excite(frames[i], sympathy);
     }
 
     // Only the six coupled modes feed back into the string. The 26 output
@@ -245,7 +254,8 @@ struct BodyFilter {
     }
 
     void radiate(float input, float plates, float mix, float sympathy, float& mid, float& side) {
-        Frame f = excite(input, plates, sympathy);
+        Frame f{input, plates, 0, 0, 0};
+        excite(f, sympathy);
         radiate<1>(&f);
         f.mix(mix, mid, side);
     }
