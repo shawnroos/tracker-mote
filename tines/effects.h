@@ -220,16 +220,19 @@ class Amplifier {
         const float gain = 1.f + 3.6f * p.param(Preamp);
         const float attack = 1000.f / (rate * attackMs(p.param(Attack)));
         const float release = 1000.f / (rate * releaseMs(p.param(Recovery)));
+        // Keep the cabinet history local across writes to the stereo buffers.
+        const float target = p.param(Cabinet);
+        float mixCab = cabinet, offset = dc, low = bass, driver = speaker, output = cone;
         for (int i = 0; i < block; ++i) {
-            cabinet += .003f * (p.param(Cabinet) - cabinet);
+            mixCab += .003f * (target - mixCab);
             float dry = .5f * (left[i] + right[i]);
-            dc += .0056f * (dry - dc);
-            bass += .032f * (dry - dc - bass);
-            float input = (dry - dc + .38f * bass) * gain;
+            offset += .0056f * (dry - offset);
+            low += .032f * (dry - offset - low);
+            float input = (dry - offset + .38f * low) * gain;
             float pre = input / (1.f + .85f * std::abs(input));
-            speaker += .57f * (pre - speaker);
-            cone += .42f * (speaker - cone);
-            float signal = dry + cabinet * (.81f * cone - dry);
+            driver += .57f * (pre - driver);
+            output += .42f * (driver - output);
+            float signal = dry + mixCab * (.81f * output - dry);
             float l = signal, r = signal;
             if constexpr (!pedals) {
                 advanceLamp(light);
@@ -241,6 +244,11 @@ class Amplifier {
             left[i] = l;
             right[i] = r;
         }
+        cabinet = mixCab;
+        dc = offset;
+        bass = low;
+        speaker = driver;
+        cone = output;
 
         // Process each pedal in place. Only skip a stage if both the target
         // and its history are idle. The lamp and follower always run.
