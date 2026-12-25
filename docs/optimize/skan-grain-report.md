@@ -1,10 +1,18 @@
-# SKAN 0.4.0: mono grain reads
+# SKAN 0.4.0: grains and shared reverb
+
+## Latest: 444,519 instructions (−16.61%)
+
+Trial 8 (`707fe32`) read delay heads directly: 452,492 twice. Trial 9 (`aa6fbd4`) used a negative startup cursor on each allpass line: 444,519 twice. Combined gain 3.46% over trial 5. Voice work stayed at 393,352, post fell to 51,167. Rack 590,236 (−12.77% from original). Both improved 42 presets and tied eight; all 55 scenes matched audio, duration and callback counts. Clean rebuilds and parity passed. Final packed checks passed; modeled fills 11,210 dense and 9,060 rack. Standard host freeze test covers legacy; supplemental direct freeze/reset checks timed out without confirmed slot acquisition. Wall deadline, not plateau. No hardware timing.
+
+Evidence: `build/measure/t8.log`, `t9.log`. Latest `build/measure/t9/SKAN.psyn`: `bc647f0516c9a145fcd63cf7aed577c578420b8bd2c229a524387bd7023e7b7e`.
+
+## Earlier grain work
 
 `72e672d` reduced peak packed ARM work from **533,057 to 471,743 instructions** (−61,314, 11.50%) on a dense four-note cloud with shimmer. SKAN plus four SDK CHIP voices fell from **676,614 to 617,232** (−8.78%). These are emulator measurements, not CPU percentages or live Tracker+ timings.
 
 ## Follow-up: interpolation and stereo mixing
 
-**Current best: `558e97c` — 460,427 instructions**, 2.40% below the initial grain pass and 13.63% below the original 533,057. The SKAN + CHIP rack fell to 606,273 (10.40% below the original 676,614). Results below this section describe the earlier pass.
+**Interpolation result: `558e97c` — 460,427 instructions**, 2.40% below the initial grain pass and 13.63% below the original 533,057. The SKAN + CHIP rack fell to 606,273 (10.40% below the original 676,614). Results below this section describe the earlier pass.
 
 - **Trial 5 — retain.** The hot loop ran 5,614 times at the peak. FPv5 converts the cursor’s unsigned low half directly to a float with 16 fractional bits. This replaces four instructions with two without changing Hermite arithmetic. Both complete dense replays matched at block 254 (393,352 voice + 67,075 post), sleeping after 2,358 blocks. All 50 factory peaks improved over trial 2. Every lane, stereo digest, duration and per-block callback total matched across 55 scenes. Init and dry combined peaks fell to 77,430 and 395,439. Slice stayed at 71,486.
 - **Trial 6 — reject.** Tying accumulators to loaded values saved two FP moves but cost pointer copies and adds. Dense rose to 471,743.
