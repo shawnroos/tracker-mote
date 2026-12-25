@@ -208,12 +208,45 @@ struct BodyFilter {
         const float first = coupled[2].process(force);
         float radiated = __builtin_fmaf(low[1].level, top, low[2].level * first);
         float motion = top + first;
+#if defined(__ARM_ARCH_7EM__)
+        // Keep the three same-drive plates in order. A mode loads as
+        // a,b,c,inverseQ,s1,s2 in s0..s5. Store the updated pair in place
+        // from d2; splitting the pair across C++ temporaries adds copies.
+        static_assert(sizeof(Mode) == 24 && __builtin_offsetof(Mode, a) == 0 &&
+                      __builtin_offsetof(Mode, b) == 4 && __builtin_offsetof(Mode, c) == 8 &&
+                      __builtin_offsetof(Mode, inverseQ) == 12 &&
+                      __builtin_offsetof(Mode, s1) == 16 && __builtin_offsetof(Mode, s2) == 20);
+        static_assert(sizeof(Peak) == 12 && __builtin_offsetof(Peak, level) == 8);
+        auto* plate = coupled + 3;
+#define BOW_PLATE(levelOffset) \
+        "vldmia %[plate]!, {s0-s5}\n\t" \
+        "vmov.f32 s6, s5\n\t" \
+        "vsub.f32 s7, %[force], s5\n\t" \
+        "vfma.f32 s6, s1, s4\n\t" \
+        "vmul.f32 s8, s1, s7\n\t" \
+        "vfma.f32 s6, s2, s7\n\t" \
+        "vfma.f32 s8, s0, s4\n\t" \
+        "vldr s7, [%[low], #" #levelOffset "]\n\t" \
+        "vfnms.f32 s5, s6, %[two]\n\t" \
+        "vfnms.f32 s4, s8, %[two]\n\t" \
+        "vmul.f32 s8, s3, s8\n\t" \
+        "vstr d2, [%[plate], #-8]\n\t" \
+        "vadd.f32 %[motion], %[motion], s8\n\t" \
+        "vfma.f32 %[sum], s7, s8\n\t"
+        asm(BOW_PLATE(44) BOW_PLATE(56) BOW_PLATE(68)
+            : [plate] "+&r"(plate), [sum] "+&t"(radiated), [motion] "+&t"(motion),
+              "+m"(coupled[3]), "+m"(coupled[4]), "+m"(coupled[5])
+            : [low] "r"(low), "m"(model.wood.low), [force] "t"(force), [two] "t"(2.f)
+            : "s0", "s1", "s2", "s3", "s4", "s5", "s6", "s7", "s8");
+#undef BOW_PLATE
+#else
 #pragma GCC unroll 1
         for (int i = 3; i < 6; ++i) {
             const float plate = coupled[i].process(force);
             motion += plate;
             radiated = __builtin_fmaf(low[i].level, plate, radiated);
         }
+#endif
         radiated = __builtin_fmaf(low[0].level, air, radiated);
         motion = __builtin_fmaf(.7f, air, motion);
 #else
