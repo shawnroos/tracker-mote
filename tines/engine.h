@@ -73,21 +73,25 @@ struct Action {
         return delay == 0 && knock == 0.f && returnHit < 1.e-10f &&
                rail.v*rail.v + rail.x*rail.x < 1.e-20f;
     }
-    float step(float velocity, float upLevel, float downLevel) {
-        if (delay < 0 && knock == 0.f) return 0;
+    float attackStep(float downLevel) {
         rng = 1664525u * rng + 1013904223u;
         float white = float(rng >> 8) * (1.f / 8388608.f) - 1.f;
         noise += .23f * (white - noise);
-        float attack = 0;
-        if (knock > 0.f) {
-            knock *= .992f;
-            if (knock < .0001f) knock = 0;
-            attack = downLevel * knock * noise * .43f;
-        }
+        if (knock == 0.f) return 0;
+        knock *= .992f;
+        if (knock < .0001f) knock = 0;
+        return downLevel * knock * noise * .43f;
+    }
 
+    float heldStep(float downLevel) {
+        return knock == 0.f ? 0.f : attackStep(downLevel);
+    }
+
+    float step(float velocity, float upLevel, float downLevel) {
+        if (delay < 0) return heldStep(downLevel);
+        float attack = attackStep(downLevel);
         // The rail starts at rest and receives its only impulse on contact.
         // Keep clocking the shared noise while the damper travels.
-        if (delay < 0) return attack;
         float hit = 0;
         if (delay > 0) {
             if (--delay > 0) return attack;
@@ -288,12 +292,13 @@ public:
         const bool quietReturn = keys.returnSpent();
         const float upLevel = p[Return], downLevel = p[Knock];
         // Select once per block. Any moving control takes the full ramp path.
-        auto renderSamples = [&](auto fixed, auto transient) {
+        auto renderSamples = [&](auto fixed, auto transient, auto keyDown) {
             auto sample = [fixed](Ramp& ramp) { return fixed ? ramp.value : ramp.next(); };
             for (int i = 0; i < block; ++i) {
                 float force = transient ? striker.hit(tine.v) : 0.f;
-                float mechanical = quietReturn ? 0.f : keys.step(gate * tine.v, upLevel, downLevel);
-                if (keys.delay == 0) {
+                float mechanical = keyDown ? keys.heldStep(downLevel) :
+                    quietReturn ? 0.f : keys.step(gate * tine.v, upLevel, downLevel);
+                if (!keyDown && keys.delay == 0) {
                     // The damper keeps moving even after the return sound dies.
                     keys.pressure += (.002f + .013f * grip) * (1.f - keys.pressure);
                     // As the felt seats it removes high modes first. A little
@@ -343,10 +348,13 @@ public:
         // Once the hammer, key and retrigger fade are finished they cannot
         // restart during this block. Keep the return mechanics independent.
         auto renderPhase = [&](auto fixed) {
-            if (keyRinging || fade > 0.f)
-                renderSamples(fixed, std::true_type{});
+            if (!keyRinging && fade <= 0.f)
+                renderSamples(fixed, std::false_type{}, std::false_type{});
+            else if (keys.delay < 0)
+                // No MIDI event can lift the key inside this render call.
+                renderSamples(fixed, std::true_type{}, std::true_type{});
             else
-                renderSamples(fixed, std::false_type{});
+                renderSamples(fixed, std::true_type{}, std::false_type{});
         };
         if (pickup.stationary() && bias.step == 0.f && excursion.step == 0.f &&
             amp.step == 0.f && level.step == 0.f)
