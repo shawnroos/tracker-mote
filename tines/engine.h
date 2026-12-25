@@ -289,40 +289,42 @@ public:
                                      * (.83f + .57f * bass));
         // The action evolves independently of the stereo buffer writes.
         Action keys = action;
+        struct Fork { Mode tine, bar, overtone, tip; };
+        Fork fork{tine, bar, overtone, tip};
         const bool quietReturn = keys.returnSpent();
         const float upLevel = p[Return], downLevel = p[Knock];
         // Select once per block. Any moving control takes the full ramp path.
         auto renderSamples = [&](auto fixed, auto transient, auto keyDown) {
             auto sample = [fixed](Ramp& ramp) { return fixed ? ramp.value : ramp.next(); };
             for (int i = 0; i < block; ++i) {
-                float force = transient ? striker.hit(tine.v) : 0.f;
+                float force = transient ? striker.hit(fork.tine.v) : 0.f;
                 float mechanical = keyDown ? keys.heldStep(downLevel) :
-                    quietReturn ? 0.f : keys.step(gate * tine.v, upLevel, downLevel);
+                    quietReturn ? 0.f : keys.step(gate * fork.tine.v, upLevel, downLevel);
                 if (!keyDown && keys.delay == 0) {
                     // The damper keeps moving even after the return sound dies.
                     keys.pressure += (.002f + .013f * grip) * (1.f - keys.pressure);
                     // As the felt seats it removes high modes first. A little
                     // extra energy bleeds out each time the tine crosses it.
                     float drag = keys.pressure * loss;
-                    gate *= 1.f - drag * (1.f + grip * std::abs(tine.v));
-                    overtone.retain(1.f - 6.f * drag);
-                    tip.retain(1.f - 10.f * drag);
+                    gate *= 1.f - drag * (1.f + grip * std::abs(fork.tine.v));
+                    fork.overtone.retain(1.f - 6.f * drag);
+                    fork.tip.retain(1.f - 10.f * drag);
                 }
                 // Only the tine is struck. Exchange the two quadratures with
                 // the bar, whose returning motion can drive the tine again.
-                tine.step(force);
-                bar.step(0.f);
-                exchange.rotate(tine.v, bar.x);
-                exchange.rotate(bar.v, tine.x);
-                overtone.step(force);
-                tip.step(force);
+                fork.tine.step(force);
+                fork.bar.step(0.f);
+                exchange.rotate(fork.tine.v, fork.bar.x);
+                exchange.rotate(fork.bar.v, fork.tine.x);
+                fork.overtone.step(force);
+                fork.tip.step(force);
 
                 // The pickup sees a single moving tip, not a sum of independently
                 // amplified signals. Convert modal velocity to displacement by
                 // dividing by the frequency ratio before evaluating the field.
                 const auto weights = fixed ? pickup.initial() : pickup.next();
-                float u = tine.v + weights.ringV * overtone.v + weights.clangV * tip.v;
-                float x = tine.x + weights.ringX * overtone.x + weights.clangX * tip.x;
+                float u = fork.tine.v + weights.ringV * fork.overtone.v + weights.clangV * fork.tip.v;
+                float x = fork.tine.x + weights.ringX * fork.overtone.x + weights.clangX * fork.tip.x;
                 // Derivative of the pole's flux profile 1/(1+z²). A hard
                 // strike can cross the centre and reverse the induced voltage.
                 float reach = sample(excursion);
@@ -362,6 +364,10 @@ public:
         else
             renderPhase(std::false_type{});
         action = keys;
+        tine = fork.tine;
+        bar = fork.bar;
+        overtone = fork.overtone;
+        tip = fork.tip;
         lastOut = left[block - 1];
         tineBalance = balance;
         if (gate < .00003f || tine.v*tine.v + tine.x*tine.x + bar.v*bar.v + bar.x*bar.x < 1.e-9f)
