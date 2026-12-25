@@ -7,15 +7,18 @@ namespace bow {
 // continuous stream (no dry comb), with both channels on the same capstan.
 struct Transport {
     struct Frame { float l, r; };
-    unsigned head = 0, age = 0;
-    float lag = 0, wow = 0, flutter = 0, loss = 0, darkL = 0, darkR = 0;
+    struct Cursor {
+        unsigned head = 0;
+        float lag = 0, wow = 0, flutter = 0, loss = 0, darkL = 0, darkR = 0;
+    } cursor;
+    unsigned age = 0;
     // Mirror the first three frames after the ring so a four-tap read
     // needs only one wrapped index, shared by both stereo channels.
     Frame history[128 + 3];
 
     void reset() {
-        head = age = 0;
-        lag = wow = flutter = loss = darkL = darkR = 0;
+        cursor = {};
+        age = 0;
     }
     static float cubic(float a, float b, float c, float d, float x) {
 #if defined(__arm__) && defined(__ARM_FEATURE_FMA)
@@ -35,9 +38,11 @@ struct Transport {
     }
     void process(float& l, float& r, float amount, float fade) {
         prime();
-        processPrimed(l, r, amount, fade);
+        processPrimed(cursor, l, r, amount, fade);
     }
-    void processPrimed(float& l, float& r, float amount, float fade) {
+    template<bool delayed = false>
+    [[gnu::always_inline]] void processPrimed(Cursor& state, float& l, float& r, float amount, float fade) {
+        auto& [head, lag, wow, flutter, loss, darkL, darkR] = state;
         // Slew depth changes: an instantaneous delay change would splice the
         // waveform. At full depth the delay stays below 2.2 ms.
         const float target = amount * (48 + 42 * wave(wow) + 2.6f * wave(flutter));
@@ -50,8 +55,10 @@ struct Transport {
         if (head < 3) [[unlikely]] history[128 + head] = history[head];
         const unsigned n = static_cast<unsigned>(lag);
         const Frame* taps = history + ((head - n - 2) & 127);
-        const auto d = taps[0], c = taps[1], b = taps[2];
-        const auto a = n ? taps[3] : b; // Never read ahead of the write head.
+        const auto& d = taps[0];
+        const auto& c = taps[1];
+        const auto& b = taps[2];
+        const auto& a = taps[(delayed || n) ? 3 : 2]; // Never read ahead of the write head.
         head = (head + 1) & 127;
         l = cubic(a.l, b.l, c.l, d.l, lag - n);
         r = cubic(a.r, b.r, c.r, d.r, lag - n);
@@ -67,15 +74,20 @@ struct Transport {
         l = fade * (l + loss * (darkL - l));
         r = fade * (r + loss * (darkR - r));
     }
-    bool active(float wear) const { return wear > .00001f || lag > .001f || loss > .0001f; }
+    bool active(float wear) const { return wear > .00001f || cursor.lag > .001f || cursor.loss > .0001f; }
 
     // A fixed nonzero Wear setting stays active throughout the chunk.
     // Only a fade to bypass can end between two samples.
     [[gnu::noinline]] void processBlock(float* __restrict left, float* __restrict right,
                                         int count, float wear, const float* __restrict fades) __restrict__ {
         prime();
-        if (wear > .00001f) {
-            for (int i = 0; i < count; ++i) processPrimed(left[i], right[i], wear, fades[i]);
+        // At most 32 * .015 samples of slew: the fourth tap stays
+        // behind the write head for the whole chunk. Near zero, use
+        // the guarded read and the usual fade-to-bypass checks below.
+        if (wear > .00001f && count <= 32 && cursor.lag >= 1.5f) {
+            Cursor state = cursor;
+            for (int i = 0; i < count; ++i) processPrimed<true>(state, left[i], right[i], wear, fades[i]);
+            cursor = state;
             return;
         }
         for (int i = 0; i < count; ++i) {
@@ -83,7 +95,7 @@ struct Transport {
                 reset();
                 break;
             }
-            processPrimed(left[i], right[i], wear, fades[i]);
+            processPrimed(cursor, left[i], right[i], wear, fades[i]);
         }
     }
     static float wave(float p) { return 4 * p * (1 - skan::Abs(p)); }
@@ -106,7 +118,7 @@ struct Motion {
 
     void reset(float wear) {
         transport.reset();
-        transport.lag = 48 * wear;
+        transport.cursor.lag = 48 * wear;
         envelope = bass = drum = horn = speed = beat = duck = 0;
     }
     void prepare(float bpm, int division, float rotor, int frames) {
