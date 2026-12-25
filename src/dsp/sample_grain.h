@@ -243,7 +243,34 @@ class SampleGrain : public Grain {
     const int32_t increment = increment_;
     bool stopped = false;
 
-    for (int n = 0; n < count; ++n) {
+    int n = 0;
+#ifdef SKAN_DIRECT
+    // A grain moves monotonically, including in reverse. If both endpoints
+    // are interior, all four taps stay in bounds and no edge fade applies.
+    // Keep phase relative to the first frame: 128 steps at up to 64 frames
+    // each fit in signed 16.16 even when the source is much longer.
+    if constexpr (kStride == 1) {
+      if (count > 0 && has_interior &&
+          static_cast<uint32_t>(position - interior_low) <= interior_span) {
+        const int32_t end = position + ((fraction + (count - 1) * increment) >> 16);
+        if (static_cast<uint32_t>(end - interior_low) <= interior_span) {
+          const int16_t* const start = data + position;
+          int32_t phase = fraction;
+          for (; n < count; ++n) {
+            const int16_t* p = start + (phase >> 16);
+            const float t = static_cast<float>(phase & 0xffff) * kFractionScale;
+            const float s = Hermite(p[-1], p[0], p[1], p[2], t) * amplitude[n];
+            out_l[n] += s * g00;
+            out_r[n] += s * g10;
+            phase += increment;
+          }
+          position += phase >> 16;
+          fraction = phase & 0xffff;
+        }
+      }
+    }
+#endif
+    for (; n < count; ++n) {
       const float t = static_cast<float>(fraction) * kFractionScale;
       float a = amplitude[n];
       const int16_t* p0;
@@ -264,15 +291,26 @@ class SampleGrain : public Grain {
           stopped = true;
           break;
         }
-        // Bounds-checked tap indices.
         const int32_t i1 = position;
-        const int32_t i0 = i1 > 0 ? i1 - 1 : 0;
-        const int32_t i2 = i1 < last ? i1 + 1 : last;
-        const int32_t i3 = i1 + 2 <= last ? i1 + 2 : last;
-        p0 = data + i0 * stride;
-        p1 = data + i1 * stride;
-        p2 = data + i2 * stride;
-        p3 = data + i3 * stride;
+#ifdef SKAN_DIRECT
+        // A fade can cover 256 frames, but clamping is needed only at
+        // the first frame and the final two. Keep the fade in both cases.
+        if (kStride == 1 && i1 > 0 && i1 + 2 <= last) {
+          p1 = data + i1;
+          p0 = p1 - 1;
+          p2 = p1 + 1;
+          p3 = p1 + 2;
+        } else
+#endif
+        {
+          const int32_t i0 = i1 > 0 ? i1 - 1 : 0;
+          const int32_t i2 = i1 < last ? i1 + 1 : last;
+          const int32_t i3 = i1 + 2 <= last ? i1 + 2 : last;
+          p0 = data + i0 * stride;
+          p1 = data + i1 * stride;
+          p2 = data + i2 * stride;
+          p3 = data + i3 * stride;
+        }
         // Fade near the first and last frame, so a grain that reaches a
         // limit does not click.
         if (i1 < fade_zone || i1 > last - fade_zone) {
