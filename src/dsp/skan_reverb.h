@@ -45,6 +45,15 @@ class Reverb {
   struct Line {
     float data[N];
     int head = 0, valid = 0;
+    float ReadHead() const {
+#ifdef SKAN_DIRECT
+      // The oldest sample is at the already-wrapped write head. After
+      // Reset it stays silent until every slot has been overwritten.
+      return valid < N ? 0.0f : data[head];
+#else
+      return Read(0);
+#endif
+    }
     float Read(int offset) const {
       if (offset < N - valid) return 0;
       int i = head + offset;
@@ -56,7 +65,7 @@ class Reverb {
       if (++head == N) head = 0;
     }
     float Allpass(float x, float k) {
-      float y = Read(0);
+      float y = ReadHead();
       float v = x + k * y;
       Push(v);
       return y - k * v;
@@ -138,8 +147,8 @@ class Reverb {
       // interpolation, new input or repeated pitch gain at full hold.
       const float normalL = lpL_ + lp * (x + feedback * a - lpL_);
       const float normalR = lpR_ + lp * (x + feedback * b - lpR_);
-      lpL_ = (1 - hold_) * normalL + hold_ * right_.Read(0);
-      lpR_ = (1 - hold_) * normalR + hold_ * left_.Read(0);
+      lpL_ = (1 - hold_) * normalL + hold_ * right_.ReadHead();
+      lpR_ = (1 - hold_) * normalR + hold_ * left_.ReadHead();
       const float l = left2_.Allpass(left1_.Allpass(lpL_, k), -k);
       const float r = right2_.Allpass(right1_.Allpass(lpR_, -k), k);
       left_.Push(l);
