@@ -349,6 +349,26 @@ struct BodyFilter {
         }
     }
 
+#if defined(__arm__) && defined(__ARM_FEATURE_FMA)
+    // A newly selected string may still be ringing. Advance it with zero
+    // drive, choosing the undriven filter once for the whole chunk.
+    template<int Played>
+    [[gnu::noinline]] void exciteRinging(Frame* __restrict frames, int count, float sympathy) {
+        // Packed ARM rounds the first driven product, then fuses its
+        // neighbour. Only playing string 0 reverses the first pair.
+        constexpr int first = Played == 0 ? 1 : 0;
+        constexpr int second = 1 - first;
+        for (int i = 0; i < count; ++i) {
+            const float x = frames[i].input;
+            float ring = open[first].process(x);
+            ring = __builtin_fmaf(open[second].inverseQ, open[second].advance(Played == second ? 0 : x), ring);
+            ring = __builtin_fmaf(open[2].inverseQ, open[2].advance(Played == 2 ? 0 : x), ring);
+            ring = __builtin_fmaf(open[3].inverseQ, open[3].advance(Played == 3 ? 0 : x), ring);
+            finishExcitation(frames[i], sympathy, ring);
+        }
+    }
+#endif
+
     // Sympathetic strings feed the microphone, not the bridge. A string
     // selected mid-note can still ring from its previous sympathetic drive.
     [[gnu::noinline]] void exciteBlock(Frame* __restrict frames, int count, float sympathy) {
@@ -357,7 +377,16 @@ struct BodyFilter {
             exciteThree(frames, count, sympathy, other(0), other(1), other(2));
             return;
         }
+#if defined(__arm__) && defined(__ARM_FEATURE_FMA)
+        switch (played) {
+            case 0: return exciteRinging<0>(frames, count, sympathy);
+            case 1: return exciteRinging<1>(frames, count, sympathy);
+            case 2: return exciteRinging<2>(frames, count, sympathy);
+            default: return exciteRinging<3>(frames, count, sympathy);
+        }
+#else
         for (int i = 0; i < count; ++i) excite(frames[i], sympathy);
+#endif
     }
 
     // Only the six coupled modes feed back into the string. The 26 output
