@@ -197,19 +197,9 @@ struct BodyFilter {
     // Keep the bridge in the sample loop: outlining it changes ARM rounding.
     [[gnu::always_inline]] float load(const Instrument& model, float force) {
         const float pressure = cavity.process(force + .32f * top);
-        const float port = coupled[0].process(.7f * force - .38f * top + .16f * pressure);
-        top = coupled[1].process(force + .38f * air - .11f * pressure);
-        air = port;
         const auto* low = model.wood.low;
-#if defined(__arm__) && defined(__ARM_FEATURE_FMA)
-        // Match the unrolled ARM sums: plate 2 with the top, then
-        // plates 3..5, with the port mixed last. Keep the inner loop
-        // compact so the compiler need not spill all six filter states.
-        const float first = coupled[2].process(force);
-        float radiated = __builtin_fmaf(low[1].level, top, low[2].level * first);
-        float motion = top + first;
-#if defined(__ARM_ARCH_7EM__)
-        // Keep the three same-drive plates in order. A mode loads as
+#if defined(__ARM_ARCH_7EM__) && defined(__ARM_FEATURE_FMA)
+        // Process the six coupled modes in order. A mode loads as
         // a,b,c,inverseQ,s1,s2 in s0..s5. Store the updated pair in place
         // from d2; splitting the pair across C++ temporaries adds copies.
         static_assert(sizeof(Mode) == 24 && __builtin_offsetof(Mode, a) == 0 &&
@@ -217,36 +207,86 @@ struct BodyFilter {
                       __builtin_offsetof(Mode, inverseQ) == 12 &&
                       __builtin_offsetof(Mode, s1) == 16 && __builtin_offsetof(Mode, s2) == 20);
         static_assert(sizeof(Peak) == 12 && __builtin_offsetof(Peak, level) == 8);
-        auto* plate = coupled + 3;
-#define BOW_PLATE(levelOffset) \
+        auto* plate = coupled;
+        float radiated, motion, port;
+        // s7 is input minus old s2. s6 is the low state; s8 goes from
+        // rounded b*d to band, then to the pressure contribution.
+#define BOW_MODE_LOAD \
         "vldmia %[plate]!, {s0-s5}\n\t" \
-        "vmov.f32 s6, s5\n\t" \
-        "vsub.f32 s7, %[force], s5\n\t" \
+        "vmov.f32 s6, s5\n\t"
+#define BOW_MODE_STEP \
         "vfma.f32 s6, s1, s4\n\t" \
         "vmul.f32 s8, s1, s7\n\t" \
         "vfma.f32 s6, s2, s7\n\t" \
         "vfma.f32 s8, s0, s4\n\t" \
-        "vldr s7, [%[low], #" #levelOffset "]\n\t" \
         "vfnms.f32 s5, s6, %[two]\n\t" \
         "vfnms.f32 s4, s8, %[two]\n\t" \
         "vmul.f32 s8, s3, s8\n\t" \
-        "vstr d2, [%[plate], #-8]\n\t" \
+        "vstr d2, [%[plate], #-8]\n\t"
+#define BOW_DIRECT_MODE \
+        BOW_MODE_LOAD \
+        "vsub.f32 s7, %[force], s5\n\t" \
+        BOW_MODE_STEP
+#define BOW_PLATE(levelOffset) \
+        BOW_DIRECT_MODE \
+        "vldr s7, [%[low], #" #levelOffset "]\n\t" \
         "vadd.f32 %[motion], %[motion], s8\n\t" \
         "vfma.f32 %[sum], s7, s8\n\t"
-        asm(BOW_PLATE(44) BOW_PLATE(56) BOW_PLATE(68)
-            : [plate] "+&r"(plate), [sum] "+&t"(radiated), [motion] "+&t"(motion),
-              "+m"(coupled[3]), "+m"(coupled[4]), "+m"(coupled[5])
-            : [low] "r"(low), "m"(model.wood.low), [force] "t"(force), [two] "t"(2.f)
+        asm(
+            // Match the packed port and top subtractions, including
+            // where s2 enters each expression, not just the final sum.
+            BOW_MODE_LOAD
+            "vmov.f32 s7, s5\n\t"
+            "vfma.f32 s7, %[top], %[coupling]\n\t"
+            "vfnms.f32 s7, %[pressure], %[portGain]\n\t"
+            "vfma.f32 s7, %[force], %[weight]\n\t"
+            BOW_MODE_STEP
+            "vmov.f32 %[port], s8\n\t"
+            BOW_MODE_LOAD
+            "vmov.f32 s7, s5\n\t"
+            "vfnms.f32 s7, %[air], %[coupling]\n\t"
+            "vfms.f32 s7, %[pressure], %[topGain]\n\t"
+            "vadd.f32 s7, s7, %[force]\n\t"
+            BOW_MODE_STEP
+            "vmov.f32 %[top], s8\n\t"
+            // Start with plate 2, fuse the top, then add plates 3..5.
+            BOW_DIRECT_MODE
+            "vldr s7, [%[low], #32]\n\t"
+            "vldr s6, [%[low], #20]\n\t"
+            "vmul.f32 %[sum], s8, s7\n\t"
+            "vadd.f32 %[motion], %[top], s8\n\t"
+            "vfma.f32 %[sum], s6, %[top]\n\t"
+            BOW_PLATE(44) BOW_PLATE(56) BOW_PLATE(68)
+            : [plate] "+&r"(plate), [sum] "=&t"(radiated), [motion] "=&t"(motion),
+              [top] "+&t"(top), [port] "=&t"(port), "+m"(coupled)
+            : [low] "r"(low), "m"(model.wood.low), [force] "t"(force), [two] "t"(2.f),
+              [air] "t"(air), [pressure] "t"(pressure), [coupling] "t"(.38f),
+              [portGain] "t"(.16f), [topGain] "t"(.11f), [weight] "t"(.7f)
             : "s0", "s1", "s2", "s3", "s4", "s5", "s6", "s7", "s8");
 #undef BOW_PLATE
+#undef BOW_DIRECT_MODE
+#undef BOW_MODE_STEP
+#undef BOW_MODE_LOAD
+        air = port;
+        radiated = __builtin_fmaf(low[0].level, air, radiated);
+        motion = __builtin_fmaf(.7f, air, motion);
 #else
+        const float port = coupled[0].process(.7f * force - .38f * top + .16f * pressure);
+        top = coupled[1].process(force + .38f * air - .11f * pressure);
+        air = port;
+#if defined(__arm__) && defined(__ARM_FEATURE_FMA)
+        // Match the unrolled ARM sums: plate 2 with the top, then
+        // plates 3..5, with the port mixed last. Keep the inner loop
+        // compact so the compiler need not spill all six filter states.
+        const float first = coupled[2].process(force);
+        float radiated = __builtin_fmaf(low[1].level, top, low[2].level * first);
+        float motion = top + first;
 #pragma GCC unroll 1
         for (int i = 3; i < 6; ++i) {
             const float plate = coupled[i].process(force);
             motion += plate;
             radiated = __builtin_fmaf(low[i].level, plate, radiated);
         }
-#endif
         radiated = __builtin_fmaf(low[0].level, air, radiated);
         motion = __builtin_fmaf(.7f, air, motion);
 #else
@@ -257,6 +297,7 @@ struct BodyFilter {
             motion += plate;
             radiated += low[i].level * plate;
         }
+#endif
 #endif
         velocity = .014f * motion;
         return plateLevel * radiated + portLevel * pressure;
