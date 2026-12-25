@@ -99,13 +99,13 @@ struct Transport {
         }
     }
     static float wave(float p) { return 4 * p * (1 - skan::Abs(p)); }
-    static void advance(float& phase, float hz) {
+    static void advance(float& phase, float hz, bool wrap = true) {
 #if defined(__arm__) && defined(__ARM_FEATURE_FMA)
         phase = __builtin_fmaf(2.f / rate, hz, phase);
 #else
         phase += 2 * hz / rate;
 #endif
-        if (phase >= 1) phase -= 2;
+        if (wrap && phase >= 1) phase -= 2;
     }
 };
 
@@ -157,7 +157,15 @@ struct Motion {
     // Keep the rotor states in registers while both stereo lanes advance.
     [[gnu::noinline]] void rotateBlock(float* __restrict left, float* __restrict right,
                                        int count, float rotor, float pump) __restrict__ {
-        for (int i = 0; i < count; ++i) finish(left[i], right[i], rotor, pump, true);
+        // At normal rotor speeds both phases advance by < .011 in
+        // 32 frames. The beat can advance by at most .052 here. Keep
+        // the per-sample rounding and fall back near any wrap.
+        if (count <= 32 && speed <= 1.01f && drum < .98f && horn < .98f &&
+            step <= .0016f && beat < .94f) {
+            for (int i = 0; i < count; ++i) finish(left[i], right[i], rotor, pump, true, false);
+        } else {
+            for (int i = 0; i < count; ++i) finish(left[i], right[i], rotor, pump, true);
+        }
     }
     void process(float& l, float& r, float comp, float wear, float rotor, float pump, float fade) {
         compress(l, r, comp);
@@ -177,7 +185,7 @@ struct Motion {
             r *= gain;
         } else envelope = 0;
     }
-    void finish(float& l, float& r, float rotor, float pump, bool rotating) {
+    void finish(float& l, float& r, float rotor, float pump, bool rotating, bool wrap = true) {
         if (rotating) {
             // Two counter-rotating bands, with less travel on the low end.
             const float mid = .5f * (l + r);
@@ -187,14 +195,14 @@ struct Motion {
             const float shade = .23f * rotor * high * Transport::wave(horn >= .5f ? horn - 1.5f : horn + .5f);
             l += shade + pan;
             r += shade - pan;
-            Transport::advance(drum, .62f + 4.2f * speed);
-            Transport::advance(horn, .86f + 5.9f * speed);
+            Transport::advance(drum, .62f + 4.2f * speed, wrap);
+            Transport::advance(horn, .86f + 5.9f * speed, wrap);
         } else bass = 0;
         // Smooth the downbeat edge; recover over most of the subdivision.
         const float recovery = Clamp(1 - 1.24f * beat, 0, 1);
         duck += .012f * (pump * recovery * recovery - duck);
         beat += step;
-        if (beat >= 1) beat -= 1;
+        if (wrap && beat >= 1) beat -= 1;
         const float gain = 1 - .985f * duck;
         l = Clamp(l * gain, -.8f, .8f);
         r = Clamp(r * gain, -.8f, .8f);
