@@ -294,6 +294,95 @@ struct BodyFilter {
     __attribute__((noinline, optimize("no-associative-math")))
 #endif
     void radiate(Frame* frames) {
+#if defined(__ARM_ARCH_7EM__) && defined(__ARM_FEATURE_FMA)
+        if constexpr (N == 8) {
+            // Keep all sixteen ordered sums and eight shared differences live.
+            // A contiguous mode load replaces five separately issued loads;
+            // rotating recurrence registers avoid state-copy moves. Each pair
+            // starts both rounded b*y2 products before its dependent FMAs.
+            // No layout or alignment beyond Radiation's float alignment changes.
+            static_assert(sizeof(Radiation) == 5 * sizeof(float));
+            static_assert(sizeof(Frame) == 5 * sizeof(float));
+            static_assert(__builtin_offsetof(Radiation, a) == 0 && __builtin_offsetof(Radiation, b) == 4 &&
+                          __builtin_offsetof(Radiation, gain) == 8 && __builtin_offsetof(Radiation, y1) == 12 &&
+                          __builtin_offsetof(Radiation, y2) == 16);
+            static_assert(__builtin_offsetof(Frame, plates) == 4 && __builtin_offsetof(Frame, difference) == 8 &&
+                          __builtin_offsetof(Frame, sum) == 12 && __builtin_offsetof(Frame, spread) == 16);
+            static_assert(sizeof(modes) == 26 * sizeof(Radiation));
+            auto* mode = modes;
+            const auto* end = modes + 26;
+#define BOW_RAD_PAIR(dst0, dst1, prev, old, diff0, diff1, sum0, sum1) \
+            "vmul.f32 " #dst0 ", s25, " #old "\n\t" \
+            "vmul.f32 " #dst1 ", s25, " #prev "\n\t" \
+            "vfma.f32 " #dst0 ", s24, " #prev "\n\t" \
+            "vfma.f32 " #dst0 ", s26, " #diff0 "\n\t" \
+            "vfma.f32 " #dst1 ", s24, " #dst0 "\n\t" \
+            "vadd.f32 " #sum0 ", " #sum0 ", " #dst0 "\n\t" \
+            "vfma.f32 " #dst1 ", s26, " #diff1 "\n\t" \
+            "vadd.f32 " #sum1 ", " #sum1 ", " #dst1 "\n\t"
+#define BOW_RAD_FINISH(even, odd, plate, sum, spread) \
+            "vldr s24, [%[frames], #" #plate "]\n\t" \
+            "vadd.f32 s24, s24, " #even "\n\t" \
+            "vadd.f32 s24, s24, " #odd "\n\t" \
+            "vsub.f32 s25, " #even ", " #odd "\n\t" \
+            "vstr s24, [%[frames], #" #sum "]\n\t" \
+            "vstr s25, [%[frames], #" #spread "]\n\t"
+            // s0..7: even sums; s8..15: odd sums; s16..23: differences.
+            // s24..26: a, b, gain. After eight steps s28 is y1, s27 is y2.
+            asm volatile(
+                "vmov s0, %[zero]\n\t"
+                "vmov.f32 s1, s0\n\t" "vmov.f32 s2, s0\n\t"
+                "vmov.f32 s3, s0\n\t" "vmov.f32 s4, s0\n\t"
+                "vmov.f32 s5, s0\n\t" "vmov.f32 s6, s0\n\t"
+                "vmov.f32 s7, s0\n\t" "vmov.f32 s8, s0\n\t"
+                "vmov.f32 s9, s0\n\t" "vmov.f32 s10, s0\n\t"
+                "vmov.f32 s11, s0\n\t" "vmov.f32 s12, s0\n\t"
+                "vmov.f32 s13, s0\n\t" "vmov.f32 s14, s0\n\t"
+                "vmov.f32 s15, s0\n\t"
+                "vldr s16, [%[frames], #8]\n\t"
+                "vldr s17, [%[frames], #28]\n\t"
+                "vldr s18, [%[frames], #48]\n\t"
+                "vldr s19, [%[frames], #68]\n\t"
+                "vldr s20, [%[frames], #88]\n\t"
+                "vldr s21, [%[frames], #108]\n\t"
+                "vldr s22, [%[frames], #128]\n\t"
+                "vldr s23, [%[frames], #148]\n\t"
+                "1:\n\t"
+                "vldmia %[mode]!, {s24-s28}\n\t"
+                BOW_RAD_PAIR(s29, s30, s27, s28, s16, s17, s0, s1)
+                BOW_RAD_PAIR(s27, s28, s30, s29, s18, s19, s2, s3)
+                BOW_RAD_PAIR(s29, s30, s28, s27, s20, s21, s4, s5)
+                BOW_RAD_PAIR(s27, s28, s30, s29, s22, s23, s6, s7)
+                "vstr s28, [%[mode], #-8]\n\t"
+                "vstr s27, [%[mode], #-4]\n\t"
+                "vldmia %[mode]!, {s24-s28}\n\t"
+                BOW_RAD_PAIR(s29, s30, s27, s28, s16, s17, s8, s9)
+                BOW_RAD_PAIR(s27, s28, s30, s29, s18, s19, s10, s11)
+                BOW_RAD_PAIR(s29, s30, s28, s27, s20, s21, s12, s13)
+                BOW_RAD_PAIR(s27, s28, s30, s29, s22, s23, s14, s15)
+                "vstr s28, [%[mode], #-8]\n\t"
+                "vstr s27, [%[mode], #-4]\n\t"
+                "cmp %[mode], %[end]\n\t"
+                "bne 1b\n\t"
+                BOW_RAD_FINISH(s0, s8, 4, 12, 16)
+                BOW_RAD_FINISH(s1, s9, 24, 32, 36)
+                BOW_RAD_FINISH(s2, s10, 44, 52, 56)
+                BOW_RAD_FINISH(s3, s11, 64, 72, 76)
+                BOW_RAD_FINISH(s4, s12, 84, 92, 96)
+                BOW_RAD_FINISH(s5, s13, 104, 112, 116)
+                BOW_RAD_FINISH(s6, s14, 124, 132, 136)
+                BOW_RAD_FINISH(s7, s15, 144, 152, 156)
+                : [mode] "+&r" (mode)
+                : [end] "r" (end), [frames] "r" (frames), [zero] "r" (0)
+                : "s0", "s1", "s2", "s3", "s4", "s5", "s6", "s7",
+                  "s8", "s9", "s10", "s11", "s12", "s13", "s14", "s15",
+                  "s16", "s17", "s18", "s19", "s20", "s21", "s22", "s23",
+                  "s24", "s25", "s26", "s27", "s28", "s29", "s30", "cc", "memory");
+#undef BOW_RAD_FINISH
+#undef BOW_RAD_PAIR
+            return;
+        }
+#endif
         float even[N]{}, odd[N]{};
         for (int i = 0; i < 26; i += 2) {
             auto& a = modes[i];
