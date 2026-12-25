@@ -1,0 +1,81 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="theme-color" content="#131512">
+  <title>CUTS / Scratch sequencer</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="studio.css">
+  <script type="module" src="studio.js"></script>
+</head>
+<body>
+<main>
+  <header>
+    <h1><span class="disc" aria-hidden="true"></span>CUTS</h1>
+    <div class="transport">
+      <button id="play" class="primary" disabled>▶ Play</button>
+      <label class="tempo"><input id="bpm" type="number" min="60" max="180" step="1" value="94"> BPM</label>
+      <div class="length" role="group" aria-label="Loop length">
+        <button id="short" aria-pressed="true">16</button><button id="long" aria-pressed="false">32</button> beats
+      </div>
+    </div>
+    <button id="export" disabled>↓ Export WAV</button>
+  </header>
+  <p role="status" id="status">Loading the deck…</p>
+  <fieldset id="console" disabled>
+    <section class="tracks" aria-label="Tracks">
+      <div class="track">
+        <label>Scratch preset<select id="preset"></select></label>
+        <div class="scope"><canvas id="scratches" aria-label="Rendered scratches"></canvas></div>
+        <label>Scratch level<input id="scratchGain" type="range" min="0" max="1.6" step=".01"></label>
+      </div>
+      <div class="track">
+        <div class="file">
+          <label>Drum loop<select id="loop"><option value="kit">Pocket break</option></select></label>
+          <button id="load" aria-label="Load a drum loop" title="Load a drum loop">↑</button>
+          <input type="file" id="upload" accept="audio/*" hidden>
+        </div>
+        <div class="scope"><canvas id="drums" aria-label="Drum loop"></canvas></div>
+        <label>Drum level<input id="drumGain" type="range" min="0" max="1.6" step=".01"></label>
+      </div>
+      <label id="fit" hidden>Original loop length
+        <select id="drumBeats"><option>1</option><option>2</option><option>4</option><option>8</option><option>16</option><option>32</option></select>
+        beats · playback speed follows BPM
+      </label>
+    </section>
+    <section aria-labelledby="pattern">
+      <div class="section-head">
+        <h2 id="pattern">Sequence</h2>
+        <output id="position" aria-live="off">01.1.1</output>
+        <div class="bar-tools">
+          <button id="first">First bar</button>
+          <button id="all">All bars</button>
+          <output id="loop-count"></output>
+        </div>
+        <div class="actions"><button id="undo" disabled>Undo</button><button id="demo">Demo</button><button id="clear">Clear</button></div>
+      </div>
+      <div class="scroll"><div id="grid"></div></div>
+      <p class="hint">Tap a row number to include it in the loop. Tap a pad to add or audition a cut. Right-click or press Delete to remove it.</p>
+    </section>
+    <section id="editor" aria-label="Selected cut">
+      <div class="note">
+        <div class="section-head"><h2 id="selected">Cut</h2><button id="remove">Remove</button></div>
+        <label>Gesture<select id="gesture"></select></label>
+        <div class="pairs">
+          <label>Gate<select id="hold"><option value="0">Tap</option><option value="1">¼ beat</option><option value="2">½ beat</option><option value="4">1 beat</option><option value="8">2 beats</option></select></label>
+          <label>Exit<select id="drop"><option value="0">Cut</option><option value="1">Play on</option></select></label>
+        </div>
+        <label class="velocity">Velocity<input id="velocity" type="range" min=".05" max="1" step=".01"></label>
+      </div>
+      <div class="hands">
+        <div class="section-head"><h2>Macros</h2><button id="reset">Reset macros</button><button id="audition">▶ Audition</button></div>
+        <div id="macros"></div>
+        <p class="hint" id="tip">Drag a dial up or down. Double-click to return to the preset.</p>
+      </div>
+    </section>
+  </fieldset>
+  <footer><span>1 pad = 1/16 note · Space to play / stop</span><a href="Credits.txt" target="_blank">Sample credits ↗</a></footer>
+</main>
+</body>
+</html>
