@@ -105,7 +105,7 @@ class Amplifier {
         return true;
     }
 
-    void follow(float peak, float attack, float release) {
+    static void follow(float& envelope, float peak, float attack, float release) {
         envelope += (peak > envelope ? attack : release) * (peak - envelope);
     }
 
@@ -139,7 +139,7 @@ class Amplifier {
         }
     }
 
-    void advanceLamp(float light) {
+    static void advanceLamp(float& lamp, float light) {
         lamp += (light > lamp ? .008f : .003f) * (light - lamp);
     }
 
@@ -147,24 +147,27 @@ class Amplifier {
         if (!depth && !p.param(Tremolo)) {
             // Keep lamp timing but leave the audio buffers untouched.
             for (int i = 0; i < block; ++i) {
-                advanceLamp(light);
+                advanceLamp(lamp, light);
                 light += slope;
             }
             return;
         }
         const float width = 1.f - 2.f * p.param(Spread);
         const float target = .82f * p.param(Tremolo);
+        float brightness = lamp, amount = depth;
         const float drive = p.param(LampDrive);
         for (int i = 0; i < block; ++i) {
-            advanceLamp(light);
+            advanceLamp(brightness, light);
             light += slope;
-            depth += .003f * (target - depth);
-            if (depth > bypass) {
-                float grit = 2.7f * depth * drive;
-                left[i] = lampStage(left[i] * (1.f + lamp * depth), grit);
-                right[i] = lampStage(right[i] * (1.f + lamp * depth * width), grit);
+            amount += .003f * (target - amount);
+            if (amount > bypass) {
+                float grit = 2.7f * amount * drive;
+                left[i] = lampStage(left[i] * (1.f + brightness * amount), grit);
+                right[i] = lampStage(right[i] * (1.f + brightness * amount * width), grit);
             }
         }
+        lamp = brightness;
+        depth = amount;
     }
 
     void tapeDrive(float* left, float* right, const Voice& p) {
@@ -195,21 +198,24 @@ class Amplifier {
     }
 
     void dynamics(float* left, float* right, float target, float attack, float release) {
+        float amount = squeeze, peakLevel = envelope;
         for (int i = 0; i < block; ++i) {
-            squeeze += .003f * (target - squeeze);
+            amount += .003f * (target - amount);
             // A single follower preserves the stereo image.
             float peak = std::max(std::abs(left[i]), std::abs(right[i]));
-            follow(peak, attack, release);
-            if (squeeze > bypass) {
-                float threshold = .32f - .26f * squeeze;
-                float excess = std::max(0.f, envelope - threshold);
-                float level = (1.f + .65f * squeeze) / (1.f + 7.f * squeeze * excess);
+            follow(peakLevel, peak, attack, release);
+            if (amount > bypass) {
+                float threshold = .32f - .26f * amount;
+                float excess = std::max(0.f, peakLevel - threshold);
+                float level = (1.f + .65f * amount) / (1.f + 7.f * amount * excess);
                 left[i] *= level;
                 right[i] *= level;
                 peak *= level;
             }
             limit(left[i], right[i], peak);
         }
+        squeeze = amount;
+        envelope = peakLevel;
     }
 
     template<bool pedals>
@@ -221,6 +227,7 @@ class Amplifier {
         const float attack = 1000.f / (rate * attackMs(p.param(Attack)));
         const float release = 1000.f / (rate * releaseMs(p.param(Recovery)));
         // Keep the cabinet history local across writes to the stereo buffers.
+        float brightness = lamp, peakLevel = envelope;
         const float target = p.param(Cabinet);
         float mixCab = cabinet, offset = dc, low = bass, driver = speaker, output = cone;
         for (int i = 0; i < block; ++i) {
@@ -235,10 +242,10 @@ class Amplifier {
             float signal = dry + mixCab * (.81f * output - dry);
             float l = signal, r = signal;
             if constexpr (!pedals) {
-                advanceLamp(light);
+                advanceLamp(brightness, light);
                 light += slope;
                 float peak = std::abs(signal);
-                follow(peak, attack, release);
+                follow(peakLevel, peak, attack, release);
                 limit(l, r, peak);
             }
             left[i] = l;
@@ -257,6 +264,9 @@ class Amplifier {
             tremolo(left, right, p, light, slope);
             if (tape || p.param(Tape)) tapeDrive(left, right, p);
             dynamics(left, right, p.param(Compression), attack, release);
+        } else {
+            lamp = brightness;
+            envelope = peakLevel;
         }
         advance(sweep, chorusHz(p.param(ChorusSpeed)));
         advance(drift, .173f);
