@@ -15,7 +15,7 @@ The peak occurred at **block 254**, 142 blocks after release. The baseline voice
 - **Trial 1 — reject.** Testing the two endpoints of the grain span reduced the dense peak to 471,919 twice. Audio matched but Round Sub's peak and four factory attacks increased by 524 instructions. Its first blocks use the fade path.
 - **Trial 2 — retain.** In `src/dsp/sample_grain.h`, check both endpoints of a monotone mono read. An interior span can use the same Hermite polynomial with a relative signed 16.16 phase. Even at maximum speed, 128 increments span at most 8,192 source frames. In a fade, only the first frame and final two need clamped neighbours. Keep the original fade, crossing stop, interpolation order and state updates. Stereo and other strides retain the general path. The historical MOTE3 image rebuilt unchanged.
 - **Trial 3 — reject.** Skipping envelope wrap checks away from transitions reached 457,108 twice but increased attacks for Pixel Harp, Saw Pluck and Sine Bell by 29, 72 and 160 instructions respectively. Reverted.
-- **Trial 4 — not measured.** The time guard prevented a shorter envelope grouping trial after waiting for the serial slot. Restored the verified source. The wall limit, not two consecutive misses, stopped this round.
+- **Trial 4 — reject.** After the wall-time extension, checking four envelope increments at a time reached 454,276 twice (−3.70% from trial 2). All 55 scenes matched in audio and duration. Despite improving 49 factory peaks, this raised Dust Swarm’s peak from 237,894 at block 64 to 237,973 at block 61. Attacks also rose for Broken Radio (+150), Gated Supersaw (+270) and Pluck To Drone (+41). Reverted and verified the source against the clean trial 2 rebuild. Trials 3 and 4 reached the two-consecutive-miss stop.
 
 ## Matched results
 
@@ -42,7 +42,7 @@ Modeled cache fills **rose** from 11,059 to 11,780 across 13 sampled dense block
 
 ## Local evidence
 
-GNU Arm 10.3, CE `24e7d401`, profiler snapshot from `ff6f171` read via Git. Local evidence in `build/measure/`: `play.py`, `base.log`, `base.asm`, `t1.log`, `t2-retry.log`, `t2.asm`, `t3.log`, `t4.log`, `cache.log`, `packed.log`, `edges.cpp` and the matching JSON results. No firmware, card or release changes. The existing release SHA pin still refers to the original verification baseline, so the new image is for local evaluation only.
+GNU Arm 10.3, CE `24e7d401`, profiler snapshot from `ff6f171` read via Git. Local evidence in `build/measure/`: `play.py`, `base.log`, `base.asm`, `t1.log`, `t2-retry.log`, `t2.asm`, `t3.log`, `t4.log` (time guard), `t4-resume.log`, `cache.log`, `packed.log`, `edges.cpp` and the matching JSON results. No firmware, card or release changes. The existing release SHA pin still refers to the original verification baseline, so the new image is for local evaluation only.
 
 - Baseline `build/SKAN.psyn` (101,628 bytes): `3943daad533e08e4f5cea5e3e987993e3583b53a89ef129497242194e444647e`
 - Retained `build/measure/t2/SKAN.psyn` (102,076 bytes): `9b9102d91512bd1007f7b16f5cdd9fe2cb2a1e2eed7fdce86d80bddda997e090`
