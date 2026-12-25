@@ -191,6 +191,7 @@ public:
         const float toneRate = .52f + .21f * brilliance - .30f * p[Damping];
 #endif
         auto* next = pending;
+        int end = frames < chunk ? frames : chunk;
         for (int i = 0; i < frames; ++i) {
             bridgeLag += moveBridge;
             nutLag += moveNut;
@@ -249,11 +250,12 @@ public:
             next->plates = plates;
             next->difference = tail; // Reused for radiation after the fade check.
             ++next;
-            if (next != pending + chunk && i + 1 < frames && tail >= .0001f) continue;
+            if (i + 1 < end && tail >= .0001f) continue;
             const int used = static_cast<int>(next - pending);
             const int offset = i + 1 - used;
             output(left + offset, right + offset, used, bodyMix, insert, moving);
             next = pending;
+            end += frames - end < chunk ? frames - end : chunk;
             if (tail < .0001f) {
                 sounding = false;
                 lastL = lastR = carryL = carryR = 0;
@@ -308,6 +310,29 @@ private:
         return tailFades;
     }
 
+    // The stereo lanes are disjoint. Retain only the final pre-insert
+    // sample for note replacement, but decay both carries every frame.
+    template<bool fading>
+    [[gnu::always_inline]] void mixStereo(float* __restrict left, float* __restrict right,
+                                         int count, float mix, const float* fades) {
+        float l = carryL, r = carryR;
+        const float volume = p[Volume];
+
+        for (int j = 0; j < count; ++j) {
+            float mid, side;
+            pending[j].mix(mix, mid, side);
+            const float gain = fading ? volume * fades[j] : volume;
+            l *= .974f;
+            r *= .974f;
+            left[j] = limit(l + gain * (mid + side));
+            right[j] = limit(r + gain * (mid - side));
+        }
+        carryL = l;
+        carryR = r;
+        lastL = left[count - 1];
+        lastR = right[count - 1];
+    }
+
     [[gnu::noinline]] void output(float* left, float* right, int count, float mix,
                                   bool insert, bool moving) {
         const float* fades = prepareFades(count);
@@ -318,16 +343,8 @@ private:
         // A short block or the end of a tail: never advance extra samples.
         for (; i < count; ++i) body.radiate<1>(pending + i);
 
-        for (int j = 0; j < count; ++j) {
-            float mid, side;
-            pending[j].mix(mix, mid, side);
-            const float fade = fades[j];
-            const float gain = p[Volume] * fade;
-            carryL *= .974f;
-            carryR *= .974f;
-            lastL = left[j] = limit(carryL + gain * (mid + side));
-            lastR = right[j] = limit(carryR + gain * (mid - side));
-        }
+        if (fades == tailFades) mixStereo<true>(left, right, count, mix, fades);
+        else mixStereo<false>(left, right, count, mix, fades);
         if (insert) effects.processBlock(left, right, count, p, fades);
         if (moving) motion.processBlock(left, right, count, p, fades);
     }

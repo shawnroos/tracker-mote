@@ -14,7 +14,9 @@ struct DelayLine {
         if (age < n) return 0;
         const float x = wave[(head - n) & mask];
         const float y = age > n ? wave[(head - n - 1) & mask] : 0;
-        return x + (lag - n) * (y - x);
+        // Keep the fractional part in the FPU (VRINTZ on the M7)
+        // instead of moving the integer index back for conversion.
+        return x + (lag - __builtin_truncf(lag)) * (y - x);
     }
     // A fingertip a quarter of the way along the string preferentially
     // damps partials that move there. The two taps agree at a node.
