@@ -82,14 +82,34 @@ class Reverb {
       return Read(phase + 64) * w + Read((phase ^ 2048) + 64) * (1 - w);
     }
   };
-  Line<207> ap1_;
-  Line<295> ap2_;
-  Line<440> ap3_;
-  Line<726> ap4_;
-  Line<3007> left1_;
-  Line<3707> left2_;
-  Line<3480> right1_;
-  Line<3028> right2_;
+#ifdef SKAN_DIRECT
+  // Allpasses only read the oldest sample. A negative cursor marks the
+  // first trip through the ring, before any of the old data is readable.
+  template<int N>
+  struct Diffuser {
+    float data[N];
+    int head = -N;
+    void Reset() { head = -N; }
+    float Allpass(float x, float k) {
+      const int i = head < 0 ? head + N : head;
+      const float y = head < 0 ? 0.0f : data[i];
+      const float v = x + k * y;
+      data[i] = v;
+      if (++head == N) head = 0;
+      return y - k * v;
+    }
+  };
+#else
+  template<int N> using Diffuser = Line<N>;
+#endif
+  Diffuser<207> ap1_;
+  Diffuser<295> ap2_;
+  Diffuser<440> ap3_;
+  Diffuser<726> ap4_;
+  Diffuser<3007> left1_;
+  Diffuser<3707> left2_;
+  Diffuser<3480> right1_;
+  Diffuser<3028> right2_;
   Line<6203> left_;
   Line<8699> right_;
   float lpIn_ = 0, lpL_ = 0, lpR_ = 0;
@@ -100,9 +120,15 @@ class Reverb {
  public:
   // Invalidate history rather than clearing 120 KB on the audio thread.
   void Reset() {
+#ifdef SKAN_DIRECT
+    ap1_.Reset(); ap2_.Reset(); ap3_.Reset(); ap4_.Reset();
+    left1_.Reset(); left2_.Reset(); right1_.Reset(); right2_.Reset();
+    left_.valid = right_.valid = 0;
+#else
     ap1_.valid = ap2_.valid = ap3_.valid = ap4_.valid = 0;
     left1_.valid = left2_.valid = left_.valid = 0;
     right1_.valid = right2_.valid = right_.valid = 0;
+#endif
     lpIn_ = lpL_ = lpR_ = phase_ = mix_ = shimmer_ = hold_ = 0;
     pitchPhase_ = 0;
     clean_ = true;
