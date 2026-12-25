@@ -130,6 +130,86 @@ struct Cavity {
         leak = .006f * scale / wood.length;
     }
     float process(float drive) {
+#if defined(__ARM_ARCH_7EM__) && defined(__ARM_FEATURE_FMA)
+        // Keep both moving taps in this feedback step. The first ten words
+        // hold the two paths, head (raw bits), absorption, leak and mean.
+        static_assert(sizeof(Path) == 12 && __builtin_offsetof(Path, lag) == 0 &&
+                      __builtin_offsetof(Path, target) == 4 && __builtin_offsetof(Path, wall) == 8);
+        static_assert(__builtin_offsetof(Cavity, along) == 0 && __builtin_offsetof(Cavity, across) == 12 &&
+                      __builtin_offsetof(Cavity, head) == 24 && __builtin_offsetof(Cavity, absorption) == 28 &&
+                      __builtin_offsetof(Cavity, leak) == 32 && __builtin_offsetof(Cavity, mean) == 36 &&
+                      __builtin_offsetof(Cavity, history) == 40 && sizeof(Sample) == 8 &&
+                      __builtin_offsetof(Sample, length) == 0 && __builtin_offsetof(Sample, width) == 4);
+        static constexpr float mix[] = {.28f, .96f, .79f, .74f, .78f, .72f};
+        unsigned pos, x, y;
+        asm(
+            "vldmia %[box], {s0-s9}\n\t"
+            "vmov %[pos], s6\n\t"
+            "vsub.f32 s1, s1, s0\n\t"
+            "vsub.f32 s4, s4, s3\n\t"
+            "vsub.f32 s6, %[drive], s9\n\t"
+            "vfma.f32 s0, s1, %[slew]\n\t"
+            "vfma.f32 s3, s4, %[slew]\n\t"
+            "vfma.f32 s9, s8, s6\n\t"
+            "vcvt.u32.f32 s1, s0\n\t"
+            "vcvt.u32.f32 s4, s3\n\t"
+            "vmov %[x], s1\n\t"
+            "vmov %[y], s4\n\t"
+            "sub %[x], %[pos], %[x]\n\t"
+            "sub %[y], %[pos], %[y]\n\t"
+            "ubfx %[x], %[x], #0, #9\n\t"
+            "ubfx %[y], %[y], #0, #9\n\t"
+            "add %[x], %[box], %[x], lsl #3\n\t"
+            "add %[y], %[box], %[y], lsl #3\n\t"
+            "vldr s10, [%[x], #48]\n\t"
+            "vldr s11, [%[x], #40]\n\t"
+            "vldr s12, [%[y], #52]\n\t"
+            "vldr s13, [%[y], #44]\n\t"
+            "vcvt.f32.u32 s1, s1\n\t"
+            "vcvt.f32.u32 s4, s4\n\t"
+            "vsub.f32 %[drive], %[drive], s9\n\t"
+            "vstr s9, [%[box], #36]\n\t"
+            "vstr s0, [%[box]]\n\t"
+            "vstr s3, [%[box], #12]\n\t"
+            // The original interpolation fuses the fraction into a-wall.
+            "vsub.f32 s11, s11, s10\n\t"
+            "vsub.f32 s13, s13, s12\n\t"
+            "vsub.f32 s1, s0, s1\n\t"
+            "vsub.f32 s4, s3, s4\n\t"
+            "vsub.f32 s10, s10, s2\n\t"
+            "vsub.f32 s12, s12, s5\n\t"
+            "vfma.f32 s10, s11, s1\n\t"
+            "vfma.f32 s12, s13, s4\n\t"
+            "vfma.f32 s2, s7, s10\n\t"
+            "vfma.f32 s5, s7, s12\n\t"
+            "vldmia %[mix], {s6-s11}\n\t"
+            "add %[x], %[box], %[pos], lsl #3\n\t"
+            "add %[pos], %[pos], #1\n\t"
+            "vmul.f32 s1, s5, s7\n\t"
+            "vnmul.f32 s0, s5, s6\n\t"
+            "vstr s2, [%[box], #8]\n\t"
+            "vstr s5, [%[box], #20]\n\t"
+            "vfma.f32 s1, s2, s6\n\t"
+            "vfma.f32 s0, s2, s7\n\t"
+            "vmul.f32 s1, s1, s9\n\t"
+            "vmov.f32 s4, %[drive]\n\t"
+            "vfma.f32 s4, s0, s8\n\t"
+            "vfma.f32 s1, %[drive], s10\n\t"
+            "vfma.f32 s2, s5, s11\n\t"
+            "vmov.f32 s0, s4\n\t"
+            "cmp %[pos], #512\n\t"
+            "vstr d0, [%[x], #48]\n\t"
+            "it eq\n\t"
+            "vstreq d0, [%[box], #40]\n\t"
+            "ubfx %[pos], %[pos], #0, #9\n\t"
+            "str %[pos], [%[box], #24]\n\t"
+            "vmov.f32 %[drive], s2\n\t"
+            : [pos] "=&r"(pos), [x] "=&r"(x), [y] "=&r"(y), [drive] "+&t"(drive), "+m"(*this)
+            : [box] "r"(this), [mix] "r"(mix), "m"(mix), [slew] "t"(.002f)
+            : "s0", "s1", "s2", "s3", "s4", "s5", "s6", "s7", "s8", "s9", "s10", "s11",
+              "s12", "s13", "cc");
+        return drive;
+#else
         // Vent static pressure. Each encounter with the curved wall mixes
         // directions by a rotation (.96² + .28² = 1), then loses energy.
         mean += leak * (drive - mean);
@@ -141,6 +221,7 @@ struct Cavity {
         if (head == 511) [[unlikely]] history[0] = history[512];
         head = (head + 1) & 511;
         return a + .72f * b;
+#endif
     }
 };
 
