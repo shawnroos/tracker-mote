@@ -283,19 +283,22 @@ public:
         float grip = p[FeltGrip];
         float loss = regulation.damper * (.78f + grip) / (rate * (.012f + .41f * p[Release] * p[Release])
                                      * (.83f + .57f * bass));
-        const bool quietReturn = action.returnSpent();
+        // The action evolves independently of the stereo buffer writes.
+        Action keys = action;
+        const bool quietReturn = keys.returnSpent();
+        const float upLevel = p[Return], downLevel = p[Knock];
         // Select once per block. Any moving control takes the full ramp path.
         auto renderSamples = [&](auto fixed, auto transient) {
             auto sample = [fixed](Ramp& ramp) { return fixed ? ramp.value : ramp.next(); };
             for (int i = 0; i < block; ++i) {
                 float force = transient ? striker.hit(tine.v) : 0.f;
-                float mechanical = quietReturn ? 0.f : action.step(gate * tine.v, p[Return], p[Knock]);
-                if (action.delay == 0) {
+                float mechanical = quietReturn ? 0.f : keys.step(gate * tine.v, upLevel, downLevel);
+                if (keys.delay == 0) {
                     // The damper keeps moving even after the return sound dies.
-                    action.pressure += (.002f + .013f * grip) * (1.f - action.pressure);
+                    keys.pressure += (.002f + .013f * grip) * (1.f - keys.pressure);
                     // As the felt seats it removes high modes first. A little
                     // extra energy bleeds out each time the tine crosses it.
-                    float drag = action.pressure * loss;
+                    float drag = keys.pressure * loss;
                     gate *= 1.f - drag * (1.f + grip * std::abs(tine.v));
                     overtone.retain(1.f - 6.f * drag);
                     tip.retain(1.f - 10.f * drag);
@@ -350,6 +353,7 @@ public:
             renderPhase(std::true_type{});
         else
             renderPhase(std::false_type{});
+        action = keys;
         lastOut = left[block - 1];
         tineBalance = balance;
         if (gate < .00003f || tine.v*tine.v + tine.x*tine.x + bar.v*bar.v + bar.x*bar.x < 1.e-9f)
