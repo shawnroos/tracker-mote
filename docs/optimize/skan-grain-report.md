@@ -2,6 +2,16 @@
 
 `72e672d` reduced peak packed ARM work from **533,057 to 471,743 instructions** (−61,314, 11.50%) on a dense four-note cloud with shimmer. SKAN plus four SDK CHIP voices fell from **676,614 to 617,232** (−8.78%). These are emulator measurements, not CPU percentages or live Tracker+ timings.
 
+## Follow-up: interpolation and stereo mixing
+
+**Current best: `558e97c` — 460,427 instructions**, 2.40% below the initial grain pass and 13.63% below the original 533,057. The SKAN + CHIP rack fell to 606,273 (10.40% below the original 676,614). Results below this section describe the earlier pass.
+
+- **Trial 5 — retain.** The hot loop ran 5,614 times at the peak. FPv5 converts the cursor’s unsigned low half directly to a float with 16 fractional bits. This replaces four instructions with two without changing Hermite arithmetic. Both complete dense replays matched at block 254 (393,352 voice + 67,075 post), sleeping after 2,358 blocks. All 50 factory peaks improved over trial 2. Every lane, stereo digest, duration and per-block callback total matched across 55 scenes. Init and dry combined peaks fell to 77,430 and 395,439. Slice stayed at 71,486.
+- **Trial 6 — reject.** Tying accumulators to loaded values saved two FP moves but cost pointer copies and adds. Dense rose to 471,743.
+- **Trial 7 — reject.** Explicit store writeback reached 455,165 twice with matching audio but raised Round Sub’s peak by 15. Restored trial 5. Two mix misses ended the interpolation pass. The remaining active time could not cover a full reverb trial; reverb remains untested.
+
+Clean SKAN and legacy rebuilds, packed loader, emulator, routing, parity, sample guards and host sanitizer checks passed. Traced work and audio matched untraced replays. Modeled fills fell versus trial 2 to 11,629 dense and 9,299 rack, still above the original. Hardware timing remains unknown. Evidence: `build/measure/{t5,t6,t7,t5-packed}.log` and `t5.asm`. Retained `build/measure/t5/SKAN.psyn` (102,044 bytes): `8945dfadebe855106ed82706d0502d6dae03fcabd3c55f45b0d65f568a6e86af`.
+
 ## Target and baseline
 
 Among the available instrument branches, SKAN had a dense granular workload without a dedicated optimization pass. CUTS, STRUNG and BREATH had recent measured rounds. BOW, B3K, TINES and the shared profiler were already owned. This was not a common benchmark of every Tracker instrument.
