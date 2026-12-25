@@ -1,0 +1,48 @@
+# SKAN 0.4.0: mono grain reads
+
+`72e672d` reduced peak packed ARM work from **533,057 to 471,743 instructions** (−61,314, 11.50%) on a dense four-note cloud with shimmer. SKAN plus four SDK CHIP voices fell from **676,614 to 617,232** (−8.78%). These are emulator measurements, not CPU percentages or live Tracker+ timings.
+
+## Target and baseline
+
+Among the available instrument branches, SKAN had a dense granular workload without a dedicated optimization pass. CUTS, STRUNG and BREATH had recent measured rounds. BOW, B3K, TINES and the shared profiler were already owned. This was not a common benchmark of every Tracker instrument.
+
+The starting build from `6b4e29f` reproduced the [verified SKAN image](../../REPORT.md) byte for byte. The primary workload used 44.1 kHz, 128 frames, 120 BPM, four voices, `SKAN_Chord.wav`, the existing routed dense scene (120 Hz, 250 ms, cutoff 2 kHz, jitter 1, two LFOs and two envelopes), Reverb Mix 0.44 and Shimmer 0.32. Play 48/55/60/64 at velocity 100, replace with 50/57/62/65 at block 64, release at 112. Set Position to 0.27 and 0.64 at blocks 32 and 88. Count the whole release, including post-processing until 32 quiet blocks. Both images finished at 2,358 blocks.
+
+The peak occurred at **block 254**, 142 blocks after release. The baseline voice renders used 465,982 instructions and the post callback used 67,075. The disassembly accounted for all 533,057; 415,349 were in mono grain rendering, including envelope work. The existing short voice-only CPU check misses this peak. Every replay sums voices in float32, calls shared post once per part and records separate MIDI, control and idle dispatch counts. The combined metric excludes note-ownership queries.
+
+## Change and decisions
+
+- **Trial 1 — reject.** Testing the two endpoints of the grain span reduced the dense peak to 471,919 twice. Audio matched but Round Sub's peak and four factory attacks increased by 524 instructions. Its first blocks use the fade path.
+- **Trial 2 — retain.** In `src/dsp/sample_grain.h`, check both endpoints of a monotone mono read. An interior span can use the same Hermite polynomial with a relative signed 16.16 phase. Even at maximum speed, 128 increments span at most 8,192 source frames. In a fade, only the first frame and final two need clamped neighbours. Keep the original fade, crossing stop, interpolation order and state updates. Stereo and other strides retain the general path. The historical MOTE3 image rebuilt unchanged.
+- **Trial 3 — reject.** Skipping envelope wrap checks away from transitions reached 457,108 twice but increased attacks for Pixel Harp, Saw Pluck and Sine Bell by 29, 72 and 160 instructions respectively. Reverted.
+- **Trial 4 — not measured.** The time guard prevented a shorter envelope grouping trial after waiting for the serial slot. Restored the verified source. The wall limit, not two consecutive misses, stopped this round.
+
+## Matched results
+
+| Workload | Reference | Retained |
+|---|---:|---:|
+| Dense, peak including callbacks | 533,057 | 471,743 |
+| Dense, first eight blocks, render + post | 267,084 | 241,851 |
+| Dense, replacement block with callbacks | 532,207 | 470,375 |
+| Dense, release event with callbacks | 453,792 | 402,558 |
+| Dense, mean render + post through sleep | 152,685 | 141,329 |
+| Dry cloud, four voices with callbacks | 468,622 | 406,790 |
+| Init, two voices with callbacks | 90,710 | 79,486 |
+| Beat Slicer, four voices with callbacks | 71,486 | 71,486 |
+| SKAN ×4 + CHIP ×4, peak with callbacks | 676,614 | 617,232 |
+| Factory bank, highest peak (Orbit Fifths) | 483,818 | 427,875 |
+| Factory bank, mean of 50 peaks | 249,283 | 226,129 |
+| Dense, stack / arena bytes | 392 / 244,032 | 392 / 244,480 |
+
+Reference and retained primary runs each repeated identically. A clean archive rebuild matched the candidate image. The additional traced runs reproduced every work row and every per-voice and stereo digest for the dense and rack scores. The rack and Beat Slicer covered 144 blocks. Init and dry cloud reached sleep in 525 blocks each. The 50-patch comparison used the saved WAVs, four notes, replacement at 32 and lift at 56 over 72 blocks per patch, not complete tails for each preset. All 50 improved in peak, combined, attack, change and release work. Every lane and post-processed stereo hash matched.
+
+The independent legacy parity check matched all 50 patches at 192 stereo blocks each. Packed loader and emulator checks, held mode switching, short and swapped samples, 60 routes, 54 macro targets, sleep, save/reload, notifications and native space tests passed. ASan/UBSan compared 21,168 grain configurations over five calls each, including two-frame inputs, reverse travel, extreme speed, partial blocks, fades and one to three channels. Output and final activity/remaining-sample measurements matched the original. No hardware test or independent performance holdout.
+
+Modeled cache fills **rose** from 11,059 to 11,780 across 13 sampled dense blocks, and 8,916 to 9,400 across 10 sampled rack blocks. These are sparse observations with cold starts, not a cycle model. Compare live playback with identical samples and mix before drawing hardware conclusions.
+
+## Local evidence
+
+GNU Arm 10.3, CE `24e7d401`, profiler snapshot from `ff6f171` read via Git. Local evidence in `build/measure/`: `play.py`, `base.log`, `base.asm`, `t1.log`, `t2-retry.log`, `t2.asm`, `t3.log`, `t4.log`, `cache.log`, `packed.log`, `edges.cpp` and the matching JSON results. No firmware, card or release changes. The existing release SHA pin still refers to the original verification baseline, so the new image is for local evaluation only.
+
+- Baseline `build/SKAN.psyn` (101,628 bytes): `3943daad533e08e4f5cea5e3e987993e3583b53a89ef129497242194e444647e`
+- Retained `build/measure/t2/SKAN.psyn` (102,076 bytes): `9b9102d91512bd1007f7b16f5cdd9fe2cb2a1e2eed7fdce86d80bddda997e090`
