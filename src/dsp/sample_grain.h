@@ -224,7 +224,6 @@ class SampleGrain : public Grain {
     const int32_t fade_zone = std::max<int32_t>(
         1, std::min<int32_t>(edge_fade_zone, last / 4));
     const float fade_scale = 1.0f / static_cast<float>(fade_zone);
-    const float kFractionScale = 1.0f / 65536.0f;
     const float kScale = 1.0f / 32768.0f;
     const float g00 = gain_[0][0] * kScale;
     const float g01 = gain_[0][1] * kScale;
@@ -258,7 +257,7 @@ class SampleGrain : public Grain {
           int32_t phase = fraction;
           for (; n < count; ++n) {
             const int16_t* p = start + (phase >> 16);
-            const float t = static_cast<float>(phase & 0xffff) * kFractionScale;
+            const float t = FrameFraction(phase);
             const float s = Hermite(p[-1], p[0], p[1], p[2], t) * amplitude[n];
             out_l[n] += s * g00;
             out_r[n] += s * g10;
@@ -271,7 +270,7 @@ class SampleGrain : public Grain {
     }
 #endif
     for (; n < count; ++n) {
-      const float t = static_cast<float>(fraction) * kFractionScale;
+      const float t = FrameFraction(fraction);
       float a = amplitude[n];
       const int16_t* p0;
       const int16_t* p1;
@@ -349,6 +348,22 @@ class SampleGrain : public Grain {
     if (done()) {
       remaining_samples_ = 0;
     }
+  }
+
+  // The low half of a signed 16.16 cursor is an unsigned fraction, even
+  // in reverse. FPv5 can extract and scale it in a single conversion.
+  static inline float FrameFraction(int32_t phase) {
+#if defined(SKAN_DIRECT) && defined(__ARM_ARCH_7EM__) && defined(__ARM_FP)
+    float fraction;
+    asm("vmov %0, %1\n\t"
+        "vcvt.f32.u16 %0, %0, #16"
+        : "=t"(fraction) : "r"(phase));
+    return fraction;
+#elif defined(SKAN_DIRECT)
+    return static_cast<float>(phase & 0xffff) * (1.0f / 65536.0f);
+#else
+    return static_cast<float>(phase) * (1.0f / 65536.0f);
+#endif
   }
 
   // Same polynomial as DelayLine::Read<INTERPOLATION_HERMITE> in Beads.
