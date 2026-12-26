@@ -12,6 +12,12 @@ The FX build does not need a synth binary, a firmware image or a mounted SD card
 
 The build checks the temporary archive before replacing **dist/MOTE-FX.zip**. **build/fx/Seeded.wav** contains four excerpts from emulated ARM runs on CE's Morph_PluckToDrone sample: Broken Radio at 0:00, Loose Bolts at 0:03, Sunken Fifths at 0:05, Ghost Track at 0:08. The additions archive **dist/MOTE-FX-48-presets.zip** contains only the new preset paths. **build/fx/New-Presets.wav** pairs two new sounds per effect: Bass Bloom (0:00), Fireflies (0:03), Low Answer (0:06), Clock Gremlins (0:08), Cross Court (0:10), Fifth Lantern (0:13), Vocal Plate (0:16) and Orbiting Ice (0:19). Both demos stay local, outside the ZIPs.
 
+## SLURRY add-on
+
+With the same dependencies, run `.venv/bin/python fx/build_slurry.py` separately. This stages **dist/SLURRY.zip**, runs the native sanitizer suite and loads the staged binary and all presets in the ARM emulator before replacing the add-on ZIP. It leaves both four-effect archives alone. The standalone binary is in **build/fx/SLURRY/SLURRY.ptfx**.
+
+**build/fx/SLURRY.wav** plays a one-second excerpt of the dry OXIDE pluck, then Shoegaze, Glass Sky, Suspended, Split Atom, Sea Legs and Inside Out from the ARM runs. See [SLURRY.md](SLURRY.md) for the control layout and installation. For device checks use Mix 0 for bypass (there is no Vary), compare Seed 0 and 1, and try a 16-voice stack. No preset requests extra frames.
+
 ## ABI and tests
 
 - The loader cannot relocate absolute addresses. Link at two origins and reject different bytes. Store the three entry offsets, scratch size and trailing BSS size in the 472-byte PTFX v1 header. List offsets address strings within the loaded code. Target IMX only (Tracker+ and Mini).

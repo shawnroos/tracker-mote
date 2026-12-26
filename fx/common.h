@@ -56,9 +56,11 @@ struct Controls {
     p[i] = IsFinite(v) ? Clamp(v, limits[i].lo, limits[i].hi) : limits[i].initial;
   }
   void begin() {
-    const unsigned seed = unsigned(p[Seed]);
-    amount = seed ? p[Vary] * .01f : 0;
-    variation = eventsAfter(0);
+    if constexpr (varyIndex < 12) {
+      const unsigned seed = unsigned(p[Seed]);
+      amount = seed ? p[varyIndex] * .01f : 0;
+      variation = eventsAfter(0);
+    }
   }
   // v1 used one stream for knob offsets followed by musical events. Fork
   // at the original event position, independent of future variation edits.

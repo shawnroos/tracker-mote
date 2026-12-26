@@ -25,10 +25,14 @@ def label(value):
 
 
 class Plugin:
-    def __init__(self, name, data):
+    def __init__(self, name, data, controls=None, *, brand="MOTE"):
+        if controls is None:
+            controls = CONTROLS[name]
+        self.tail_slot = next((i for i, p in enumerate(controls) if p.label == "Tail"), None)
         header = unpack_from("<4sHH32s16sB3x7I", data)
         assert header[:3] == (b"PTFX", 1, 18) and header[5] == 12
-        assert label(header[3]) == "MOTE " + name
+        assert label(header[3]) == (f"{brand} {name}" if brand else name)
+        assert label(header[4]) == brand
         self.scratch, offset, size, bss = header[6:10]
         self.entries = header[10:]
         assert 0 < self.scratch <= 384 * 1024 and self.scratch % 4096 == 0
@@ -36,7 +40,7 @@ class Plugin:
         assert len(set(self.entries)) == 3 and all(0 <= addr < size for addr in self.entries)
         self.defaults = []
         code = data[offset:]
-        for i, param in enumerate(CONTROLS[name]):
+        for i, param in enumerate(controls):
             key, lo, hi, v, step, unit, kind = unpack_from("<8s4f6scx", data, 88 + 32 * i)
             assert (label(key), lo, hi, v, step) == (param.label, param.low, param.high, param.default, 1)
             if param.choices:
@@ -84,7 +88,7 @@ class Plugin:
         for i, val in enumerate(values):
             self.u.reg_write(a.UC_ARM_REG_S0, unpack_from("<I", pack("<f", val))[0])
             self.call(1, i)
-        expected = 0 if self.name == "Slicer" or values[3] == 0 else int(values[9] * RATE)
+        expected = 0 if self.tail_slot is None or values[3] == 0 else int(values[self.tail_slot] * RATE)
         assert self.tail == expected, (self.name, self.tail, expected)
 
     def render(self, values, source, block=8192, limit=None, right=None):

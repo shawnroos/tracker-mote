@@ -24,13 +24,13 @@ def run(*args):
     return subprocess.run(args, stdout=subprocess.PIPE, text=True, check=True).stdout
 
 
-def settings(name, work):
-    controls = CONTROLS[name]
+def settings(work, controls, scratch_kib):
     labels = [p.label for p in controls]
-    assert len(labels) == 12 and labels[3] == "Mix" and labels[-2:] == ["Seed", "Vary"]
+    assert len(labels) == 12 and labels[3] == "Mix" and "Seed" in labels
+    vary = labels.index("Vary") if "Vary" in labels else 12
     tail = labels.index("Tail") if "Tail" in labels else 12
     lines = ["namespace fx {", "enum Param { " + ", ".join(labels) + " };",
-             f"constexpr unsigned tailIndex = {tail}, scratchBytes = {SCRATCH[name] * 1024};",
+             f"constexpr unsigned tailIndex = {tail}, varyIndex = {vary}, scratchBytes = {scratch_kib * 1024};",
              "struct Range { float lo, hi, initial; };", "constexpr Range limits[] = {"]
     for p in controls:
         assert len(p.label) <= 7 and p.low <= p.default <= p.high
@@ -38,6 +38,7 @@ def settings(name, work):
     lines.append("};")
     for i, p in enumerate(controls):
         if p.choices:
+            assert len(p.choices) <= 16
             items = r"\000".join(p.choices)
             lines.append(f'extern "C" __attribute__((used)) const char list{i}[] = "{items}";')
     (work / "settings.h").write_text("\n".join(lines + ["}"]) + "\n")
@@ -48,11 +49,11 @@ def compile_flags(name, work):
             "-I", work, "-I", ROOT / "src", "-I", CE]
 
 
-def module(name, work):
-    settings(name, work)
+def module(name, work, controls, scratch_kib, *, brand="MOTE"):
+    settings(work, controls, scratch_kib)
     obj = work / "plugin.o"
     run(TC + "g++", *compile_flags(name, work), "-mcpu=cortex-m7", "-mthumb",
-        "-mfloat-abi=hard", "-mfpu=fpv5-sp-d16", "-O3", "-ffreestanding", "-fPIC",
+        "-mfloat-abi=hard", "-mfpu=fpv5-sp-d16", "-O3", "-ffreestanding", "-fPIC", "-fno-math-errno",
         "-mpic-data-is-text-relative", "-fno-exceptions", "-fno-rtti", "-fno-unwind-tables",
         "-fno-asynchronous-unwind-tables", "-fno-tree-loop-distribute-patterns",
         "-fvisibility=hidden", "-nostdlib", "-c", HERE / "plugin.cpp", "-o", obj)
@@ -73,17 +74,24 @@ def module(name, work):
     symbols = {sym: int(addr, 16) for addr, _, sym in
                (line.split() for line in run(TC + "nm", elf).splitlines())}
     bss = int(run(TC + "size", elf).splitlines()[1].split()[2])
-    assert len(code) + bss <= 128 * 1024 and SCRATCH[name] <= 384
-    header = struct.pack("<4sHH32s16sB3x7I", b"PTFX", 1, 0x12, f"MOTE {name}".encode(),
-                         b"MOTE", 12, SCRATCH[name] * 1024, 472, len(code), bss,
+    assert len(code) + bss <= 128 * 1024 and scratch_kib <= 384
+    display = f"{brand} {name}" if brand else name
+    header = struct.pack("<4sHH32s16sB3x7I", b"PTFX", 1, 0x12, display.encode(),
+                         brand.encode(), 12, scratch_kib * 1024, 472, len(code), bss,
                          *(symbols["plugin_" + key] for key in ("init", "set_param", "process_block")))
-    for i, p in enumerate(CONTROLS[name]):
+    for i, p in enumerate(controls):
         unit = struct.pack("<HB", symbols[f"list{i}"], len(p.choices)) if p.choices else p.unit.encode()
         header += struct.pack("<8s4f6scx", p.label.encode(), p.low, p.high, p.default, 1,
                               unit, b"l" if p.choices else b"d")
     assert len(header) == 472
-    print(f"{name}: code {len(code)}, bss {bss}, scratch {SCRATCH[name]} KiB")
+    print(f"{name}: code {len(code)}, bss {bss}, scratch {scratch_kib} KiB")
     return header + code
+
+
+def preset(filename, params, values):
+    assert len(values) == 12 and all(p.low <= v <= p.high for p, v in zip(params, values))
+    # CE's PTFP v1 struct aligns the float array at byte 52.
+    return struct.pack("<4sH42sBB2x12f", b"PTFP", 1, filename.encode(), 12, 0, *values)
 
 
 def write_zip(path, files):
@@ -119,15 +127,12 @@ def package():
         work = OUT / name
         work.mkdir(exist_ok=True, parents=True)
         filename = name + ".ptfx"
-        data = module(name, work)
+        data = module(name, work, params, SCRATCH[name])
         (work / filename).write_bytes(data)
         payload[f"System/Effects/MOTE/{filename}"] = data
         for title, values in PRESETS[name].items():
-            assert len(values) == 12 and all(p.low <= v <= p.high for p, v in zip(params, values))
-            # CE's PTFP v1 struct aligns the float array at byte 52.
             path = f"System/Effects/Presets/MOTE {name}/{title}.ptp"
-            payload[path] = struct.pack(
-                "<4sH42sBB2x12f", b"PTFP", 1, filename.encode(), 12, 0, *values)
+            payload[path] = preset(filename, params, values)
             if title in ADDITIONS[name]:
                 additions[path] = payload[path]
     payload["LICENSE"] = (ROOT / "LICENSE").read_bytes()
