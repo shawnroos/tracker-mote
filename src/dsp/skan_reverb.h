@@ -44,16 +44,24 @@ class Reverb {
   template<int N>
   struct Line {
     float data[N];
-    int head = 0, valid = 0;
-    float ReadHead() const {
 #ifdef SKAN_DIRECT
-      // The oldest sample is at the already-wrapped write head. After
-      // Reset it stays silent until every slot has been overwritten.
-      return valid < N ? 0.0f : data[head];
-#else
-      return Read(0);
-#endif
+    // During the first lap, head + offset is negative for a tap that
+    // still points into the previous tail. Reset needs no buffer clear.
+    int head = -N;
+    void Reset() { head = -N; }
+    float ReadHead() const { return head < 0 ? 0.0f : data[head]; }
+    float Read(int offset) const {
+      const int i = head + offset;
+      if (i < 0) return 0.0f;
+      return data[i >= N ? i - N : i];
     }
+    void Push(float x) {
+      data[head < 0 ? head + N : head] = x;
+      if (++head == N) head = 0;
+    }
+#else
+    int head = 0, valid = 0;
+    float ReadHead() const { return Read(0); }
     float Read(int offset) const {
       if (offset < N - valid) return 0;
       int i = head + offset;
@@ -70,8 +78,17 @@ class Reverb {
       Push(v);
       return y - k * v;
     }
+#endif
     float Tap(float offset) const {
       const int whole = static_cast<int>(offset);
+#ifdef SKAN_DIRECT
+      // Only the fill boundary and ring seam need two separate reads.
+      const int i = head + whole;
+      if (static_cast<unsigned>(i) < N - 1u) {
+        const float a = data[i];
+        return a + (data[i + 1] - a) * (offset - whole);
+      }
+#endif
       const float a = Read(whole);
       return a + (Read(whole + 1) - a) * (offset - whole);
     }
@@ -123,7 +140,7 @@ class Reverb {
 #ifdef SKAN_DIRECT
     ap1_.Reset(); ap2_.Reset(); ap3_.Reset(); ap4_.Reset();
     left1_.Reset(); left2_.Reset(); right1_.Reset(); right2_.Reset();
-    left_.valid = right_.valid = 0;
+    left_.Reset(); right_.Reset();
 #else
     ap1_.valid = ap2_.valid = ap3_.valid = ap4_.valid = 0;
     left1_.valid = left2_.valid = left_.valid = 0;
