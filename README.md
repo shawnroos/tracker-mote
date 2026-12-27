@@ -27,33 +27,33 @@ Eight presets use the three WAVs in the ZIP. The other 42 use the OXIDE samples 
 
 ## Play the same WAV two ways
 
-Open **Engine → Load WAV** and choose a sample. Play **C5** for the original pitch. Choose **Engine → Mode**, then open **Shp** for the playback controls.
+Open **Eng → Load WAV** and choose a sample. Play **C5** for the original pitch. Choose **Eng → Mode**, then open **Gr**. Its rows change with the mode.
 
 | Mode | Try this |
 | --- | --- |
-| **Grain Retrig** | Move **Position** to a vowel or the attack of a string. Increase **Size** for longer grains. Raise **Density** until the grains blend into a sustained note. |
-| **Beat Slicer** | Pick one of 16 equal slices. Set **Repeat** to 1/8, then 1/16. Shorten **Gate** for a stutter or reverse the slice with **Direction**. |
+| **Retrig** | Move **Position** to a vowel or the attack of a string. Increase **Size** for longer grains. Raise **Density** until the grains blend into a sustained note. |
+| **Slicer** | Pick one of 16 equal slices. Set **Repeat** to 1/8, then 1/16. Shorten **Gate** for a stutter or reverse the slice with **Direction**. |
 
 ## Freeze a chord
 
 1. Load **Ice Choir** and hold a chord for two or three seconds.
 2. Set **FX → Freeze** to **Hold**. Release the keys.
-3. Play a melody over the chord. Keep **Reverb Mix** below 100% to hear the new notes.
+3. Play a melody over the chord. Keep **FX → Mix** below 100% to hear the new notes.
 4. Set **Freeze** to **Live** to let the chord fade.
 
 Try the **Halo** macro to raise the reverb mix, decay and octave shimmer together.
 
 ## Add movement
 
-Start at the control you want to change. Each of the 15 destinations has four depth controls: **Env 1**, **Env 2**, **LFO 1** and **LFO 2**. Each source has two sends. **Full** means both sends are in use.
+Start at the control you want to change. Each of the 15 destinations has four depth controls: **Env 1**, **Env 2**, **Lfo 1** and **Lfo 2**. Each source has two sends. **Full** means both sends are in use.
 
 Try this on **Dub Stab**:
 
-1. Open **Mixer**. Turn `LFO 1 > Amp` down to **Off** to free one send.
-2. Open **Osc**. Set `LFO 1 > Pitch` to **+1.2 st**.
+1. Open **Mixer**. Turn `~1Amp < Lfo 1` down to **Off** to free one send.
+2. Open **Tun**. Set `~1Pitch < Lfo 1` to **+1.2 st**.
 3. Hold a note. Listen for the pitch and filter cutoff moving together.
 
-**Mixer** holds the overall volume. **Env 1** shapes the amplitude by default. The **Env 1** tile contains both envelopes, and **LFO 1** contains both LFOs.
+**Mixer** holds the overall volume. **Env 1** shapes the amplitude by default. The **Env** and **Lfo** tiles each contain two sources. Look for `^` for envelopes and `~` for Lfos in the macro list. The number tells you which source.
 
 ## Source and credits
 

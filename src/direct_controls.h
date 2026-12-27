@@ -24,8 +24,22 @@ inline const char* targetName(int target, bool slice) {
     return destinations[target];
 }
 inline std::string depthLabel(int group, int target, bool slice) {
+    using D = skan::Destination;
+    const auto dest = static_cast<D>(target);
     const char* name = targetName(target, slice);
-    return fmt::format("{} {} > {}", group < 2 ? "LFO" : "Env", group % 2 + 1, name);
+    switch (dest) {
+        case D::PosRandom: name = "Pos Rnd"; break;
+        case D::SizeRandom: name = "Size Rnd"; break;
+        case D::PitchRandom: name = "Rnd Pit"; break;
+        case D::Spread: name = "Spread"; break;
+        case D::Resonance: name = "Res"; break;
+        default: break;
+    }
+    // Unplaced parameters don't inherit a section prefix in CE's picker.
+    const bool hidden = slice && (dest == D::Texture || (dest >= D::PosRandom && dest <= D::Scan));
+    constexpr const char* marks[] = {"~1", "~2", "^1", "^2"};
+    constexpr const char* sources[] = {"Lfo 1", "Lfo 2", "Env 1", "Env 2"};
+    return fmt::format("{}{}{} < {}", marks[group], hidden ? " " : "", name, sources[group]);
 }
 
 inline bool connected(const Patch& patch, int id) {

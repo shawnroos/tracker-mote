@@ -68,8 +68,8 @@ def layout():
     meta = m.metadata
     assert meta["params"][MODE]["invalidates_metadata"]
     labels = [t[0] for t in tile_labels(meta["flat"])]
-    assert labels == ["Engine", "Shp", "Osc", "Filter", "FX", "Mixer", "Env 1", "LFO 1"]
-    assert len({icon for label, icon, ok in tile_labels(meta["flat"]) if ok}) == 8
+    assert labels == ["Eng", "Gr", "Tun", "Filter", "FX", "Mixer", "Env", "Lfo"]
+    assert all(ok for _, _, ok in tile_labels(meta["flat"]))
     print("Grid:", labels)
     assert meta["flat"][0]["elements"][:2] == [(1, 19), (2, 0)]
     assert len(params(m)) == 118 and params(m)[117]["name"] == "Voice Sleep"
@@ -82,14 +82,16 @@ def layout():
         ids = [i for sec in sections for k, i in sec["elements"] if k == 1]
         assert len(ids) == len(set(ids)) and 56 not in ids and 117 not in ids
         names = [m.metadata["params"][i]["name"] for i in ids]
-        assert len(set(names)) == len(names) and max(map(len, names)) < 24
-        assert sum(" > " in n for n in names) == (32 if sliced else 60)
+        targets = [f"{s['short']} {m.metadata['params'][i]['name']}"
+                   for s in sections for k, i in s['elements'] if k == 1]
+        assert len(set(targets)) == len(names) and max(map(len, targets)) < 24
+        assert sum(" < " in n for n in names) == (32 if sliced else 60)
         assert rows(m, 5)[:5] == [
             "Volume",
-            "Env 1 > Amp",
-            "Env 2 > Amp",
-            "LFO 1 > Amp",
-            "LFO 2 > Amp",
+            "^1Amp < Env 1",
+            "^2Amp < Env 2",
+            "~1Amp < Lfo 1",
+            "~2Amp < Lfo 2",
         ]
         assert [i for k, i in sections[6]["elements"]] == [38, 39, 40, 41, 46, 47, 48, 49]
         assert [i for k, i in sections[7]["elements"]] == [22, 23, 24, 25, 30, 31, 32, 33]
@@ -97,7 +99,7 @@ def layout():
     verify(False)
 
     def matches():
-        assert [x for x in rows(m) if " > " not in x] == ["Slice", "Repeat", "Gate", "Direction"]
+        assert [x for x in rows(m) if " < " not in x] == ["Slice", "Repeat", "Gate", "Direction"]
         verify(True)
         assert (
             m.format_param(2, 16) == "1/8"

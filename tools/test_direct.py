@@ -13,6 +13,14 @@ ref = Path("build/skan-patches")
 
 
 def row(m, name):
+    if " > " in name:
+        source, dest = name.split(" > ")
+        mark = ("~" if source.startswith("LFO") else "^") + source[-1]
+        suffix = " B" if dest.endswith(" B") else ""
+        dest = dest.removesuffix(" B")
+        stems = {"Pos Random": "Pos Rnd", "Size Random": "Size Rnd", "Pitch Random": "Rnd Pit",
+                 "Stereo Spread": "Spread", "Resonance": "Res"}
+        name = f"{mark}{stems.get(dest, dest)} < {source.replace('LFO', 'Lfo')}{suffix}"
     hits = [
         i
         for s in m.metadata["flat"]
@@ -70,8 +78,9 @@ def roundtrip():
         "build/skan-samples",
         "third_party/tracker-ce/sd-card/System/Synths/Samples",
     )
-    assert not player.problems
+    assert not player.problems, player.problems
     assert (60, 4, "LFO 1") in list(player.sends())
+    assert (43, 15, "Env 1") in list(player.sends())
     player.remove_modulation()
     assert player.values[43] == 1
     assert all(not player.values[i] for i in (27, 51, 60, 73, 76, 92, 102))

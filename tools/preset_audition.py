@@ -319,7 +319,8 @@ class Player:
         """Yield depth ID, target and source for legacy and extended saves."""
         for dest in (26, 28, 34, 36, 42, 44, 50, 52):
             if self.values[dest]:
-                yield dest + 1, int(self.values[dest]), self.meta["params"][dest]["name"].split(" Dest")[0]
+                source = ("LFO 1", "LFO 2", "Env 1", "Env 2")[(dest - 26) // 8]
+                yield dest + 1, int(self.values[dest]), source
         if self.m.header.code_name == "SKAN":
             for pid in range(57, self.engine_count):
                 if self.values[pid]:
@@ -460,7 +461,7 @@ def job_preset(job):
         write_wav(job["wav"], left, right)
     if job.get("check_reverb"):
         dry = player()
-        dry.set("Reverb Mix", 0.0)
+        dry.set("Mix" if "Mix" in dry.ids else "Reverb Mix", 0.0)
         dry_l, dry_r = dry.perform(preset["play"])
         out["reverb_change"] = relative_difference(dry_l + dry_r, left + right)
         out["problems"].extend(dry.problems)

@@ -11,6 +11,14 @@ inline void buildEditor(const Patch& patch, Patch::Metadata& metadata,
     // changing Mode to refresh the grain-only rows below them.
     const bool slicing = isSlice(patch);
     auto& params = metadata.params;
+    params[*SkanParamId::kPositionRandom].displayName = "Pos Rnd";
+    params[*SkanParamId::kSizeRandom].displayName = "Size Rnd";
+    params[*SkanParamId::kPitchRandom].displayName = slicing ? "Pitch Rnd" : "Rnd Pitch";
+    params[kReverb].displayName = "Mix";
+    if (slicing) {
+        for (int id = kDirect; id < kCount; ++id)
+            params[id].displayName = depthLabel((id - kDirect) / kTargets, (id - kDirect) % kTargets + 1, true);
+    }
     const auto byMode = [&](SkanParamId id, const char* label, auto format) {
         auto& p = params[*id];
         if (slicing) p.displayName = label;
@@ -90,14 +98,14 @@ inline void buildEditor(const Patch& patch, Patch::Metadata& metadata,
     };
     metadata.layoutFlat = Patch::Metadata::EditorLayout{
         .sections = {
-          { .name = "Engine", .shortName = "Engine", .elements = engineTile },
-          { .name = "Play Shaper", .shortName = "Play", .elements = play },
-          { .name = "Oscillator", .shortName = "Pitch", .elements = tuning },
-          { .name = "Filter", .shortName = "Filter", .elements = filter },
-          { .name = "Reverb FX", .shortName = "Reverb", .elements = effects },
-          { .name = "Amp Mixer", .shortName = "Amp", .elements = mixer },
-          { .name = "Envelopes", .shortName = "ENVs", .elements = shapes(kEnv) },
-          { .name = "LFOs", .shortName = "LFOs", .elements = shapes(kLfo) },
+          { .name = "Engine", .shortName = "Eng", .elements = engineTile },
+          { .name = slicing ? "Slice" : "Grain", .shortName = "Gr", .elements = play },
+          { .name = "Tuning", .shortName = "Tun", .elements = tuning },
+          { .name = "Filter", .shortName = "Flt", .elements = filter },
+          { .name = "Reverb FX", .shortName = "FX", .elements = effects },
+          { .name = "Amp Mixer", .shortName = "Mx", .elements = mixer },
+          { .name = "Env 1 / Env 2", .shortName = "Env", .elements = shapes(kEnv) },
+          { .name = "Lfo 1 / Lfo 2", .shortName = "Lfo", .elements = shapes(kLfo) },
         },
     };
 }

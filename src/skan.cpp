@@ -63,7 +63,7 @@ inline int toIndex(float value, int maxIndex)
 }
 
 constexpr const char* kLfoShapeNames[skan::kNumLfoShapes] = {
-    "Sine", "Triangle", "Saw", "Square", "S&H", "Smooth Rnd",
+    "Sine", "Triangle", "Saw", "Square", "S&H", "Rnd Glide",
 };
 constexpr const char* kLfoDestinationNames[skan::kNumLfoDestinations] = {
     "Off", "Position", "Size", "Texture", "Pitch", "Density",
@@ -138,7 +138,7 @@ Param definition(int id)
                                           : fmt::format("{:.1f} Hz", value);
                     case F::Shape: return kLfoShapeNames[toIndex(value, skan::kNumLfoShapes - 1)];
                     case F::Sync: return value >= 0.5f ? "Tempo" : "Free";
-                    case F::Retrig: return value >= 0.5f ? "On note" : "Free run";
+                    case F::Retrig: return value >= 0.5f ? "Note" : "Free";
                     case F::Dest:
                         return kLfoDestinationNames[toIndex(value, skan::kNumLfoDestinations - 1)];
                     case F::Depth: {

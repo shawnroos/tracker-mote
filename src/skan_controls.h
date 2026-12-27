@@ -41,7 +41,7 @@ Param describe(int id) {
         p.maxValue = 2;
         p.invalidatesOtherMetadata = true;
         p.valueFormatter = [](const Patch&, float v) -> std::string {
-            return isSlice(v) ? "Beat Slicer" : v < 0.5f ? "Grain Free" : "Grain Retrig";
+            return isSlice(v) ? "Slicer" : v < 0.5f ? "Free" : "Retrig";
         };
         return p;
     }
@@ -50,6 +50,8 @@ Param describe(int id) {
     const int offset = (id - kLfo) % kStride;
     const int group = (id - kLfo) / kStride;
     if (offset < 4) {
+        constexpr const char* fields[] = {"Rate", "Wave", "Sync", "Retrig", "Attack", "Decay", "Sustain", "Release"};
+        p.displayName = fmt::format("{} {}", group % 2 + 1, fields[(group < 2 ? 0 : 4) + offset]);
         if (group >= 2 && offset != 2) {
             p.valueFormatter = [](const Patch&, float v) -> std::string {
                 if (v < 1.f) return fmt::format("{:.0f} ms", v * 1000.f);
@@ -58,6 +60,9 @@ Param describe(int id) {
         }
         return p;
     }
+    // Old A/B route IDs remain assignable even when they have no row.
+    p.displayName = fmt::format("{} {} {}{}", group < 2 ? "Lfo" : "Env", group % 2 + 1,
+                                offset < 6 ? "A" : "B", p.isEnum ? "> Dest" : "% Depth");
     if (p.isEnum) {
         p.valueFormatter = [](const Patch& patch, float v) -> std::string {
             const int target = toIndex(v, kTargets);
