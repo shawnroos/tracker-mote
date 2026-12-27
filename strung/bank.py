@@ -11,6 +11,7 @@ from zipfile import ZipFile, ZipInfo
 import patch_codec as codec
 from emu.firmware import firmware_deserialize, firmware_params
 from emu.machine import Machine
+from patch_keys import PATCH_IDS
 from unstrung import SOUNDS
 
 PATCH_DIR = 'System/Synths/Patches/STRUNG/Presets'
@@ -22,7 +23,7 @@ def f32(x):
 
 
 def make_patch(machine, params, sound):
-    ids = machine.param_ids()
+    ids = PATCH_IDS
     values = [p['default'] for p in params]
     for name, value in {'Instrument': sound.instrument, **sound.settings}.items():
         i = ids[name]
@@ -95,7 +96,7 @@ def build(image, decoder, out):
     m = Machine(str(image))
     params = firmware_params(m.create_metadata())
     assert m.header.code_name == m.header.patch_folder == 'STRUNG' and m.header.type_id_play_tracker == 712
-    assert len(params) == len(m.param_ids()) == 125 and not m.metadata['sample_slots']
+    assert len(params) == len(PATCH_IDS) == 125 and not m.metadata['sample_slots']
     assert len(SOUNDS) == len({s.name.lower() for s in SOUNDS}) == 16
     assert [s.instrument for s in SOUNDS] == ['Koto', 'Shamisen'] * 8
     assert [s.name for s in SOUNDS[:2]] == ['Koto', 'Shamisen']

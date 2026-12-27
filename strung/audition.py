@@ -6,6 +6,7 @@ from array import array
 from pathlib import Path
 
 from emu.machine import Machine
+from patch_keys import PATCH_IDS
 
 # MIDI note, velocity, spacing in CE blocks. Koto: a slow press and a rake
 # through D hira-joshi. Shamisen: accented low D, alternating bachi, choke.
@@ -41,7 +42,7 @@ def performance(path, model, gestures=False, phrased=False, body_only=False, set
     assert m.header.code_name == 'STRUNG' and m.header.type_id_play_tracker == 712
     voices = [m.create_voice(i) for i in range(2)]
     m.apply_defaults(voices)
-    ids = m.param_ids()
+    ids = PATCH_IDS
     m.set_param(voices, ids['Instrument'], model)
     for name, value in (settings or {}).items():
         m.set_param(voices, ids[name], value)

@@ -37,9 +37,9 @@ Decay still sets the natural loss and Release sets how quickly the string stops 
 
 ### Modulation: start with the destination
 
-Open **String → LFO 1 > Damping** and set it to +20%. In **LFOs**, choose Triangle, Uni, 8 steps. Now set **String → Env 2 > Vibration** to +60%. Hold a note. The vibration is strongest just after the pick, while the triangle gradually brings the hand down. A damper removes energy: use **Amp → LFO 1 > Level** instead for a tremolo that can open again.
+Open **Str → ~1Damping < Lfo 1** and set it to +20%. In **Lfo**, set 1 Wave to Triangle, 1 Polarity to Uni and 1 Sync to 8 stp. Now set **Str → ^2Vibratn < Env 2** to +60%. Hold a note. The vibration is strongest just after the pick, while the triangle gradually brings the hand down. A damper removes energy: use **Amp → LFO 1 > Level** instead for a tremolo that can open again.
 
-Every destination has four signed depths: **Env 1**, **Env 2**, **LFO 1** and **LFO 2**. They add together. Zero disconnects a source and a negative amount reverses it. All 64 depths start at zero. The first 32 patch IDs and the six user macros retain their V9 meanings. The former **Mod** rows are at the bottom of **Play** so both new pages and CE's M7 Velocity tile fit the grid.
+Every destination has four signed depths: **Env 1**, **Env 2**, **Lfo 1** and **Lfo 2**. They add together. Zero disconnects a source and a negative amount reverses it. All 64 depths start at zero. The first 32 patch IDs and the six user macros retain their V9 meanings. The former **Mod** rows are at the bottom of **Play** so both new pages and CE's M7 Velocity tile fit the grid.
 
 | Page | Destinations | When they act |
 |---|---|---|
@@ -52,26 +52,26 @@ Every destination has four signed depths: **Env 1**, **Env 2**, **LFO 1** and **
 
 Each string has its own clocks. On a rolled chord they start at the actual attacks. A note-retriggered sine starts at zero, so use a square, a free-running LFO or repeated strikes to hear it move a pick setting. Body size, string/body balance, sympathetic strings and room act on the sum of all voices and aren't per-string destinations.
 
-### Amp, ENVs and LFOs
+### Amp, Env and Lfo
 
 - **Pluck** is the default. With all Level depths at zero the physical string sets the loudness contour. **Tail** adds damping to each strike as you turn it down. **Brightness** rolls off treble on the direct and bridge paths. Both default to 100% for the original response.
 - **Pluck via Level** appears when you connect any of the four Level depths. The sum opens a low-pass gate, clipped to 0–100%. Use Uni for a full tremolo cycle. A negative-only signal can close the gate completely. Clear all four Level depths to restore Pluck.
-- **Follow Env 1** opens the gate with Env 1 plus any Level modulation. Env 1 Release replaces the normal string release in this mode. For a swell, try AR with 220 ms Attack, 270 ms Release and string Decay at 80%. The amp shapes existing string energy. It cannot sustain an exhausted string.
+- **Mode → Env 1** opens the gate with Env 1 plus any Level modulation. Env 1 Release replaces the normal string release in this mode. For a swell, try AR with 220 ms Attack, 270 ms Release and string Decay at 80%. The amp shapes existing string energy. It cannot sustain an exhausted string.
 - **Trigger** plucks the held pitch again when the sum rises to 50% after falling to 25% or less. It samples the current pick settings without restarting the two envelopes or LFOs. Try LFO 1 Square at 2 steps, **LFO 1 > Trigger** +100% and **LFO 2 > Position** +45%. Note-off stops repeats; the body and room can ring on.
-- **ENVs** has two independent ADSR, AD or AR envelopes. AD plays a single attack and decay even after a short tap. Loop repeats the stages while held, skipping the sustain hold. On key-up a looping envelope releases. Parentheses mark stored settings that the selected shape ignores.
-- **LFOs** has two independent oscillators: sine, triangle, rising or falling saw, square, and sample & hold (eight values per cycle). Rate offers 24 tempo divisions from 512 steps to a quarter step, or Free for Speed in Hz (0.0625–16 Hz). Eight steps last one second at 120 BPM. Speed appears in parentheses when synced. Warp X changes timing, Warp Y changes the level curve and −7 inverts it. Uni outputs 0–1, Bi outputs −1 to +1. Retrig Note restarts phase on note-on; Free continues on that lane, pausing during sleep. Tempo is available, not song position.
+- **Env** has two independent ADSR, AD or AR envelopes. AD plays a single attack and decay even after a short tap. Loop repeats the stages while held, skipping the sustain hold. On key-up a looping envelope releases. Parentheses mark stored settings that the selected shape ignores.
+- **Lfo** has two independent oscillators: sine, triangle, rising or falling saw, square, and sample & hold (eight values per cycle). Sync offers 24 tempo divisions from 512 steps to a quarter step, or Free for Speed in Hz (0.0625–16 Hz). Eight steps last one second at 120 BPM. Speed appears in parentheses when synced. Warp X changes timing, Warp Y changes the level curve and −7 inverts it. Uni outputs 0–1, Bi outputs −1 to +1. Retrig Note restarts phase on note-on; Free continues on that lane, pausing during sleep. Tempo is available, not song position.
 
 This follows TRASH's destination-first workflow with classic waves and stage envelopes. It doesn't load TRASH patches, wavetable banks or user waves. The physical re-strike clock runs at audio-block resolution (about 2.9 ms).
 
 ### Play: extra performance route
 
-**Play** also provides the original independent connection per sounding string. Select a Source, Destination and signed Mod depth. Off is the default. Mod rate runs from 0.25 to 16 Hz for the three time-based sources.
+**Play** also provides the original independent connection per sounding string. Select a Source, Destination and signed Depth. Off is the default. Rate runs from 0.25 to 16 Hz for the three time-based sources.
 
 | Source | Response |
 |---|---|
 | Velocity | Strike strength after Humanize, 0 to 1. |
 | Key | Zero at MIDI 60, reaching −1 at 36 and +1 at 84. |
-| Pluck env | Starts at 1 and falls to about 37% in one cycle of Mod rate. |
+| Pluck env | Starts at 1 and falls to about 37% in one cycle of Rate. |
 | Sine LFO | Bipolar, starts at zero for each strike. |
 | Drift | Smooth motion between independently chosen values. |
 | Random | One bipolar value held until the next strike. |

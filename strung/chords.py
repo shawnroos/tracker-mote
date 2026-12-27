@@ -6,6 +6,7 @@ from pathlib import Path
 
 from audition import rms
 from emu.machine import Machine
+from patch_keys import PATCH_IDS
 
 # MIDI notes in deliberately non-pitch order, spacing and gate in blocks,
 # signed M5 travel. Every finger receives the same velocity.
@@ -22,7 +23,7 @@ def take(plugin, model, human, room, modulation=None):
     meta = machine.create_metadata()
     voices = [machine.create_voice(i) for i in range(4)]
     machine.apply_defaults(voices)
-    ids = machine.param_ids()
+    ids = PATCH_IDS
     machine.set_param(voices, ids['Instrument'], model)
     machine.set_param(voices, ids['Room'], room)
     if modulation:

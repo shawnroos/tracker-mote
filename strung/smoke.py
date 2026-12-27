@@ -7,6 +7,7 @@ from emu.abi import ARENA_SIZE, UC_HOOK_BLOCK
 from emu.checks.cpu import instructions_per_block
 from emu.firmware import firmware_params
 from emu.machine import Machine
+from patch_keys import PATCH_IDS
 from patch_codec import decode_patch
 from psyn_common import Header
 
@@ -25,29 +26,35 @@ assert meta["param_count"] == len(params) == 125
 assert m.api['voice_render_post_process'], 'missing shared string bed'
 assert not meta["sample_slots"]
 pages = meta["flat"]
-assert [s["short"] for s in pages] == ["Pluck", "Pitch", "Ring", "Size", "Amp", "Play", "String", "ENVs", "LFOs"]
+assert [s["short"] for s in pages] == ["Plk", "Pit", "Rng", "Sz", "Amp", "Play", "Str", "Env", "Lfo"]
 assert sorted(e for s in pages for e in s["elements"]) == [(1, i) for i in range(len(params))]
 assert len(pages) + 7 <= 16 and all(len(s["elements"]) <= 30 for s in pages)
-ids = m.param_ids()
-assert len(ids) == len(params) and max(map(len, ids)) < 24
+ids = PATCH_IDS
+assert len(ids) == len(params)
+choices = [f"{page['short']} {params[i]['name']}" for page in pages for _, i in page['elements']]
+assert len(set(choices)) == len(params) and max(len(c.encode('ascii')) for c in choices) <= 23
 targets = ['Sawari', 'Press', 'Decay', 'Yuri', 'Level', 'Vibration', 'Damping', 'Beat rate',
            'Mute point', 'Brightness', 'Trigger', 'Tail', 'Position', 'Hardness', 'String size', 'Pick noise']
 sources = ['Env 1', 'Env 2', 'LFO 1', 'LFO 2']
-assert [p['name'] for p in params[61:]] == [f'{src} > {dst}' for dst in targets for src in sources]
+menu = ['Sawari', 'Press', 'Decay', 'Yuri', 'Level', 'Vibratn', 'Damping', 'Beat Rt',
+        'Mute Pos', 'Bright', 'Trigger', 'Tail', 'Position', 'Hardness', 'Str Size', 'Pick Nse']
+labels = [('^1', 'Env 1'), ('^2', 'Env 2'), ('~1', 'Lfo 1'), ('~2', 'Lfo 2')]
+stems = ['Beat Hz' if dst == 'Beat Rt' else dst for dst in menu]
+assert [p['name'] for p in params[61:]] == [f'{mark}{dst} < {src}' for dst in stems for mark, src in labels]
 assert all((p['min'], p['default'], p['max']) == (-1, 0, 1) for p in params[61:])
-assert [m.format_param(ids['Amp mode'], i) for i in range(2)] == ['Pluck', 'Follow Env 1']
-assert [m.format_param(ids['LFO 2 Rate'], i) for i in (0, 1, 13, 24)] == ['Free', '512 steps', '8 steps', '1/4 step']
+assert [m.format_param(ids['Amp mode'], i) for i in range(2)] == ['Pluck', 'Env 1']
+assert [m.format_param(ids['LFO 2 Rate'], i) for i in (0, 1, 13, 24)] == ['Free', '512 stp', '8 stp', '1/4 stp']
 assert m.format_param(ids['LFO 1 > Damping'], -.45) == '-45%'
 assert [p['name'] for p in params[28:32]] == ['Vibration', 'Beat rate', 'Damping', 'Mute point']
 assert [m.format_param(29, x) for x in (0, .5, 1)] == ['0.50 Hz', '2.00 Hz', '8.00 Hz']
 assert [m.format_param(31, x) for x in (0, 1)] == ['5%', '50%']
 assert [m.format_param(24, i) for i in range(7)] == ['Off', 'Velocity', 'Key', 'Pluck env', 'Sine LFO', 'Drift', 'Random']
-assert [m.format_param(25, i) for i in range(len(targets))] == targets
+assert [m.format_param(25, i) for i in range(len(targets))] == menu
 assert [m.format_param(27, x) for x in (0, .5, 1)] == ['0.25 Hz', '2.00 Hz', '16.00 Hz']
 assert [p['name'] for p in params[22:24]] == ['Humanize', 'Room']
 assert [m.format_param(22, x) for x in (-1, 0, 1)] == ['Down 100%', 'Tight', 'Up 100%']
 assert all(p['default'] == 0 for p in params[22:24]) and params[24]['default'] == 0
-assert [p['name'] for p in params[17:22]] == ['String size', 'Body size', 'String/body', 'Body decay', 'Choir decay']
+assert [p['name'] for p in params[17:22]] == ['String size', 'Body size', 'Blend', 'Body decay', 'Choir decay']
 assert all(p['default'] == .5 for p in params[17:22])
 assert [m.format_param(19, x) for x in (0, .5, 1)] == ['String', '50/50', 'Body']
 assert [m.format_param(18, x) for x in (0, .5, 1)] == ['0.25x', '1.00x', '4.00x']
@@ -146,7 +153,7 @@ print(f"ARM: Shamisen at max Sustain macro slept after {tail * 128 / 44100:.3f}s
 for voice in voices:
     m.audio('voice_reset', [voice])
 m.apply_defaults(voices)
-m.set_param(voices, m.param_ids()['Body'], 0)
+m.set_param(voices, PATCH_IDS['Body'], 0)
 m.note_on(voices[1], 62)
 for _ in range(64):
     m.post_process(v, *m.render(voices[1]))
@@ -163,7 +170,7 @@ for model in (0, 1):
         m.audio('voice_reset', [voice])
     m.apply_defaults(voices)
     m.set_param(voices, 0, model)
-    m.set_param(voices, m.param_ids()['Other strings'], 0)
+    m.set_param(voices, PATCH_IDS['Other strings'], 0)
     m.note_on(voices[1], 50, 102)
     for _ in range(28):
         m.post_process(v, *m.render(voices[1]))

@@ -28,20 +28,20 @@ struct Page {
 
 using D = Destination;
 constexpr Page pages[] = {
-    {"Pluck", "Pluck", {{Model}, {Position, D::Position}, {Hardness, D::Hardness},
+    {"Pluck", "Plk", {{Model}, {Position, D::Position}, {Hardness, D::Hardness},
                         {Strike, D::PickNoise}, {Stroke}, {Touch}}},
-    {"Pitch", "Pitch", {{Press, D::Press}, {Scoop}, {Settle}, {Yuri, D::Yuri}}},
-    {"Resonance", "Ring", {{Sawari, D::Sawari}, {Sympathy}, {Drift}, {Body}}},
-    {"Size", "Size", {{StringSize, D::StringSize}, {BodySize}, {Balance}}},
+    {"Pitch", "Pit", {{Press, D::Press}, {Scoop}, {Settle}, {Yuri, D::Yuri}}},
+    {"Resonance", "Rng", {{Sawari, D::Sawari}, {Sympathy}, {Drift}, {Body}}},
+    {"Size", "Sz", {{StringSize, D::StringSize}, {BodySize}, {Balance}}},
     {"Amplifier", "Amp", {{AmpMode}, {Tail, D::Tail}, {Brightness, D::Brightness},
                           {Volume, D::Level}, {-1, D::Trigger}, {Decay, D::Decay},
                           {Release}, {BodyDecay}, {ChoirDecay}}},
     {"Performance", "Play", {{Humanize}, {RoomMix}, {ModSource}, {ModDest}, {ModDepth}, {ModRate}}},
-    {"String", "String", {{Vibration, D::Vibration}, {BeatRate, D::BeatRate},
+    {"String", "Str", {{Vibration, D::Vibration}, {BeatRate, D::BeatRate},
                           {Damping, D::Damping}, {MutePoint, D::MutePoint}}},
-    {"ENVs", "ENVs", {{Env1Wave}, {Env1Loop}, {Env1Attack}, {Env1Decay}, {Env1Sustain}, {Env1Release},
+    {"Env 1 / Env 2", "Env", {{Env1Wave}, {Env1Loop}, {Env1Attack}, {Env1Decay}, {Env1Sustain}, {Env1Release},
                       {Env2Wave}, {Env2Loop}, {Env2Attack}, {Env2Decay}, {Env2Sustain}, {Env2Release}}},
-    {"Low frequency", "LFOs", {{Lfo1Wave}, {Lfo1Rate}, {Lfo1Hz}, {Lfo1Polarity}, {Lfo1Retrig},
+    {"Lfo 1 / Lfo 2", "Lfo", {{Lfo1Wave}, {Lfo1Rate}, {Lfo1Hz}, {Lfo1Polarity}, {Lfo1Retrig},
                                {Lfo1WarpX}, {Lfo1WarpY}, {Lfo2Wave}, {Lfo2Rate}, {Lfo2Hz},
                                {Lfo2Polarity}, {Lfo2Retrig}, {Lfo2WarpX}, {Lfo2WarpY}}}
 };
@@ -94,9 +94,13 @@ inline void describe(const PsynHostApi& host, void* builder) {
         char label[24];
         if (i >= Matrix) {
             Text name{label, sizeof(label)};
-            name.append(inputs[(i - Matrix) % std::size(inputs)]);
-            name.append(" > ");
-            name.append(destinations[(i - Matrix) / std::size(inputs)]);
+            constexpr const char* marks[] = {"^1", "^2", "~1", "~2"};
+            const auto source = (i - Matrix) % std::size(inputs);
+            const auto dest = (i - Matrix) / std::size(inputs);
+            name.append(marks[source]);
+            name.append(dest == int(D::BeatRate) ? "Beat Hz" : destinations[dest]);
+            name.append(" < ");
+            name.append(inputs[source]);
             name.finish();
         }
         // Preserve the old SDK's half-precision bounds, not rounded defaults.
@@ -144,7 +148,7 @@ inline int format(const PsynHostApi& host, const void* patch, int id, float v, c
     case Display::Source: text.append(sources[choice]); break;
     case Display::Destination: text.append(destinations[choice]); break;
     case Display::Amp:
-        text.append(choice ? "Follow Env 1" : "Pluck");
+        text.append(choice ? "Env 1" : "Pluck");
         if (!choice) {
             for (int i = 0; i < int(std::size(inputs)); ++i)
                 if (stored(depthId(D::Level, i)) != 0) { text.append(" via Level"); break; }

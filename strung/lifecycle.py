@@ -5,6 +5,7 @@ import unittest
 
 from emu.abi import MIDI_PITCH_BEND
 from emu.machine import Machine
+from patch_keys import PATCH_IDS
 from measure import CHANNEL
 
 
@@ -36,7 +37,7 @@ class Selection(unittest.TestCase):
         a, b, other = (m.create_voice(i) for i in (0, 1, 0))
         m.plugin('voice_set_patch', [other, m.host_alloc(4)])
         m.apply_defaults([a, b, other])
-        m.set_param([a, b, other], m.param_ids()['Humanize'], 1)
+        m.set_param([a, b, other], PATCH_IDS['Humanize'], 1)
         m.note_on(a, 60)
         m.note_on(b, 48)
         m.note_on(other, 72)
@@ -89,7 +90,7 @@ class Performance(unittest.TestCase):
         self.assertFalse(self.m.violations or self.m.forbidden_calls)
 
     def set(self, name, value):
-        self.m.set_param([self.v], self.m.param_ids()[name], value)
+        self.m.set_param([self.v], PATCH_IDS[name], value)
 
     def down(self):
         return self.m.audio('voice_handles_any_note', [self.v]) & 1

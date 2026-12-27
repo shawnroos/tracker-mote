@@ -17,12 +17,12 @@ enum class Destination {
     MutePoint, Brightness, Trigger, Tail, Position, Hardness, StringSize, PickNoise, Count
 };
 constexpr const char* destinations[] = {
-    "Sawari", "Press", "Decay", "Yuri", "Level", "Vibration", "Damping", "Beat rate",
-    "Mute point", "Brightness", "Trigger", "Tail", "Position", "Hardness", "String size", "Pick noise"
+    "Sawari", "Press", "Decay", "Yuri", "Level", "Vibratn", "Damping", "Beat Rt",
+    "Mute Pos", "Bright", "Trigger", "Tail", "Position", "Hardness", "Str Size", "Pick Nse"
 };
 static_assert(std::size(destinations) == int(Destination::Count));
-constexpr const char* inputs[] = {"Env 1", "Env 2", "LFO 1", "LFO 2"};
-constexpr const char* waves[] = {"Sine", "Triangle", "Saw up", "Saw down", "Square", "Sample & hold"};
+constexpr const char* inputs[] = {"Env 1", "Env 2", "Lfo 1", "Lfo 2"};
+constexpr const char* waves[] = {"Sine", "Triangle", "Saw up", "Saw down", "Square", "S&H"};
 constexpr const char* envelopes[] = {"ADSR", "AD", "AR"};
 constexpr const char* switches[] = {"Off", "On"};
 constexpr const char* polarity[] = {"Uni", "Bi"};
@@ -32,12 +32,12 @@ struct Division { const char* name; float steps; };
 // A block is 2.9 ms. Stop at a quarter step to keep even the short
 // divisions usable for a physical re-strike at normal Tracker tempos.
 constexpr Division divisions[] = {
-    {"Free", 0}, {"512 steps", 512}, {"384 steps", 384}, {"256 steps", 256}, {"192 steps", 192},
-    {"128 steps", 128}, {"96 steps", 96}, {"64 steps", 64}, {"48 steps", 48},
-    {"32 steps", 32}, {"24 steps", 24}, {"16 steps", 16}, {"12 steps", 12},
-    {"8 steps", 8}, {"6 steps", 6}, {"4 steps", 4}, {"3 steps", 3},
-    {"2 steps", 2}, {"3/2 step", 1.5f}, {"1 step", 1}, {"3/4 step", .75f},
-    {"1/2 step", .5f}, {"3/8 step", .375f}, {"1/3 step", 1.f/3}, {"1/4 step", .25f}
+    {"Free", 0}, {"512 stp", 512}, {"384 stp", 384}, {"256 stp", 256}, {"192 stp", 192},
+    {"128 stp", 128}, {"96 stp", 96}, {"64 stp", 64}, {"48 stp", 48},
+    {"32 stp", 32}, {"24 stp", 24}, {"16 stp", 16}, {"12 stp", 12},
+    {"8 stp", 8}, {"6 stp", 6}, {"4 stp", 4}, {"3 stp", 3},
+    {"2 stp", 2}, {"3/2 stp", 1.5f}, {"1 stp", 1}, {"3/4 stp", .75f},
+    {"1/2 stp", .5f}, {"3/8 stp", .375f}, {"1/3 stp", 1.f/3}, {"1/4 stp", .25f}
 };
 
 constexpr int rate = 44100;
@@ -72,25 +72,25 @@ constexpr Spec baseSpecs[] = {
     {"Sawari", .32f}, {"Other strings", .34f}, {"Detune", .16f}, {"Body", .45f},
     {"Decay", .5f}, {"Release", .47f}, {"Volume", .78f},
     {"Stroke", 0, 0, 4, Display::Stroke}, {"Yuri", 0}, {"Touch", .72f},
-    {"String size", .5f}, {"Body size", .5f, 0, 1, Display::Ratio}, {"String/body", .5f, 0, 1, Display::Balance},
+    {"String size", .5f}, {"Body size", .5f, 0, 1, Display::Ratio}, {"Blend", .5f, 0, 1, Display::Balance},
     {"Body decay", .5f, 0, 1, Display::Ratio}, {"Choir decay", .5f, 0, 1, Display::Ratio},
     {"Humanize", 0, -1, 1, Display::Humanize}, {"Room", 0},
     {"Source", 0, 0, std::size(sources) - 1, Display::Source}, {"Destination", 0, 0, std::size(destinations) - 1, Display::Destination},
-    {"Mod depth", .35f, -1, 1, Display::Depth}, {"Mod rate", .5f, 0, 1, Display::Speed},
+    {"Depth", .35f, -1, 1, Display::Depth}, {"Rate", .5f, 0, 1, Display::Speed},
     {"Vibration", .08f}, {"Beat rate", .5f, 0, 1, Display::Beat}, {"Damping", 0}, {"Mute point", .4f, 0, 1, Display::Point},
-    {"Amp mode", 0, 0, 1, Display::Amp}, {"Tail", 1}, {"Brightness", 1},
-    {"Env 1 Wave", 0, 0, 2, Display::Env}, {"Env 1 Loop", 0, 0, 1, Display::Switch},
-    {"Env 1 Attack", .005f, 0, 5, Display::Time}, {"Env 1 Decay", .3f, .01f, 5, Display::Time},
-    {"Env 1 Sustain", .8f, 0, 1, Display::Sustain}, {"Env 1 Release", .3f, .01f, 5, Display::Time},
-    {"Env 2 Wave", 1, 0, 2, Display::Env}, {"Env 2 Loop", 0, 0, 1, Display::Switch},
-    {"Env 2 Attack", 0, 0, 5, Display::Time}, {"Env 2 Decay", .24f, .01f, 5, Display::Time},
-    {"Env 2 Sustain", .5f, 0, 1, Display::Sustain}, {"Env 2 Release", .2f, .01f, 5, Display::Time},
-    {"LFO 1 Wave", 0, 0, std::size(waves)-1, Display::Wave}, {"LFO 1 Rate", 13, 0, std::size(divisions)-1, Display::Division},
-    {"LFO 1 Speed", .5f, 0, 1, Display::Lfo}, {"LFO 1 Polarity", 1, 0, 1, Display::Polarity}, {"LFO 1 Retrig", 1, 0, 1, Display::Retrig},
-    {"LFO 1 Warp X", 0, -7, 7, Display::Warp}, {"LFO 1 Warp Y", 0, -7, 7, Display::Warp},
-    {"LFO 2 Wave", 1, 0, std::size(waves)-1, Display::Wave}, {"LFO 2 Rate", 15, 0, std::size(divisions)-1, Display::Division},
-    {"LFO 2 Speed", .625f, 0, 1, Display::Lfo}, {"LFO 2 Polarity", 1, 0, 1, Display::Polarity}, {"LFO 2 Retrig", 1, 0, 1, Display::Retrig},
-    {"LFO 2 Warp X", 0, -7, 7, Display::Warp}, {"LFO 2 Warp Y", 0, -7, 7, Display::Warp}
+    {"Mode", 0, 0, 1, Display::Amp}, {"Tail", 1}, {"Brightness", 1},
+    {"1 Wave", 0, 0, 2, Display::Env}, {"1 Loop", 0, 0, 1, Display::Switch},
+    {"1 Attack", .005f, 0, 5, Display::Time}, {"1 Decay", .3f, .01f, 5, Display::Time},
+    {"1 Sustain", .8f, 0, 1, Display::Sustain}, {"1 Release", .3f, .01f, 5, Display::Time},
+    {"2 Wave", 1, 0, 2, Display::Env}, {"2 Loop", 0, 0, 1, Display::Switch},
+    {"2 Attack", 0, 0, 5, Display::Time}, {"2 Decay", .24f, .01f, 5, Display::Time},
+    {"2 Sustain", .5f, 0, 1, Display::Sustain}, {"2 Release", .2f, .01f, 5, Display::Time},
+    {"1 Wave", 0, 0, std::size(waves)-1, Display::Wave}, {"1 Sync", 13, 0, std::size(divisions)-1, Display::Division},
+    {"1 Rate", .5f, 0, 1, Display::Lfo}, {"1 Polarity", 1, 0, 1, Display::Polarity}, {"1 Retrig", 1, 0, 1, Display::Retrig},
+    {"1 X Warp", 0, -7, 7, Display::Warp}, {"1 Y Warp", 0, -7, 7, Display::Warp},
+    {"2 Wave", 1, 0, std::size(waves)-1, Display::Wave}, {"2 Sync", 15, 0, std::size(divisions)-1, Display::Division},
+    {"2 Rate", .625f, 0, 1, Display::Lfo}, {"2 Polarity", 1, 0, 1, Display::Polarity}, {"2 Retrig", 1, 0, 1, Display::Retrig},
+    {"2 X Warp", 0, -7, 7, Display::Warp}, {"2 Y Warp", 0, -7, 7, Display::Warp}
 };
 constexpr int count = Last + 1;
 static_assert(std::size(baseSpecs) == Matrix && count < 128);
