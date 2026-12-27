@@ -8,6 +8,7 @@ from zipfile import ZipFile, ZIP_DEFLATED
 
 from emu.firmware import firmware_deserialize, firmware_params
 from emu.machine import Machine
+from patch_keys import PATCH_IDS, PATCH_KEYS
 from make_patches import build_patch
 from patch_codec import decode_patch, encode_patch
 from performance import apply_macros
@@ -168,7 +169,7 @@ def play(m, voice, base, note, names):
     m.audio('voice_reset', [voice])
     for pid, value in enumerate(base):
         m.set_param([voice], pid, value)
-    plucked = base[m.param_ids()['Bowing']] >= 4
+    plucked = base[PATCH_IDS['Bowing']] >= 4
     samples = array('f')
     # One long bow or a fresh pluck at each pad change.
     for blocks, pads in [(130, {}), (100, pad_values(m.metadata, names, 0)),
@@ -205,7 +206,7 @@ def build(image):
     require(m.header.type_id_play_tracker == 713 and m.header.patch_folder == 'BOW', 'expected BOW')
     require([meta['macros'][i]['name'] for i in range(6)] == list(PADS), 'wrong bank layout')
     schema = {'header': {'type_id_play_tracker': m.header.type_id_play_tracker},
-              'params': [dict(p, id=i) for i, p in sorted(meta['params'].items())],
+              'params': [dict(p, id=i, name=PATCH_KEYS[i]) for i, p in sorted(meta['params'].items())],
               'macros': [dict(route, index=i) for i, route in meta['macros'].items()]}
     bank = out / 'Patches' / 'BOW'
     bank.mkdir(parents=True, exist_ok=True)

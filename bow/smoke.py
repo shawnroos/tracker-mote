@@ -7,6 +7,7 @@ from emu.abi import ARENA_SIZE, FLAG_IDLE_SLEEP, u2f
 from emu.firmware import firmware_deserialize, firmware_params, tile_labels
 from performance import apply_macros
 from emu.machine import Machine
+from patch_keys import PATCH_IDS
 from patch_codec import decode_patch
 from psyn_common import Header
 
@@ -23,7 +24,7 @@ def check_bridge(m, voice):
         m.audio('voice_reset', [voice])
         for name, value in [('Instrument', 3), ('Body', 0), ('Sympathy', 0),
                             ('Rosin', 0), ('Size', size)]:
-            m.set_param([voice], m.param_ids()[name], value)
+            m.set_param([voice], PATCH_IDS[name], value)
         m.note_on(voice, 38, 107)
         samples = []
         for _ in range(90):
@@ -45,7 +46,7 @@ def check_pizzicato(m, voice):
     def pluck(style, velocity):
         m.audio('voice_reset', [voice])
         m.apply_defaults([voice])
-        m.set_param([voice], m.param_ids()['Bowing'], style)
+        m.set_param([voice], PATCH_IDS['Bowing'], style)
         m.note_on(voice, 50, velocity)
         energy = []
         for _ in range(155):
@@ -68,8 +69,8 @@ def check_motion(m, voice):
         m.audio('voice_reset', [voice])
         m.apply_defaults([voice])
         m.set_tempo(bpm)
-        m.set_param([voice], m.param_ids()['Division'], division)
-        m.set_param([voice], m.param_ids()['Pump'], depth)
+        m.set_param([voice], PATCH_IDS['Division'], division)
+        m.set_param([voice], PATCH_IDS['Pump'], depth)
         m.note_on(voice, 38, 102)
         beat = 44100 * 60 / bpm / division
         before, after = int(.88 * beat / 128), int(beat / 128) + 3
@@ -95,7 +96,7 @@ def check_variation(m, voice):
         m.audio('voice_reset', [voice])
         m.apply_defaults([voice])
         for name, value in [('Release', .11), ('Variation', amount)]:
-            m.set_param([voice], m.param_ids()[name], value)
+            m.set_param([voice], PATCH_IDS[name], value)
         ratios = []
         for _ in range(6):
             m.note_on(voice, 38, 102)
@@ -151,7 +152,7 @@ def check_performance(m, voice):
 
 
 def check_matrix(m, voice):
-    ids = m.param_ids()
+    ids = PATCH_IDS
     # Route all four real sources independently while a note is held. The
     # sources only reach output via the parameter handlers and the matrix.
     def take(routes):
@@ -192,8 +193,8 @@ def check_ownership(m, voice):
     def start(style):
         m.audio('voice_reset', [voice])
         m.apply_defaults([voice])
-        m.set_param([voice], m.param_ids()['Release'], .025)
-        m.set_param([voice], m.param_ids()['Bowing'], style)
+        m.set_param([voice], PATCH_IDS['Release'], .025)
+        m.set_param([voice], PATCH_IDS['Bowing'], style)
         m.note_on(voice, 50, 100)
 
     def advance(n):
@@ -242,7 +243,7 @@ def check_ownership(m, voice):
     for style, expected in enumerate((12, 13, 9, 5)):
         start(3)
         advance(60)
-        m.set_param([voice], m.param_ids()['Bowing'], style)
+        m.set_param([voice], PATCH_IDS['Bowing'], style)
         m.note_on(voice, 52, 100)
         advance(35)
         m.note_off(voice, 50)
@@ -295,7 +296,7 @@ def main(image, ce):
     params = firmware_params(meta)
     require(len(meta['params']) == 126 and len(params) == 127, 'Voice Sleep')
     require([t[0] for t in tile_labels(meta['flat'])] ==
-            ['Bow', 'Stroke', 'Voice', 'Player', 'FX', 'Motion', 'Strings', 'ENVs', 'LFOs'], 'tiles')
+            ['Bow', 'Strk', 'Voice', 'Plr', 'FX', 'Motion', 'Str', 'Env', 'Lfo'], 'tiles')
     routed = {0, 1, 2, 3, 6, 7, 8, 9, 10, 11, 15, *range(52, 58)}
     seen = []
     for section in meta['flat']:
@@ -304,13 +305,18 @@ def main(image, ce):
         seen.extend(rows)
         for j, i in enumerate(rows):
             if i in routed:
+                label = params[i]['name']
+                stem = {'Rate Vib': 'Hz Vib', 'Stiffness': 'Stiff'}.get(label, label)
+                if section['short'] == 'V':
+                    stem = ' ' + stem
+                sources = [('^1', 'Env 1'), ('^2', 'Env 2'), ('~1', 'Lfo 1'), ('~2', 'Lfo 2')]
                 require([params[d]['name'] for d in rows[j+1:j+5]] ==
-                        [s + ' > ' + params[i]['name'] for s in ('Env 1', 'Env 2', 'LFO 1', 'LFO 2')],
+                        [f'{mark}{stem} < {src}' for mark, src in sources],
                         'matrix order: ' + params[i]['name'])
     require(sorted(seen) == list(range(126)), 'missing or duplicated row')
     require(all((p['min'], p['max'], p['default']) == (-1, 1, 0) for p in params[58:126]), 'depths')
-    require(m.format_param(28, 13) == '8 steps' and m.format_param(36, 0) == 'ADSR' and
-            m.format_param(32, 5) == 'Sample & Hold', 'source menus')
+    require(m.format_param(28, 13) == '8 stp' and m.format_param(36, 0) == 'ADSR' and
+            m.format_param(32, 5) == 'S&H', 'source menus')
     require(params[20]['name'] == 'Variation' and params[20]['midi_cc'] == 89, 'stroke variation')
     require([p['midi_cc'] for p in params[16:20]] == [85, 86, 87, 88], 'FX CC')
     require([p['midi_cc'] for p in params[21:26]] == [14, 15, 16, 17, 18], 'Motion CC')
@@ -382,7 +388,7 @@ def main(image, ce):
         return abs(sum(x * exp(-2j*pi*hz*i/44100) for i, x in enumerate(audio[-2048:])))
     ratio = partial(880) / partial(440)
     require(.8 < ratio < 4, f'ARM violin harmonic balance {ratio}')
-    m.set_param([v], m.param_ids()['Release'], .025)
+    m.set_param([v], PATCH_IDS['Release'], .025)
     m.note_off(v, 69)
     require(m.is_active(v), 'hard cut')
     for _ in range(24):
@@ -393,7 +399,7 @@ def main(image, ce):
     voice = voices[0]  # Reset the same RNG seed each time: only the model varies.
     for i in range(4):
         m.audio('voice_reset', [voice])
-        m.set_param([voice], m.param_ids()['Instrument'], i + 2)
+        m.set_param([voice], PATCH_IDS['Instrument'], i + 2)
         m.note_on(voice, 60, 100)
         for _ in range(54):
             l, r = m.render(voice)

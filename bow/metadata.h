@@ -25,16 +25,16 @@ struct Page {
 
 constexpr Page pages[] = {
     {"Bow", {Pressure, Speed, Position, Rosin}},
-    {"Stroke", {Attack, Release, Vibrato, Rate, Pitch}},
-    {"Voice", {Size, Body, Damping, Volume}},
-    {"Player", {Model, String, Bowing, Sympathy, Variation}},
+    {"Stroke", {Attack, Release, Vibrato, Rate, Pitch}, "Strk"},
+    {"Voice", {Size, Body, Damping, Volume}, "V"},
+    {"Player", {Model, String, Bowing, Sympathy, Variation}, "Plr"},
     {"FX", {Width, Chorus, Tape, Tremolo}},
     {"Motion", {Division, Pump, Comp, Wear, Rotor}},
-    {"Strings", {Stiffness, Flex, Tilt, Finger, Point}},
-    {"ENVs", {Env1Wave, Env1Loop, Env1Attack, Env1Decay, Env1Sustain, Env1Release, Env1Time, Env1Rate,
-              Env2Wave, Env2Loop, Env2Attack, Env2Decay, Env2Sustain, Env2Release, Env2Time, Env2Rate}},
-    {"Low frequency", {Lfo1Retrig, Lfo1Wave, Lfo1Rate, Lfo1Hz, Lfo1Polarity,
-                       Lfo2Retrig, Lfo2Wave, Lfo2Rate, Lfo2Hz, Lfo2Polarity}, "LFOs"}
+    {"Strings", {Stiffness, Flex, Tilt, Finger, Point}, "Str"},
+    {"Env 1 / Env 2", {Env1Wave, Env1Loop, Env1Attack, Env1Decay, Env1Sustain, Env1Release, Env1Time, Env1Rate,
+              Env2Wave, Env2Loop, Env2Attack, Env2Decay, Env2Sustain, Env2Release, Env2Time, Env2Rate}, "Env"},
+    {"Lfo 1 / Lfo 2", {Lfo1Retrig, Lfo1Wave, Lfo1Rate, Lfo1Hz, Lfo1Polarity,
+                       Lfo2Retrig, Lfo2Wave, Lfo2Rate, Lfo2Hz, Lfo2Polarity}, "Lfo"}
 };
 
 constexpr PsynMacroDesc macros[] = {

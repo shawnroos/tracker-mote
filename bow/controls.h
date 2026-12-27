@@ -18,15 +18,15 @@ constexpr int Count = Matrix + sources * destinationCount;
 static_assert(Count < 127); // Reserve the final slot for CE Voice Sleep.
 
 constexpr const char* waveNames[] = {
-    "ADSR", "AD", "AR", "Sine", "Triangle", "Saw Up", "Saw Down", "Square", "Sample & Hold"
+    "ADSR", "AD", "AR", "Sine", "Triangle", "Saw Up", "Saw Down", "Square", "S&H"
 };
 struct Cycle { const char* label; float steps; };
 constexpr Cycle cycles[] = {
-    {"Free", 0}, {"512 steps",512}, {"384 steps",384}, {"256 steps",256}, {"192 steps",192},
-    {"128 steps",128}, {"96 steps",96}, {"64 steps",64}, {"48 steps",48}, {"32 steps",32},
-    {"24 steps",24}, {"16 steps",16}, {"12 steps",12}, {"8 steps",8}, {"6 steps",6},
-    {"4 steps",4}, {"3 steps",3}, {"2 steps",2}, {"3/2 step",1.5f}, {"1 step",1},
-    {"3/4 step",.75f}, {"1/2 step",.5f}
+    {"Free", 0}, {"512 stp",512}, {"384 stp",384}, {"256 stp",256}, {"192 stp",192},
+    {"128 stp",128}, {"96 stp",96}, {"64 stp",64}, {"48 stp",48}, {"32 stp",32},
+    {"24 stp",24}, {"16 stp",16}, {"12 stp",12}, {"8 stp",8}, {"6 stp",6},
+    {"4 stp",4}, {"3 stp",3}, {"2 stp",2}, {"3/2 stp",1.5f}, {"1 stp",1},
+    {"3/4 stp",.75f}, {"1/2 stp",.5f}
 };
 constexpr float lastRate = sizeof(cycles)/sizeof(Cycle) - 1;
 
@@ -45,13 +45,13 @@ constexpr auto controls = [] {
     std::array<Spec, Count> table{};
 #define PARAM(id, key, label, value, lo, hi, fmt, cc) \
     table[id] = {label, value, lo, hi, Format::fmt, cc};
-#define ROUTE(id, key, label, value, lo, hi, fmt, cc, slot) \
+#define ROUTE(id, key, label, value, lo, hi, fmt, cc, slot, stem) \
     PARAM(id, key, label, value, lo, hi, fmt, cc) \
     table[id].route = slot; \
-    table[Matrix + sources * slot + 0] = {"Env 1 > " label, 0, -1, 1, Format::Percent, 255}; \
-    table[Matrix + sources * slot + 1] = {"Env 2 > " label, 0, -1, 1, Format::Percent, 255}; \
-    table[Matrix + sources * slot + 2] = {"LFO 1 > " label, 0, -1, 1, Format::Percent, 255}; \
-    table[Matrix + sources * slot + 3] = {"LFO 2 > " label, 0, -1, 1, Format::Percent, 255};
+    table[Matrix + sources * slot + 0] = {"^1" stem " < Env 1", 0, -1, 1, Format::Percent, 255}; \
+    table[Matrix + sources * slot + 1] = {"^2" stem " < Env 2", 0, -1, 1, Format::Percent, 255}; \
+    table[Matrix + sources * slot + 2] = {"~1" stem " < Lfo 1", 0, -1, 1, Format::Percent, 255}; \
+    table[Matrix + sources * slot + 3] = {"~2" stem " < Lfo 2", 0, -1, 1, Format::Percent, 255};
 #include "controls.def"
 #undef ROUTE
 #undef PARAM

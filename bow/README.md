@@ -36,25 +36,25 @@ Every patch contains all six macro routes. Tracker stores the **pad columns sepa
 | Native page | MIDI CC | Controls, in order |
 | --- | --- | --- |
 | Bow | 20–23 | **Pressure** widens the grip region. **Speed** controls travel, brightness and level. **Position** moves from bridge toward fingerboard. **Rosin** adds hair texture, including the rub of a finger shift. |
-| Stroke | 24–27, 90 | **Pitch** offsets the note by up to ±12 semitones. **Attack** (3–850 ms) and **Release** (25 ms–2.5 s) set base times. Bowing, instrument and velocity shape them. **Vibrato** grows after onset on stopped notes. **Vib Rate** sets the base rate before the player's small fluctuations. |
+| Strk | 24–27, 90 | **Pitch** offsets the note by up to ±12 semitones. **Attack** (3–850 ms) and **Release** (25 ms–2.5 s) set base times. Bowing, instrument and velocity shape them. **Vibrato** grows after onset on stopped notes. **Rate Vib** sets the base rate before the player's small fluctuations. |
 | Voice | 28–31 | **Size** lengthens the internal air paths and lowers body resonances as the instrument grows. **Body** blends the pickup with radiated sound. At zero you still hear the effect of the bridge on the string. **Damping** softens the string and increases loss. **Volume** sets output before limiting. CE adds Voice Sleep. |
-| Player | 80–83, 89 | **Instrument**, **String**, **Bowing** select the player setup at note-on. **Sympathy** mixes the other strings. **Variation** sets how differently each note speaks. |
-| FX | 85–88 | **Width** expands the natural stereo image from 100% to 300%. **Chorus** adds two moving short delays to the sides. **Tape** softens the highs and saturates peaks. **Tremolo** pulses the level at Vib Rate. |
+| Plr | 80–83, 89 | **Instrument**, **String**, **Bowing** select the player setup at note-on. **Sympathy** mixes the other strings. **Variation** sets how differently each note speaks. |
+| FX | 85–88 | **Width** expands the natural stereo image from 100% to 300%. **Chorus** adds two moving short delays to the sides. **Tape** softens the highs and saturates peaks. **Tremolo** pulses the level at Rate Vib. |
 | Motion | 14–18 | **Division**, **Pump**, **Comp**, **Wear**, **Rotor**. The first six patches leave these effects off. |
-| Strings | 91–95 | **Stiffness**, **Flex**, **Tilt**, **Finger** and **Point**. |
-| ENVs | — | Two independent modulation envelopes. |
-| LFOs | — | Two tempo-synced or free oscillators. |
+| Str | 91–95 | **Stiffness**, **Flex**, **Tilt**, **Finger** and **Point**. |
+| Env | — | Two independent modulation envelopes. |
+| Lfo | — | Two tempo-synced or free oscillators. |
 
 ### Modulate the instrument
 
-Start on **13 Two Planes**. Hold D3. Open **Strings** and turn **LFO 1 > Stiffness** to +30%, then **LFO 1 > Flex** to −35%. The string stiffens as the bridge becomes less flexible. Try **Bow → LFO 2 > Position** at +8% to move the bow against that change. At 120 BPM the two sweeps take one and two seconds.
+Start on **13 Two Planes**. Hold D3. Open **Str** and turn **~1Stiff < Lfo 1** to +30%, then **~1Flex < Lfo 1** to −35%. The string stiffens as the bridge becomes less flexible. Try **Bow → ~2Position < Lfo 2** at +8% to move the bow against that change. At 120 BPM the two sweeps take one and two seconds.
 
-Each destination has four signed rows directly below it. Zero disconnects a source. Depths add to the macro-adjusted base before clamping and smoothing. Full depth covers the control range, except Pitch where 100% moves an octave. The 17 destinations are Pressure, Speed, Position, Rosin, Vibrato, Vib Rate, Pitch, Size, Body, Damping, Volume, Sympathy and all five Strings controls. The six Performance macros still work independently. Neither envelope is connected to volume by default.
+Each destination has four signed rows directly below it. Zero disconnects a source. Depths add to the macro-adjusted base before clamping and smoothing. Full depth covers the control range, except Pitch where 100% moves an octave. The 17 destinations are Pressure, Speed, Position, Rosin, Vibrato, Rate Vib, Pitch, Size, Body, Damping, Volume, Sympathy and all five Strings controls. The six Performance macros still work independently. Neither envelope is connected to volume by default.
 
 - **Stiffness** lets upper partials travel faster and adjusts grip on light, hard and near-bridge strokes. **Flex** controls the bridge delay on the second axis. **Tilt** couples that motion to the wood. Use Flex and Tilt together. Patches 01–12 leave these at zero for the original sound.
 - **Finger** increases the damping from an additional fingertip. **Point** moves it from 5% to 50% of the speaking length. With Finger low, harmonics with nodes near Point ring longer. Heavy pressure shortens all of them. Point needs contact. For pizzicato, the finger samples Position, Speed and Pressure at the start of the pluck. Modulate the string, body and finger to reshape the ringing tail.
-- **ENVs**: ADSR, AD or AR use the stage times. Loop repeats while held. One-shot AD continues after key-up. Alternatively select Sine, Triangle, Saw Up, Saw Down, Square or Sample & Hold. Rate = Free uses Duration for wave envelopes. Without Loop a wave holds its endpoint until key-up. Each source stops with the voice, so use enough Stroke Release to hear its tail.
-- **LFOs**: the six waves above, unipolar or bipolar. Sample & Hold picks eight values per cycle. Rate = Free uses Hz. Retrig = Note restarts each fresh stroke; Free preserves phase between strokes but pauses when the voice sleeps. Slurs continue all four sources. Synced cycles run from 512 steps to half a step. One step lasts 15/BPM seconds. This follows tempo, not song position.
+- **Env**: ADSR, AD or AR use the stage times. Loop repeats while held. One-shot AD continues after key-up. Alternatively select Sine, Triangle, Saw Up, Saw Down, Square or Sample & Hold. Rate = Free uses Duration for wave envelopes. Without Loop a wave holds its endpoint until key-up. Each source stops with the voice, so use enough Stroke Release to hear its tail.
+- **Lfo**: the six waves above, unipolar or bipolar. Sample & Hold picks eight values per cycle. Sync = Free uses Rate in Hz. Retrig = Note restarts each fresh stroke; Free preserves phase between strokes but pauses when the voice sleeps. Slurs continue all four sources. Synced cycles run from 512 steps to half a step. One step lasts 15/BPM seconds. This follows tempo, not song position.
 
 Patches 13–20 have neutral inserts at rest. Try a sustained note on 14, 15 and 17–20. Fast Pitch and Position changes can deliberately produce sliding, rough or unstable notes.
 
