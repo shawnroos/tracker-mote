@@ -131,9 +131,9 @@ Velocity to Tines with positive depth. The six performance knobs stay free.
 
 ### Modulation matrix
 
-Start with **01 Stage 77 → Tine → Env 1 > Tines**. Turn it to +45% and
+Start with **01 Stage 77 → Tne → ^1Tines < Env 1**. Turn it to +45% and
 strike G3. The metal comes forward at the attack, then recedes. Open
-**ENVs** and lengthen Env 1 Decay. Try −45% to soften the attack instead.
+**Env** and lengthen 1 Decay. Try −45% to soften the attack instead.
 
 As in TRASH, choose the sound property first. Its four signed amounts sit
 directly below it. Zero reads **Off**. Sources can reach every destination
@@ -142,8 +142,8 @@ at once, and multiple sources add before the destination is limited.
 | Tracker tile | Control and sends |
 |---|---|
 | Hit | Bell |
-| Tine | Tines, Decay |
-| Pickup | Proximity, Offset, Drive, Treble |
+| Tne | Tines, Decay |
+| PU | Proximity, Offset, Drive, Treble |
 | Amp | Volume (Level), Pitch range (Pitch) |
 
 Pitch range is ±25 cents, ±2, ±12 or ±24 semitones at full depth. Other
@@ -151,11 +151,11 @@ destinations use fractions of the control range. Level moves voice volume
 before the shared effects. Decay changes damping; it cannot restore energy
 already lost. Tines and Bell act on the live fork, not on hammer hardness.
 
-- **ENVs**: two independent ADSR, AD or AR envelopes, each with Loop.
+- **Env**: two independent ADSR, AD or AR envelopes, each with Loop.
   AD finishes its stroke after an early lift; AR holds at full depth.
   Loop repeats without a hold until key-up, then releases. The damper
   still governs how long the voice is audible.
-- **LFOs**: sine, triangle, rising/falling saw, square or sample and hold.
+- **Lfo**: sine, triangle, rising/falling saw, square or sample and hold.
   Select bipolar (−1 to +1) or unipolar (0 to 1). Sync = Free uses Rate
   in Hz. Step lengths follow tempo, not song position (one step = 15/BPM
   seconds). Retrig = Note restarts on the actual, possibly delayed strike.
@@ -167,12 +167,12 @@ already lost. Tines and Bell act on the live fork, not on hammer hardness.
 
 RC4 appends 59 controls after the 39 RC3 parameters. Patches 01–12 and
 older patches use zero matrix depth by default. The old Motion controls
-remain independent at the bottom of ENVs and LFOs:
+remain independent at the bottom of Env and Lfo:
 
-- **ENVs → Env > tone** starts above or below Pickup → Treble and
-  returns to it. Zero is neutral. Env decay sets the half-life in ms.
-- **LFOs → LFO rate** runs a sine from the actual hammer strike.
-  LFO > pitch sets peak deviation in cents; LFO > tone changes brightness.
+- **Env → Tone depth** starts above or below PU → Treble and
+  returns to it. Zero is neutral. Decay sets the half-life in ms.
+- **Lfo → Rate** runs a sine from the actual hammer strike.
+  Pitch depth sets peak deviation in cents; Tone depth changes brightness.
   Both depths start at zero on the dry instrument.
 - Each patch adds two native Velocity destinations and two Pressure
   destinations (except Night Ferry, which has one velocity send). See

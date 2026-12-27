@@ -8,6 +8,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'tools'))
 from emu.abi import BLOCK_SIZE, SAMPLE_RATE, UC_HOOK_BLOCK
 from emu.machine import Machine
+from patch_keys import PATCH_IDS
 from bank import load_patch, make_patch
 from sounds import SOUNDS
 from bent_metal import SOUNDS as METAL
@@ -50,7 +51,7 @@ def chord_events(m, voices, b):
 def bank_events(m, voices, index):
     _, _, base, velocity, pressure = BANK[index]
     modulate = load_patch(m, voices, make_patch(m, base, velocity, pressure))
-    ids = m.param_ids()
+    ids = PATCH_IDS
     if index % 3 == 0:
         m.set_param(voices, ids['Human'], .57)
 
@@ -93,7 +94,7 @@ def render(path, count, *, preset=None, wet=False, measure=False):
     assert (h.type_id_play_tracker, h.default_voices, h.max_voices, h.output_channels) == (711, 4, 4, 2)
     assert not m.reloc_stats['skipped'] and m.api.get('voice_render_post_process')
     meta = m.create_metadata()
-    assert meta['param_count'] == len(m.param_ids()) == 98 and meta['macros'][0]['name'] == 'Human'
+    assert meta['param_count'] == len(PATCH_IDS) == 98 and meta['macros'][0]['name'] == 'Human'
     m.set_tempo(120)
     before = m.arena.used()
     voices = [m.create_voice(i) for i in range(count)]
@@ -101,7 +102,7 @@ def render(path, count, *, preset=None, wet=False, measure=False):
     m.apply_defaults(voices)
     if wet:
         for key in EFFECTS:
-            m.set_param(voices, m.param_ids()[key], .7)
+            m.set_param(voices, PATCH_IDS[key], .7)
     events = bank_events(m, voices, preset) if preset is not None else None
 
     m.reset_stack_watermark()

@@ -3,6 +3,7 @@ import cmath
 import math
 import sys
 from emu.machine import Machine
+from patch_keys import PATCH_IDS
 from emu.firmware import firmware_deserialize, firmware_params, tile_labels
 
 if not __debug__:
@@ -11,8 +12,8 @@ m = Machine(sys.argv[1])
 assert m.header.code_name == m.header.display_name == m.header.patch_folder == 'TINES' and m.header.type_id_play_tracker == 711
 assert not m.reloc_stats['skipped']
 meta = m.create_metadata()
-assert meta['param_count'] == len(m.param_ids()) == 98
-ids = m.param_ids()
+assert meta['param_count'] == len(PATCH_IDS) == 98
+ids = PATCH_IDS
 params = firmware_params(meta)
 assert len(params) == 98 and all(ok for _, _, ok in tile_labels(meta['flat']))
 assert all(len(page['elements']) <= 30 for page in meta['flat'])
@@ -23,7 +24,7 @@ assert all(len(p['name']) < 24 for p in params)
 legacy = [p['default'] for p in params[:39]]
 ok, upgraded, issues = firmware_deserialize(params, legacy, True)
 assert ok and not issues and upgraded[:39] == legacy and not any(upgraded[62:])
-assert m.format_param(ids['LFO 2 Sync'], 5) == '4 steps'
+assert m.format_param(ids['LFO 2 Sync'], 5) == '4 stp'
 assert m.format_param(ids['Env 1 Shape'], 0) == 'ADSR'
 tines = 38
 assert meta['params'][tines]['name'] == 'Tines' and meta['params'][tines]['default'] == .5
@@ -198,7 +199,7 @@ assert sweep[0] == motion({3: 0.})  # mute only bending modes, not key noise or 
 # at 4.53x. Pulling back the pickup should reduce that product relative to
 # the underlying mode, even though both takes have exactly the same strike.
 def clang(proximity):
-    x = motion({m.param_ids()['Proximity']: proximity}, 55, 120)
+    x = motion({PATCH_IDS['Proximity']: proximity}, 55, 120)
     return [partial(x, ratio, 128, 195.998) for ratio in (2.53, 4.53)]
 
 

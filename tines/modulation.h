@@ -39,8 +39,8 @@ constexpr Spec choice(const char* name, const char* const (&labels)[N], int init
 constexpr const char* shapes[] = {"ADSR", "AD", "AR"};
 constexpr const char* toggles[] = {"Off", "On"};
 constexpr const char* waves[] = {"Sine", "Triangle", "Saw up", "Saw down", "Square", "S&H"};
-constexpr const char* syncLabels[] = {"Free", "32 steps", "16 steps", "8 steps", "6 steps",
-                                    "4 steps", "3 steps", "2 steps", "1 step", "1/2 step"};
+constexpr const char* syncLabels[] = {"Free", "32 stp", "16 stp", "8 stp", "6 stp",
+                                    "4 stp", "3 stp", "2 stp", "1 stp", "1/2 stp"};
 constexpr float steps[] = {0, 32, 16, 8, 6, 4, 3, 2, 1, .5f};
 constexpr const char* polarities[] = {"Bipolar", "Unipolar"};
 constexpr const char* resets[] = {"Note", "Free"};
@@ -56,22 +56,22 @@ constexpr Spec specs[] = {
     {"Damper grip", .56f}, {"Key return", .08f}, {"Suitcase", 0.f}, {"Preamp", .35f},
     {"Chop", .63f}, {"Lamp grit", .51f}, {"Chorus", 0.f}, {"Rate", .43f},
     {"Depth", .55f}, {"Delay", .39f}, {"Dirt", .6f},
-    {"Tape drive", 0.f}, {"Wear", .45f}, {"Squeeze", 0.f},
+    {"Drive", 0.f}, {"Wear", .45f}, {"Squeeze", 0.f},
     {"Attack", .28f}, {"Recovery", .38f}, {"Human", 0.f},
-    {"Env > tone", .5f}, {"Env decay", .32f}, {"LFO rate", .29f},
-    {"LFO > pitch", 0.f}, {"LFO > tone", 0.f}, {"Tines", .5f},
-    choice("Env 1 Shape", shapes, 1), choice("Env 1 Loop", toggles),
-    {"Env 1 Attack", 0.f}, {"Env 1 Decay", .22f}, {"Env 1 Sustain", .45f}, {"Env 1 Release", .17f},
-    choice("Env 2 Shape", shapes), choice("Env 2 Loop", toggles),
-    {"Env 2 Attack", .27f}, {"Env 2 Decay", .42f}, {"Env 2 Sustain", .6f}, {"Env 2 Release", .22f},
-    choice("LFO 1 Wave", waves), {"LFO 1 Rate", .35f}, choice("LFO 1 Sync", syncLabels),
-    choice("LFO 1 Polarity", polarities), choice("LFO 1 Retrig", resets),
-    choice("LFO 2 Wave", waves, 1), {"LFO 2 Rate", .18f}, choice("LFO 2 Sync", syncLabels),
-    choice("LFO 2 Polarity", polarities), choice("LFO 2 Retrig", resets),
+    {"Tone depth", .5f}, {"Decay", .32f}, {"Rate", .29f},
+    {"Pitch depth", 0.f}, {"Tone depth", 0.f}, {"Tines", .5f},
+    choice("1 Wave", shapes, 1), choice("1 Loop", toggles),
+    {"1 Attack", 0.f}, {"1 Decay", .22f}, {"1 Sustain", .45f}, {"1 Release", .17f},
+    choice("2 Wave", shapes), choice("2 Loop", toggles),
+    {"2 Attack", .27f}, {"2 Decay", .42f}, {"2 Sustain", .6f}, {"2 Release", .22f},
+    choice("1 Wave", waves), {"1 Rate", .35f}, choice("1 Sync", syncLabels),
+    choice("1 Polarity", polarities), choice("1 Retrig", resets),
+    choice("2 Wave", waves, 1), {"2 Rate", .18f}, choice("2 Sync", syncLabels),
+    choice("2 Polarity", polarities), choice("2 Retrig", resets),
     choice("Pitch range", spans),
 #define TINES_SENDS(dest) \
-    {"Env 1 > " dest, 0, -1, 1}, {"Env 2 > " dest, 0, -1, 1}, \
-    {"LFO 1 > " dest, 0, -1, 1}, {"LFO 2 > " dest, 0, -1, 1}
+    {"^1" dest " < Env 1", 0, -1, 1}, {"^2" dest " < Env 2", 0, -1, 1}, \
+    {"~1" dest " < Lfo 1", 0, -1, 1}, {"~2" dest " < Lfo 2", 0, -1, 1}
     TINES_SENDS("Tines"), TINES_SENDS("Bell"), TINES_SENDS("Decay"),
     TINES_SENDS("Proximity"), TINES_SENDS("Offset"), TINES_SENDS("Drive"),
     TINES_SENDS("Treble"), TINES_SENDS("Pitch"), TINES_SENDS("Level")

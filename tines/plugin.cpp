@@ -145,11 +145,11 @@ public:
         for (int id = LfoRate; id <= LfoTone; ++id) add(lfos, id);
         meta.layoutFlat.sections = {
             {.name = "Hammer", .shortName = "Hit", .elements = hammer},
-            {.name = "Resonator", .shortName = "Tine", .elements = resonator},
-            {.name = "Pickup", .shortName = "Pickup", .elements = pickup},
+            {.name = "Resonator", .shortName = "Tne", .elements = resonator},
+            {.name = "Pickup", .shortName = "PU", .elements = pickup},
             {.name = "Amplifier", .shortName = "Amp", .elements = amp},
-            {.name = "ENVs", .shortName = "ENVs", .elements = envs},
-            {.name = "Low frequency", .shortName = "LFOs", .elements = lfos},
+            {.name = "Env 1 / Env 2", .shortName = "Env", .elements = envs},
+            {.name = "Lfo 1 / Lfo 2", .shortName = "Lfo", .elements = lfos},
             {.name = "Tremolo", .shortName = "Trem", .elements = trem},
             {.name = "Chorus", .shortName = "Chor", .elements = rows(Chorus, Dirt)},
             {.name = "Dynamics", .shortName = "Tape", .elements = rows(Tape, Recovery)},

@@ -10,6 +10,7 @@ import unittest
 from unittest.mock import patch
 
 import precision as p
+from patch_keys import PATCH_IDS
 from triad_render import BANK, Machine, SILENCE, bank_events, count_instructions
 
 IMAGE = p.ROOT / 'build/precision/TINES.psyn'
@@ -76,7 +77,7 @@ class Packed(unittest.TestCase):
                     final = {i: x for (targets, i, x), _ in notify.call_args_list
                              if targets == [voices[1]]}
                 for key in velocity.keys() | pressure.keys():
-                    i = m.param_ids()[key]
+                    i = PATCH_IDS[key]
                     x = m.patch_values[i] + velocity.get(key, 0)*speed/127 + pressure.get(key, 0)*force
                     self.assertAlmostEqual(final[i], min(1., max(0., x)))
 
@@ -91,7 +92,7 @@ class Packed(unittest.TestCase):
         self.assertGreater(dry, 0)
         for key in ('Tremolo', 'Chorus', 'Tape drive', 'Squeeze'):
             with self.subTest(effect=key):
-                pid = m.param_ids()[key]
+                pid = PATCH_IDS[key]
                 m.set_param([v], pid, .7)
                 self.assertGreater(min(cost() for _ in range(3)), dry*1.2)
                 m.set_param([v], pid, 0.)

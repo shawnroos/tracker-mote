@@ -10,6 +10,7 @@ import zipfile
 
 import patch_codec as codec
 from emu.abi import FLAG_SAMPLE_SLOTS
+from patch_keys import PATCH_IDS, PATCH_KEYS
 from emu.firmware import firmware_deserialize, firmware_params
 from emu.machine import Machine
 from psyn_common import Header
@@ -34,14 +35,14 @@ MACROS = ['Human', 'Touch', 'Bark', 'Hold', 'Float', 'Age', 'Velocity', 'Pressur
 
 def make_patch(machine, values, velocity, pressure):
     meta = machine.metadata
-    ids = machine.param_ids()
+    ids = PATCH_IDS
     assert not (values.keys() - ids.keys()), values.keys() - ids.keys()
     patch = codec.new_message('Patch')
     patch['instrumentTypeId'] = machine.header.type_id_play_tracker
     patch['sequencer'] = codec.default_sequencer()
     # No Voice section: the CE loader does not append Voice Sleep.
-    for p in firmware_params(meta):
-        value = values.get(p['name'], p['default'])
+    for key, p in zip(PATCH_KEYS, firmware_params(meta), strict=True):
+        value = values.get(key, p['default'])
         assert p['min'] <= value <= p['max']
         patch['params'].append({'value': value})
     for i, dest in enumerate(patch['macros']):
@@ -210,7 +211,7 @@ def main(out, ce, decoder, dest, *, addon=None):
     machine = Machine(str(engine))
     meta = machine.create_metadata()
     check_id(ce, machine)
-    assert len(firmware_params(meta)) == meta['param_count'] == len(machine.param_ids()) == 98
+    assert len(firmware_params(meta)) == meta['param_count'] == len(PATCH_IDS) == 98
     voices = [machine.create_voice(i) for i in range(4)]
     allocations = machine.arena.alloc_calls
     bank = out/(addon.lower() if addon else 'bank')
@@ -221,7 +222,7 @@ def main(out, ce, decoder, dest, *, addon=None):
         assert len(name) <= 31 and name.isascii() and '/' not in name
         patch = make_patch(machine, values, velocity, pressure)
         vol = float(render(renderer, patch, '--level'))
-        patch['params'][machine.param_ids()['Volume']]['value'] = vol
+        patch['params'][PATCH_IDS['Volume']]['value'] = vol
         path = bank/(name+'.patch')
         path.write_bytes(codec.encode_patch(patch))
         decoded, tail = codec.decode_patch(path.read_bytes())
@@ -244,7 +245,7 @@ def main(out, ce, decoder, dest, *, addon=None):
             part = wav.readframes(wav.getnframes())
             assert part not in audio and len(part) == 882000
             audio.append(part)
-        if any(p['value'] for p in decoded['params'][machine.param_ids()['Env 1 > Tines']:]):
+        if any(p['value'] for p in decoded['params'][PATCH_IDS['Env 1 > Tines']:]):
             pair = bank/(name+'-matrix.wav')
             render(renderer, decoded, pair, '--matrix')
             with wave.open(str(pair)) as wav:
