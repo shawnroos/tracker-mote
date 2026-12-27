@@ -125,7 +125,7 @@ def test(archive, decoder, tmp):
             hand = patch['macros'][4]
             assert not hand['bipolar'] and hand['modifiersCount'] == 2
             assert hand['modifiers'][:2] == [{'paramId':pid,'amount':1.} for pid in (34,35)]
-            morph = dict(sound.settings).get('Bar Morph', 0)
+            morph = dict(sound.settings).get('Morph', 0)
             assert values[31:33] == [PATHS.index(sound.path),1]
             assert math.isclose(values[33], morph, abs_tol=1e-6)
             sweep = patch['macros'][3]

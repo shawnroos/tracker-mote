@@ -18,7 +18,7 @@ assert m.reloc_stats['skipped'] == 0
 meta = m.metadata
 assert meta['param_count'] == 69
 assert [m.format_param(68,i) for i in range(3)] == ['Studio','Club','Church'] and not meta['sample_slots']
-assert [s['short'] for s in meta['flat']] == ['Bars', 'Keys', 'Perc', 'Voice', 'Rotary', 'Amp', 'Tape', 'Sources', 'Mod']
+assert [s['short'] for s in meta['flat']] == ['Bars', 'Keys', 'Perc', 'V', 'Rot', 'Amp', 'Tape', 'Src', 'Mod']
 from emu.firmware import firmware_params, GRID_TILES, MACRO_TILES, MAX_SECTION_PARAMS
 assert len(firmware_params(meta)) == 70
 assert len(meta['flat']) + MACRO_TILES <= GRID_TILES

@@ -20,8 +20,8 @@ enum Id : int { Sub, Fifth, Fundamental, Second, Third, Fourth, MajorThird, Sixt
 constexpr int count = Console + 1;
 
 enum Source { Off, LfoA, LfoB, NoteDice, ChordDice, Wander, Velocity, Pressure, Contour };
-constexpr const char* sources[] = {"Off","LFO 1","LFO 2","Note Random","Chord Random",
-                                   "Smooth Random","Velocity","Pressure","Envelope"};
+constexpr const char* sources[] = {"Off","Lfo 1","Lfo 2","Note Rnd","Chrd Rnd",
+                                   "GlideRnd","Velocity","Pressure","Envelope"};
 // Negative rates are periods in quarter notes. Positive rates are Hz.
 struct SpeedSpec { const char* label; float rate; };
 constexpr SpeedSpec speeds[] = {
@@ -35,11 +35,11 @@ constexpr const char* shapes[] = {"Sine","Triangle","Rise","Fall","Square"};
 struct Destination { const char* name; Id first, last; };
 constexpr Destination destinations[] = {
     {"Drawbars",BarMorph,BarMorph},{"Humanize",Spread,Touch},{"Tape Age",Wow,Wear},
-    {"Key Click",Click,Click},{"Leakage",Leakage,Leakage},{"Expression",Expression,Expression},
+    {"KeyClick",Click,Click},{"Leakage",Leakage,Leakage},{"Expr",Expression,Expression},
     {"Drive",Drive,Drive},{"Tone",Tone,Tone},{"Width",Width,Width},{"Balance",Balance,Balance},
     {"Wow",Wow,Wow},{"Flutter",Flutter,Flutter},{"Wear",Wear,Wear},{"Spread",Spread,Spread},
     {"Touch",Touch,Touch},{"Bloom",Bloom,Bloom},{"Release",Release,Release},
-    {"Distance",Distance,Distance},{"Reflections",Reflection,Reflection},{"Speed",Speed,Speed}
+    {"Distance",Distance,Distance},{"Reflect",Reflection,Reflection},{"Speed",Speed,Speed}
 };
 constexpr bool depthParam(int id) { return id >= Source1 && id <= Depth8 && (id-Source1)%3 == 2; }
 
@@ -79,22 +79,22 @@ constexpr Spec specs[count] = {
     {"Inertia",1,.5f}, {"Tone",1,.5f}, {"Reflections",1,.5f},
     // Slot 26 used to hold the host's Voice Sleep (0/1). Both mean no bloom.
     {"Bloom",3000,0}, {"Release",5000,0}, {"Wow",1,0}, {"Flutter",1,0}, {"Wear",1,0},
-    {"Bar Path",routeCount-1,0}, {"Bar Depth",1,1}, {"Bar Morph",1,0},
+    {"Path",routeCount-1,0}, {"Depth",1,1}, {"Morph",1,0},
     // Older patches have the host Voice Sleep (0/1) in slot 34.
     {"Chord Spread",48,0}, {"Touch",1,0},
     // Old slot 36 was Voice Sleep. Neither rate enables a route.
-    {"LFO 1 Rate",std::size(speeds)-1,2}, {"LFO 1 Shape",std::size(shapes)-1,0},
-    {"LFO 2 Rate",std::size(speeds)-1,17}, {"LFO 2 Shape",std::size(shapes)-1,1},
-    {"Drift Rate",std::size(speeds)-1,3}, {"Mod Attack",5000,0},
-    {"Mod Decay",8000,650}, {"Pressure In",1,0},
-    {"1 Source",Contour,Off}, {"1 Target",std::size(destinations)-1,0}, {"1 Depth",1,0},
-    {"2 Source",Contour,Off}, {"2 Target",std::size(destinations)-1,0}, {"2 Depth",1,0},
-    {"3 Source",Contour,Off}, {"3 Target",std::size(destinations)-1,0}, {"3 Depth",1,0},
-    {"4 Source",Contour,Off}, {"4 Target",std::size(destinations)-1,0}, {"4 Depth",1,0},
-    {"5 Source",Contour,Off}, {"5 Target",std::size(destinations)-1,0}, {"5 Depth",1,0},
-    {"6 Source",Contour,Off}, {"6 Target",std::size(destinations)-1,0}, {"6 Depth",1,0},
-    {"7 Source",Contour,Off}, {"7 Target",std::size(destinations)-1,0}, {"7 Depth",1,0},
-    {"8 Source",Contour,Off}, {"8 Target",std::size(destinations)-1,0}, {"8 Depth",1,0},
+    {"1 Rate",std::size(speeds)-1,2}, {"1 Wave",std::size(shapes)-1,0},
+    {"2 Rate",std::size(speeds)-1,17}, {"2 Wave",std::size(shapes)-1,1},
+    {"Drift Rate",std::size(speeds)-1,3}, {"Attack Mod",5000,0},
+    {"Decay Mod",8000,650}, {"Pressure In",1,0},
+    {"R1 Source",Contour,Off}, {"R1 Target",std::size(destinations)-1,0}, {"R1 Depth",1,0},
+    {"R2 Source",Contour,Off}, {"R2 Target",std::size(destinations)-1,0}, {"R2 Depth",1,0},
+    {"R3 Source",Contour,Off}, {"R3 Target",std::size(destinations)-1,0}, {"R3 Depth",1,0},
+    {"R4 Source",Contour,Off}, {"R4 Target",std::size(destinations)-1,0}, {"R4 Depth",1,0},
+    {"R5 Source",Contour,Off}, {"R5 Target",std::size(destinations)-1,0}, {"R5 Depth",1,0},
+    {"R6 Source",Contour,Off}, {"R6 Target",std::size(destinations)-1,0}, {"R6 Depth",1,0},
+    {"R7 Source",Contour,Off}, {"R7 Target",std::size(destinations)-1,0}, {"R7 Depth",1,0},
+    {"R8 Source",Contour,Off}, {"R8 Target",std::size(destinations)-1,0}, {"R8 Depth",1,0},
     {"Console",2,1}, // Older banks have a trailing 1 (Voice Sleep): Club.
 };
 

@@ -27,16 +27,16 @@ Start with Jazz Trio, Gospel Swell, Rock Chord, Glass Answer or Bare Eight. All 
 
 ## Modulation
 
-In **Sources**, set the rates, shapes and envelope times. In **Mod**, each of eight slots has a Source, Target and signed Depth. Try **LFO 1 → Drawbars +50%** with Bar Morph at 50%. This travels the full sweep without moving M4. The 20 original patches start with all eight slots off. Six more use the matrix.
+In **Src**, set the rates, shapes and envelope times. In **Mod**, each of eight slots has a Source, Target and signed Depth. Set **R1 Source** to **Lfo 1**, **R1 Target** to **Drawbars** and **R1 Depth** to **+50%**. Set **Bars → Morph** to 50%. This travels the full sweep without moving M4. The 20 original patches start with all eight slots off. Six more use the matrix.
 
-- **LFO 1 and 2** have independent sine, triangle, rising or falling ramp and square waves. Choose 0.05–12 Hz or a period from four bars to a sixteenth note. Beat periods follow host BPM (four beats per bar). They do not realign to the sequencer playhead.
-- **Note Random** rolls once per finger. **Chord Random** gives each key pressed in the same audio block the same value. **Smooth Random** glides between values at Drift Rate. Reset repeats the sequence.
+- **Lfo 1** and **Lfo 2** have independent sine, triangle, rising or falling ramp and square waves. Choose 0.05–12 Hz or a period from four bars to a sixteenth note. Beat periods follow host BPM (four beats per bar). They do not realign to the sequencer playhead.
+- **Note Rnd** rolls once per finger. **Chrd Rnd** gives each key pressed in the same audio block the same value. **GlideRnd** glides between values at Drift Rate. Reset repeats the sequence.
 - **Velocity** reads the incoming strike before Humanize. **Pressure** uses the CE system macro for poly aftertouch, mapped to Pressure In on all 26 patches. This is not channel aftertouch. Old patches lack that mapping; use a new bank patch as the starting point.
-- **Envelope** rises for Mod Attack then falls for Mod Decay. This one-shot is separate from Bloom and Release. It starts when a delayed finger lands for key-level targets. Set attack to zero to open bright and fade.
+- **Envelope** rises for Attack Mod then falls for Decay Mod. This one-shot is separate from Bloom and Release. It starts when a delayed finger lands for key-level targets. Set attack to zero to open bright and fade.
 - LFOs swing both ways. The other sources run from zero to one. Each depth is a fraction of the target range. Off or zero depth adds nothing. Routes sum before limiting, without overwriting knobs or macros.
 - Drawbars, click and leakage can differ per key. Spread, Touch and Bloom latch on press, Release on lift. Humanize combines Spread and Touch; Tape Age offsets Wow, Flutter and Wear together. For shared targets (expression, amp, tape and cabinet), the latest strike supplies note values and retriggers the envelope. Pressure uses the highest value among sounding held keys.
 
-**Editor:** Bar Path, Depth and Morph follow the nine drawbars in Bars. Scanner Mode is in Rotary. Voice contains Console, Bloom, Release and the host's Voice Sleep switch. This leaves space for Sources and Mod alongside all seven visible macro tiles on the 4×4 grid.
+**Editor:** Path, Depth and Morph follow the nine drawbars in Bars. Scanner Mode is in Rot. Voice contains Console, Bloom, Release and the host's Voice Sleep switch. This leaves space for Src and Mod alongside all seven visible macro tiles on the 4×4 grid.
 
 ### Six modulation patches in the same bank
 
@@ -69,7 +69,7 @@ M5 starts at zero on every patch. The first note stays on the grid. Notes in the
 
 Hold a chord on Bare Eight and turn M4 from 0 to 100. At zero you hear the nine manual positions, including any edits. Each quarter turn reaches another registration. Between stops the engine blends the individual drawbar gains, not whole patches. Changing M4 does not restart the notes, percussion, scanner or motors. Percussion still borrows the 1′ contact.
 
-| Bar Path | Try it on | 25 | 50 | 75 | 100 |
+| Path | Try it on | 25 | 50 | 75 | 100 |
 |---|---|---|---|---|---|
 | Classic | Bare Eight | `808000000` | `888000000` | `888800008` | `888888888` |
 | Soul | Jazz Trio | `838000000` | `808600000` | `888600006` | `888888888` |
@@ -78,9 +78,9 @@ Hold a chord on Bare Eight and turn M4 from 0 to 100. At zero you hear the nine 
 | Rock | Rock Chord | `888860006` | `888000008` | `808400000` | `008000000` |
 | Bass | Roots | `800000000` | `806000000` | `818600000` | `888500000` |
 
-In Drawbar Sweep, change **Bar Path** to choose another row. **Bar Depth** sets how far each registration moves away from the manual. **Bar Morph** is the parameter M4 controls. Leave its base at zero for the full travel shown above. Use intermediate values for continuous shading or lock 0, 25, 50, 75 and 100 on pattern steps. The manual knobs retain their positions throughout.
+In Drawbar Sweep, change **Path** to choose another row. **Depth** sets how far each registration moves away from the manual. **Morph** is the parameter M4 controls. Leave its base at zero for the full travel shown above. Use intermediate values for continuous shading or lock 0, 25, 50, 75 and 100 on pattern steps. The manual knobs retain their positions throughout.
 
-All 26 bundled patches map M4 to Bar Morph. An older saved patch retains its own assignments. To update it manually, replace M4's Upper modifiers with one unipolar Bar Morph modifier at +100%.
+All 26 bundled patches map M4 to Morph. An older saved patch retains its own assignments. To update it manually, replace M4's Upper modifiers with one unipolar Morph modifier at +100%.
 
 ## Tape and envelope
 
@@ -111,7 +111,7 @@ From the worktree root, use `make -C b3 check demo tape-demo sweep-demo human-de
 
 - `test` runs the real CE instrument allocator, manual, scanner and motor checks with ASan and UBSan. The test build uses the actual firmware branches in place of the two clang-tidy stubs. The wiring fixture expands the rank ranges from [Electric Druid's foldback chart](https://electricdruid.net/technical-aspects-of-the-hammond-organ/).
 - `verify-arm` exercises the packaged `build/b3/B3K.psyn` under Unicorn. Type 714 is provisional. B3K retains the preview B3 type ID. Do not install both plugins on the same card. The tests check the pinned stock inventory, not third-party plugins on a user card.
-- `bank` produces `build/b3/B3K.zip` with only `System/Synths/B3K.psyn` and `System/Synths/Patches/B3K/*.patch`. All 26 patches go directly in that one folder, including the six modulation patches. The 69 parameters plus host Voice Sleep give 70 stored values. CE can accept unrelated types when parameter counts match, so the test checks both 69 and 70. Earlier archives stored a trailing switch at 26 (now Bloom), 31 (now Bar Path; inactive at zero morph), 34 (now Chord Spread), 36 (now LFO 1 Rate; no active routes) or 68 (now Console; 1 selects Club, 0 selects Studio). Both 0 and 1 ms mean Off. An old patch with sleep disabled may need that host switch set again.
+- `bank` produces `build/b3/B3K.zip` with only `System/Synths/B3K.psyn` and `System/Synths/Patches/B3K/*.patch`. All 26 patches go directly in that one folder, including the six modulation patches. The 69 parameters plus host Voice Sleep give 70 stored values. CE can accept unrelated types when parameter counts match, so the test checks both 69 and 70. Earlier archives stored a trailing switch at 26 (now Bloom), 31 (now Path; inactive at zero morph), 34 (now Chord Spread), 36 (now LFO 1 Rate; no active routes) or 68 (now Console; 1 selects Club, 0 selects Studio). Both 0 and 1 ms mean Off. An old patch with sleep disabled may need that host switch set again.
 - `verify-release` extracts the ZIP, checks each patch with CE nanopb and compares ARM audio after reload. Macro tests apply the firmware's additive modifier math in the harness. They don't test physical controls.
 - `character-demo` renders dry 888, C3 plus percussion, and a Swell/Leslie phrase. Put the previous 68-parameter bank in `build/b3/before/B3.zip` to prepend its render. With it present, `B3K-Console.wav` plays Previous, Club, Studio and Church at 0/4/8/12 s. `B3K-Scanner.wav` and `B3K-Cabinet.wav` switch from Previous to Club at 4 and 8 s respectively. Each take gets one RMS-matching attenuation; no external effects.
 - `demo` renders stereo WAVs from the ZIP. `B3K-Stages.wav` repeats one phrase at 0/4/8 s: direct, C3 alone, then C3 with drive and rotating speakers. Only this comparison is RMS-matched; the three original renders are saved alongside it. `B3K-Swell.wav` switches to fast at 1.2 s, then back to slow at 7.5 s. `B3K-Bank.wav` plays Brushwork, Glass Answer, Rock Chord and Sunday Air at four-second intervals.

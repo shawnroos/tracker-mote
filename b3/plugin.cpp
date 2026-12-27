@@ -219,8 +219,8 @@ public:
             {.name = "Drawbars", .shortName = "Bars", .elements = rows(Sub, Eighth)},
             {.name = "Contacts", .shortName = "Keys", .elements = rows(Click, Leakage)},
             {.name = "Percussion", .shortName = "Perc", .elements = rows(Percussion, Fast)},
-            {.name = "Voice", .shortName = "Voice", .elements = rows(Bloom, Release)},
-            {.name = "Cabinet", .shortName = "Rotary", .elements = rows(CabinetMode, Inertia)},
+            {.name = "Voice", .shortName = "V", .elements = rows(Bloom, Release)},
+            {.name = "Cabinet", .shortName = "Rot", .elements = rows(CabinetMode, Inertia)},
             {.name = "Amplifier", .shortName = "Amp", .elements = rows(Expression, Volume)},
         };
         // CE has sixteen tiles including seven macros; keep nine sections.
@@ -234,7 +234,7 @@ public:
             meta.layoutFlat.sections[0].elements.push_back({.type = Element::Type::kParam, .id = id});
         meta.layoutFlat.sections.push_back({.name = "Tape", .shortName = "Tape",
                                             .elements = rows(Wow, Wear)});
-        meta.layoutFlat.sections.push_back({.name = "Sources", .shortName = "Sources",
+        meta.layoutFlat.sections.push_back({.name = "Lfo 1 / Lfo 2 / More", .shortName = "Src",
                                             .elements = rows(Rate1, PressureIn)});
         meta.layoutFlat.sections.push_back({.name = "Modulation", .shortName = "Mod",
                                             .elements = rows(Source1, Depth8)});

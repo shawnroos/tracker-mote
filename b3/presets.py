@@ -66,30 +66,30 @@ BANK = {
 # These six variations use the modulation matrix in the same factory bank.
 EXPERIMENTS = {
     'Prism': replace(BANK['Sunday Air'], bars='008000000', volume=.74,
-        settings=(('LFO 1 Rate','2 bars'),('Bar Morph',.5),('Drift Rate','1 Hz')),
-        routing=(('LFO 1','Drawbars',.5),('Smooth Random','Width',-.6))),
+        settings=(('1 Rate','2 bars'),('Morph',.5),('Drift Rate','1 Hz')),
+        routing=(('Lfo 1','Drawbars',.5),('GlideRnd','Width',-.6))),
     'Chopper': replace(BANK['Cut'], expression=.56, volume=.86,
-        settings=(('LFO 1 Rate','1/8'),('LFO 1 Shape','Square'),
-                  ('LFO 2 Rate','1/4 dot'),('LFO 2 Shape','Fall'),('Bar Morph',.46)),
-        routing=(('LFO 1','Expression',.43),('LFO 2','Drawbars',.42),
-                 ('LFO 2','Drive',.24))),
+        settings=(('1 Rate','1/8'),('1 Wave','Square'),
+                  ('2 Rate','1/4 dot'),('2 Wave','Fall'),('Morph',.46)),
+        routing=(('Lfo 1','Expr',.43),('Lfo 2','Drawbars',.42),
+                 ('Lfo 2','Drive',.24))),
     'Frayed': replace(BANK['Still'], bars='808400003', release_ms=230,
-        settings=(('Drift Rate','0.5 Hz'),('LFO 2 Rate','0.25 Hz')),
-        routing=(('Smooth Random','Tape Age',.96),('LFO 2','Tone',.34),
-                 ('Chord Random','Drawbars',.58))),
+        settings=(('Drift Rate','0.5 Hz'),('2 Rate','0.25 Hz')),
+        routing=(('GlideRnd','Tape Age',.96),('Lfo 2','Tone',.34),
+                 ('Chrd Rnd','Drawbars',.58))),
     'Loose Hands': replace(BANK['Night Train'], click=.22, volume=.72,
-        routing=(('Chord Random','Humanize',1.),('Note Random','Key Click',.72),
-                 ('Velocity','Drawbars',.37),('Chord Random','Drive',.38))),
+        routing=(('Chrd Rnd','Humanize',1.),('Note Rnd','KeyClick',.72),
+                 ('Velocity','Drawbars',.37),('Chrd Rnd','Drive',.38))),
     'Ember': replace(BANK['Roots'], bars='808000000', path='Classic', volume=.73,
-        settings=(('Mod Attack',8),('Mod Decay',780)),
+        settings=(('Attack Mod',8),('Decay Mod',780)),
         routing=(('Envelope','Drive',.9),('Envelope','Drawbars',.93),
                  ('Envelope','Tone',.62),('Pressure','Drawbars',.76))),
     'Undertow': replace(BANK['Blue Room'], volume=.68, expression=.71, release_ms=410,
-        settings=(('LFO 1 Rate','1 bar'),('LFO 2 Rate','1/8 dot'),
-                  ('Drift Rate','0.5 Hz'),('Mod Attack',420),('Mod Decay',1200)),
-        routing=(('Envelope','Drawbars',.72),('LFO 1','Balance',.44),
-                 ('LFO 2','Expression',.22),('Smooth Random','Wow',.74),
-                 ('Note Random','Key Click',.42),('Chord Random','Humanize',.73),
+        settings=(('1 Rate','1 bar'),('2 Rate','1/8 dot'),
+                  ('Drift Rate','0.5 Hz'),('Attack Mod',420),('Decay Mod',1200)),
+        routing=(('Envelope','Drawbars',.72),('Lfo 1','Balance',.44),
+                 ('Lfo 2','Expr',.22),('GlideRnd','Wow',.74),
+                 ('Note Rnd','KeyClick',.42),('Chrd Rnd','Humanize',.73),
                  ('Velocity','Drive',.31),('Pressure','Drawbars',.28))),
 }
 
@@ -111,7 +111,7 @@ def make_patch(device, sound):
               sound.bloom_ms, sound.release_ms, *(sound.tape or (0,0,0)),
               PATHS.index(sound.path), 1., 0., 0., 0.]
     ids = device.param_ids()
-    if len(values) != ids['LFO 1 Rate'] or len(sound.routing) > 8:
+    if len(values) != ids['1 Rate'] or len(sound.routing) > 8:
         raise ValueError('unexpected modulation layout')
     values.extend(meta['params'][i]['default'] for i in range(len(values),meta['param_count']))
 
@@ -125,9 +125,9 @@ def make_patch(device, sound):
     for name, value in sound.settings:
         set_control(name,value)
     for slot, (source,target,depth) in enumerate(sound.routing,1):
-        set_control(f'{slot} Source',source)
-        set_control(f'{slot} Target',target)
-        set_control(f'{slot} Depth',depth)
+        set_control(f'R{slot} Source',source)
+        set_control(f'R{slot} Target',target)
+        set_control(f'R{slot} Depth',depth)
     if len(values) != meta['param_count']:
         raise ValueError('bank and engine have different schemas')
     for i, value in enumerate(values):
