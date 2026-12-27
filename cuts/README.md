@@ -35,7 +35,7 @@ For a groove comparison, run `PYTHONPATH=tools python cuts/beat.py build/cuts/CU
 
 ## How to play a hold
 
-Use **Clock → 2 steps** at 120 BPM. Start with Push at 50% and Passes at 1.
+Use **Clock → 2 stp** at 120 BPM. Clock and Repeat show Tracker steps as **stp**. Speed spells out the unit. Start with Push at 50% and Passes at 1.
 
 | Move | Stop | Scratch then play | What repeats while held |
 |---|---:|---:|---|
@@ -56,11 +56,11 @@ Try these three first. Tap and release **before the turn** for the original cut.
 
 Choose a division to override Auto across the whole bank. Return to **Auto** at the end of the list to restore the key rhythms. **Follow** uses Clock and M1. **Free** uses the gesture’s natural timing scaled by Speed. Changes take effect at the next loop boundary. A synced repeat times one complete cycle, not each click or finger. M1 Steps does not shift a fixed rate, but M1 Shape still bends the motion.
 
-Try Clock **4 steps**, Speed **1×**, Repeat **1 step**. Hold Baby, switch Repeat to **1/2 step**, then lift. Hear the rub double in speed before the long pull returns. At 120 BPM the loop goes from 125 to 62.5 ms. M6 still controls Clock. To control Repeat with a positive macro amount, set its base to Follow and assign it in place of Clock.
+Try Clock **4 stp**, Speed **1×**, Repeat **1 stp**. Hold Baby, switch Repeat to **1/2 stp**, then lift. Hear the rub double in speed before the long pull returns. At 120 BPM the loop goes from 125 to 62.5 ms. M6 still controls Clock. To control Repeat with a positive macro amount, set its base to Follow and assign it in place of Clock.
 
 In Cue mode with Repeat on Follow, the turn for these three moves is at 125 ms, and each loop adds 250 ms. For a scratch that runs into the sample at 750 ms, strike the play-through key, then release around 500 ms. The exact point where the loop begins depends on the move.
 
-**Hands → Feel** varies each scratch without moving the marked attack or changing the repeat length. Leave it at **0%** (default) for identical takes. Try **35%** for a light touch or **85%** for a looser hand. Tap Baby four times, then hold it to hear the push and pull change. On Crab, listen to the gaps between fingers. Scribble keeps a tighter range. Play, Slip and mark audition stay literal.
+**Hand → Feel** varies each scratch without moving the marked attack or changing the repeat length. Leave it at **0%** (default) for identical takes. Try **35%** for a light touch or **85%** for a looser hand. Tap Baby four times, then hold it to hear the push and pull change. On Crab, listen to the gaps between fingers. Scribble keeps a tighter range. Play, Slip and mark audition stay literal.
 
 **Deck → Exit** chooses what happens on the upper 24 keys:
 
@@ -124,10 +124,10 @@ Wear affects the scratch and forward playback. It sits before the fader, so clos
 ## Choose how M1 plays
 
 - **Time → Clock → Free** (default): M1 changes speed continuously from ¼× to 4×. Synced middles keep their own duration.
-- **Time → Clock → any division**, **Sync M1 → Steps** (default): M1 snaps to the nearest Tracker division. At neutral Speed, set Clock to **2 steps** and sweep M1 left to right: **8 → 6 → 4 → 3 → 2 → 3/2 → 1 → 3/4 → 1/2** steps. At 120 BPM, centre is 250 ms. Halfway to the right is 125 ms. The duration is set on the next strike or held loop. The sweep stops at the ends of the Tracker list.
+- **Time → Clock → any division**, **Sync M1 → Steps** (default): M1 snaps to the nearest Tracker division. At neutral Speed, set Clock to **2 stp** and sweep M1 left to right: **8 → 6 → 4 → 3 → 2 → 3/2 → 1 → 3/4 → 1/2** steps. At 120 BPM, centre is 250 ms. Halfway to the right is 125 ms. The duration is set on the next strike or held loop. The sweep stops at the ends of the Tracker list.
 - **Time → Sync M1 → Shape** with a division selected: keep the duration fixed. Turn M1 right to rush past the cue and slow down at the far end. The fader clicks stay in place.
 
-Use pattern CC A for M1 and CC F for M6. The Hands editor shows Speed against the saved Clock setting; the actual strike uses the macro-adjusted values.
+Use pattern CC A for M1 and CC F for M6. The Hand editor shows Speed against the saved Clock setting; the actual strike uses the macro-adjusted values.
 
 The selected division times **one complete gesture**, not one click. A two-step chirp and a two-step flare finish together. Repeat sets the length of the held middle independently. A step is a sixteenth note, so at 120 BPM one step lasts 125 ms. The smallest fractions sound more like percussion than separate cuts. Sync follows tempo changes from the strike, not the song position. It does not delay your tap to the next grid line.
 

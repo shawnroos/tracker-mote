@@ -46,10 +46,10 @@ std::string display(const Patch& patch, int i, float v) {
         case Travel: return fmt::format("{:.0f} ms", 1000 * travelSeconds(v));
         case Passes: return fmt::format("{}x", n);
         case Reverse: return n ? "On" : "Off";
-        case Clock: return clocks[n].name;
+        case Clock: return clocks[n].picker;
         case Repeat:
             if (n == autoRepeat) return "Auto";
-            return n ? clocks[n - 1].name : "Follow";
+            return n ? clocks[n - 1].picker : "Follow";
         default: return fmt::format("{:.1f} %", 100 * v);
     }
 }
@@ -108,16 +108,17 @@ public:
                        i == SyncM1 || i == Exit || i == Start;
             p.valueFormatter = [i](const Patch& patch, float v) { return display(patch, i, v); };
         }
-        auto page = [&](const char* name, std::initializer_list<int> ids) {
+        auto page = [&](const char* name, std::initializer_list<int> ids, const char* prefix = nullptr) {
+            if (!prefix) prefix = name;
             std::vector<E> rows;
             if (meta.layoutFlat.sections.empty()) rows.push_back({.type = E::Type::kSampleSlot, .id = 0});
             for (int id : ids) rows.push_back({.type = E::Type::kParam, .id = id});
-            meta.layoutFlat.sections.push_back({.name = name, .shortName = name, .elements = rows});
-            meta.layout33.sections.push_back({.name = name, .shortName = name,
+            meta.layoutFlat.sections.push_back({.name = name, .shortName = prefix, .elements = rows});
+            meta.layout33.sections.push_back({.name = name, .shortName = prefix,
                 .subsections = {{.name = name, .elements = rows}}});
         };
         page("Deck", {Start, Mark, Fine, Reverse, Exit, Volume});
-        page("Hands", {Speed, Travel, Push, Space, Feel});
+        page("Hands", {Speed, Travel, Push, Space, Feel}, "Hand");
         page("Time", {Clock, Repeat, SyncM1, Passes, Fade});
         page("Wear", {Vinyl, Needle, Preamp});
         meta.layout23 = meta.layoutFlat;
